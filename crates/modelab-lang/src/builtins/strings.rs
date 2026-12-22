@@ -290,21 +290,28 @@ fn sprintf(_: &mut Interp, args: Vec<Value>, _: usize) -> Result<Vec<Value>> {
     one(Array::text(&format(&spec, &args[1..])?))
 }
 
-// fprintf(書式, …)、fprintf(1, 書式, …)。ファイルへの書き出しは段階 4 で足す
+// fprintf(書式, …)、fprintf(fid, 書式, …)
 fn fprintf(interp: &mut Interp, args: Vec<Value>, nargout: usize) -> Result<Vec<Value>> {
     arity("fprintf", &args, 1, usize::MAX)?;
     let mut rest = &args[..];
+    let mut fid = 1;
     if !is_text(&args[0]) && args.len() >= 2 {
-        let fid = number(array(&args, 0)?, "fprintf のファイル番号")?;
-        if fid != 1.0 && fid != 2.0 {
-            bail!("fprintf のファイルへの書き出しはまだ使えません（ファイル番号 {}）。", fmt_g(fid, 5));
+        let value = number(array(&args, 0)?, "fprintf のファイル番号")?;
+        if value.fract() != 0.0 {
+            bail!("fprintf のファイル番号は整数にしてください（{}）。", fmt_g(value, 5));
         }
+        fid = value as i32;
         rest = &args[1..];
     }
     let spec = text(&rest[0], "fprintf の書式")?;
     let out = format(&spec, &rest[1..])?;
     let bytes = out.len();
-    interp.print(out);
+    // 1 と 2 はコンソール、3 からは fopen で開いたファイル
+    if fid >= 3 {
+        interp.open_files.write(fid, &out)?;
+    } else {
+        interp.print(out);
+    }
     if nargout > 0 {
         return one(Array::scalar(bytes as f64));
     }

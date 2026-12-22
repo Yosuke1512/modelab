@@ -6,6 +6,7 @@ mod core;
 mod elementary;
 mod files;
 mod graphics;
+pub(crate) mod io;
 mod linalg;
 mod matrix;
 mod numeric;
@@ -34,6 +35,7 @@ const TABLES: &[&[(&str, Builtin)]] = &[
     poly::TABLE,
     numeric::TABLE,
     strings::TABLE,
+    io::TABLE,
     graphics::TABLE,
 ];
 
@@ -48,8 +50,8 @@ pub(crate) fn lookup(name: &str) -> Option<Builtin> {
 
 // 複素数を正しく扱える組み込み関数。ほかの関数に複素数を渡すとエラーにする（虚部を黙って捨てないように）
 const ACCEPTS_COMPLEX: &[&str] = &[
-    // 表示・型・大きさ
-    "disp", "display", "class", "isa", "isequal", "isnumeric", "isfloat", "isreal", "ischar", "islogical", "isempty",
+    // 表示・型・大きさ・ファイル
+    "save", "writematrix", "csvwrite", "dlmwrite", "disp", "display", "class", "isa", "isequal", "isnumeric", "isfloat", "isreal", "ischar", "islogical", "isempty",
     "isscalar", "isvector", "isrow", "iscolumn", "ismatrix", "size", "numel", "length", "ndims", "feval", "num2str",
     "mat2str",
     // 行列の操作

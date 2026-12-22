@@ -157,7 +157,13 @@ export function App() {
       <svg className="lc-defs" aria-hidden="true" dangerouslySetInnerHTML={{ __html: `<defs>${ARROW_MARKERS}</defs>` }} />
       <div className="ml-body">
         <aside className="ml-folder" style={{ width: sizes.folder }} aria-label="現在のフォルダ">
-          <FolderPanel cwd={cwd} refreshToken={version} onChangeDir={(path) => void onChangeDir(path)} onOpenFile={(path) => openScript(path)} />
+          <FolderPanel
+            cwd={cwd}
+            refreshToken={version}
+            onChangeDir={(path) => void onChangeDir(path)}
+            onOpenFile={(path) => openScript(path)}
+            onRun={(code) => void run(code)}
+          />
         </aside>
         <Splitter axis="x" label="現在のフォルダの幅" onStart={() => (dragStart.current = sizes)} onDrag={(d) => resize("folder", dragStart.current.folder + d)} />
         <main className="ml-center">

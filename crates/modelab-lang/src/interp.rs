@@ -124,6 +124,8 @@ pub struct Interp {
     // 出力を少しずつ送る先と、最後に送った時刻
     sink: Option<OutputSink>,
     last_flush: Instant,
+    // fopen で開いたファイル
+    pub(crate) open_files: builtins::io::OpenFiles,
 }
 
 impl Default for Interp {
@@ -173,6 +175,7 @@ impl Interp {
             depth: 0,
             sink: None,
             last_flush: Instant::now(),
+            open_files: Default::default(),
         }
     }
 
@@ -817,15 +820,26 @@ impl Interp {
         Ok(builtins::lookup(name).map(Target::Builtin))
     }
 
-    /// 名前の種類（exist の結果）: 1 変数、2 ファイル、5 組み込み関数、0 なし
+    /// 名前の種類（exist の結果）: 1 変数、2 ファイル、5 組み込み関数、7 フォルダ、0 なし
     pub(crate) fn exists(&mut self, name: &str) -> Result<u8> {
         if self.has_var(name) {
             return Ok(1);
         }
-        Ok(match self.resolve(name)? {
-            Some(Target::User(..) | Target::Script(_)) => 2,
-            Some(Target::Builtin(_)) => 5,
-            None => 0,
+        if !name.contains(['/', '\\', '.']) {
+            match self.resolve(name)? {
+                Some(Target::User(..) | Target::Script(_)) => return Ok(2),
+                Some(Target::Builtin(_)) => return Ok(5),
+                None => {}
+            }
+        }
+        // ファイルやフォルダの名前（現在のフォルダから見る）
+        let path = self.cwd.join(name);
+        Ok(if path.is_file() {
+            2
+        } else if path.is_dir() {
+            7
+        } else {
+            0
         })
     }
 

@@ -43,3 +43,21 @@ fn phase1_numerics_example() {
         "|z| = 5、偏角 = 0.9273 rad\nA の固有値: -2, -1\n特性多項式の係数: [1 3 2]\ns^2 + 2s + 5 = 0 の根: -1 ± 2i\nt^3 - 2t - 5 = 0 の根: 2.094551\nexp(-t^2) の 0〜Inf の積分: 0.886227（√π/2 = 0.886227）\n"
     );
 }
+
+#[test]
+fn phase1_io_example() {
+    // 書き出すファイルでサンプルのフォルダを汚さないよう、写したフォルダで実行する
+    let source = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../examples/phase1");
+    let dir = std::env::temp_dir().join(format!("modelab-io-example-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    for name in ["io_demo.m", "measurements.csv"] {
+        std::fs::copy(source.join(name), dir.join(name)).unwrap();
+    }
+    let mut interp = Interp::new();
+    interp.set_cwd(&dir).unwrap();
+    assert_eq!(
+        run(&mut interp, "io_demo"),
+        "抵抗の平均: 10.39 Ω\nMAT から読み戻した R の数: 4、CSV と同じ: 1\nreport.txt の 1 行目:  0.5 s:  10.91 Ω\n"
+    );
+}

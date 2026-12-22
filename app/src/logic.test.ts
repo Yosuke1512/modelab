@@ -5,6 +5,7 @@ import type { EvalReply, OutputItem } from "./backend";
 import { baseName, dirName, joinPath, samePath } from "./backend";
 import { StreamAssembler, type StreamEvent } from "./console/stream";
 import { indentDepth, isSectionHeader, runCommand, sectionAt } from "./editor/text";
+import { variableNameOf } from "./folder/FolderPanel";
 import { cellStatement, isNumberText, parseTsv, pasteStatement, toTsv } from "./workspace/grid";
 
 const text = (t: string): OutputItem => ({ kind: "text", text: t });
@@ -90,6 +91,14 @@ describe("行列エディタ", () => {
     for (const ok of ["1", "-2.5", "1e-3", ".5", "Inf", "NaN", "1+2i", "3.5-0.5j", "2i", "-i"]) expect(isNumberText(ok), ok).toBe(true);
     for (const bad of ["abc", "1,2", "", "1 2"]) expect(isNumberText(bad), bad).toBe(false);
     expect(cellStatement("M", 1, 2, " 3.5 ")).toBe("M(2, 3) = 3.5;");
+  });
+});
+
+describe("現在のフォルダ", () => {
+  it("ファイル名から変数名を作る", () => {
+    expect(variableNameOf("data.csv")).toBe("data");
+    expect(variableNameOf("data-1.csv")).toBe("data_1");
+    expect(variableNameOf("2024 年.txt")).toBe("X2024__");
   });
 });
 

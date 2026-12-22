@@ -13,6 +13,8 @@ stacker = "0.1"
 num-complex = "0.4"
 # Shift_JIS のファイルを読む
 encoding_rs = "0.8"
+# MAT ファイル（v7 は中身を zlib で圧縮している）
+flate2 = "1"
 # 線形代数（固有値分解、特異値分解、QR 分解など）
 faer = { version = "0.24", default-features = false, features = ["std", "linalg"] }
 

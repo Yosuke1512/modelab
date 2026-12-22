@@ -1,8 +1,9 @@
 // 現在のフォルダ。ファイルとフォルダを並べ、フォルダはダブルクリックで移動、スクリプトはエディタで開く。
-// 右クリックで新規作成・名前の変更・ごみ箱へ。コマンドを実行したときとウィンドウに戻ったときに読み直す。
+// MAT ファイルはダブルクリックで読み込む。右クリックで新規作成・名前の変更・ごみ箱へ、CSV を変数に読み込む。
+// コマンドを実行したときとウィンドウに戻ったときに読み直す。
 
 import { useCallback, useEffect, useState, type MouseEvent } from "react";
-import { createDir, createFile, dirName, joinPath, listDir, renamePath, trashPath, type DirEntry } from "../backend";
+import { createDir, createFile, dirName, joinPath, listDir, renamePath, samePath, trashPath, type DirEntry } from "../backend";
 import { ContextMenu, type MenuItem, type MenuState } from "../common/ContextMenu";
 
 type Props = {
@@ -11,7 +12,21 @@ type Props = {
   refreshToken: number;
   onChangeDir: (path: string) => void;
   onOpenFile: (path: string) => void;
+  // コンソールでコマンドを実行する（MAT の読み込みなど）
+  onRun: (code: string) => void;
 };
+
+// コマンドに書くファイルの指定。現在のフォルダのファイルなら名前だけ
+function fileArgument(entry: DirEntry, cwd: string): string {
+  const inCwd = samePath(dirName(entry.path), cwd);
+  return `'${(inCwd ? entry.name : entry.path).replace(/'/g, "''")}'`;
+}
+
+// ファイル名から変数名を作る（data-1.csv → data_1）
+export function variableNameOf(fileName: string): string {
+  const stem = fileName.replace(/\.[^.]*$/, "").replace(/[^A-Za-z0-9_]/g, "_");
+  return /^[A-Za-z]/.test(stem) ? stem : `X${stem}`;
+}
 
 function kindOf(entry: DirEntry): string {
   if (entry.isDir) return "folder";
@@ -25,7 +40,7 @@ function kindOf(entry: DirEntry): string {
 
 const ICONS: Record<string, string> = { folder: "📁", script: "📄", data: "🗃", text: "🗒", diagram: "🔷", file: "・" };
 
-export function FolderPanel({ cwd, refreshToken, onChangeDir, onOpenFile }: Props) {
+export function FolderPanel({ cwd, refreshToken, onChangeDir, onOpenFile, onRun }: Props) {
   const [entries, setEntries] = useState<DirEntry[]>([]);
   const [error, setError] = useState<string>();
   const [selected, setSelected] = useState<string>();
@@ -100,8 +115,12 @@ export function FolderPanel({ cwd, refreshToken, onChangeDir, onOpenFile }: Prop
     }
   };
 
+  const load = (entry: DirEntry) => onRun(`load(${fileArgument(entry, cwd)})`);
+  const readTable = (entry: DirEntry) => onRun(`${variableNameOf(entry.name)} = readmatrix(${fileArgument(entry, cwd)})`);
+
   const open = (entry: DirEntry) => {
     if (entry.isDir) onChangeDir(entry.path);
+    else if (kindOf(entry) === "data") load(entry);
     else if (kindOf(entry) === "script" || kindOf(entry) === "text") onOpenFile(entry.path);
   };
 
@@ -113,9 +132,13 @@ export function FolderPanel({ cwd, refreshToken, onChangeDir, onOpenFile }: Prop
       { label: "新しいフォルダ", onSelect: () => void newFolder() },
       { label: "読み直す", onSelect: reload },
     ];
+    const kind = entry && kindOf(entry);
     const items: MenuItem[] = entry
       ? [
-          { label: entry.isDir ? "開く（このフォルダへ移動）" : "開く", onSelect: () => open(entry), disabled: !entry.isDir && !["script", "text"].includes(kindOf(entry)) },
+          kind === "data"
+            ? { label: "読み込む（load）", onSelect: () => load(entry) }
+            : { label: entry.isDir ? "開く（このフォルダへ移動）" : "開く", onSelect: () => open(entry), disabled: !entry.isDir && !["script", "text"].includes(kind ?? "") },
+          ...(kind === "text" ? [{ label: "変数に読み込む（readmatrix）", onSelect: () => readTable(entry) }] : []),
           { label: "名前の変更", onSelect: () => void rename(entry) },
           { label: "ごみ箱に入れる", onSelect: () => void remove(entry), danger: true },
           "separator",

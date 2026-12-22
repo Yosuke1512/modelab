@@ -25,7 +25,7 @@
 - [x] 1. 言語の核（2026-12-23）
 - [x] 2. 複素数と線形代数（2026-12-23）
 - [x] 3. 画面（2026-12-23）
-- [ ] 4. ファイルの入出力
+- [x] 4. ファイルの入出力（2026-12-23）
 - [ ] 5. グラフ
 
 ## 段階 1 の結果
@@ -82,3 +82,22 @@
 ### 気づいたこと
 
 - 言語に stacker を入れたので、WSL から Windows 向けにコンパイルして確かめることはできなくなった（stacker の C のコードが Windows SDK の windows.h を使う）。Windows の実機か、SDK を用意する cargo-xwin で確かめる
+
+## 段階 4 の結果
+
+- MAT ファイル（`matfile.rs`）: 書くときは圧縮しない v5（MATLAB の `load` と SciPy の `loadmat` で読める）。読むときは v5 と、MATLAB の既定（v7）の zlib で圧縮した形式。数値（整数型・single も double にする）・論理値・文字・複素数の 2 次元の行列を読み、構造体・セル配列・疎行列・オブジェクトは知らせて飛ばす。ビッグエンディアンにも対応。v7.3（HDF5）は「save(…, '-v7') で保存し直して」と知らせる
+- save: `save`（matlab.mat）、`save file`、`save file A B`、`save(file, 'A')`、`-append`、`-ascii`（`-double`）。関数ハンドルなどは知らせて飛ばす。一時ファイルに書いてから置き換える
+- load: `load`、`load file`、`load file A B`。MAT でないファイルは数値の表を、ファイル名の変数に読む（`load data.txt` → `data`）。`S = load(…)`（構造体を返す形）は使えない
+- 表: readmatrix（区切りはタブ・カンマ・セミコロン・空白から探す、見出しの行は飛ばす、読めない値は NaN、'Delimiter'・'NumHeaderLines'）、writematrix（f64 を損なわない最短の表記、複素数は 1+2i、'Delimiter'）、csvread・csvwrite・dlmread・dlmwrite（古い教科書の書き方）
+- ファイル番号: fopen（'r'・'w'・'a'。開けなければ -1）、fclose、fprintf(fid, …)、fgetl、fgets、feof
+- exist はファイル（2）とフォルダ（7）も調べる
+- 確かめ方: SciPy で作った MAT ファイル（圧縮あり・なし、構造体・セル配列入り）を読むテスト（`tests/fixtures`、作り方は `validation/mat/make_fixtures.py`）と、modelab が書いた MAT ファイルを SciPy で読む確認（`validation/mat/check_written.py`）。文字を miUINT16 で書くと SciPy が日本語を読めなかったので、SciPy と同じ miUTF8 で書くようにした
+- アプリ: 現在のフォルダで MAT をダブルクリックすると load、CSV・TXT は右クリックで「変数に読み込む（readmatrix）」、変数の右クリックで「MAT に保存…」。どれもコンソールでコマンドとして実行する
+- サンプル: `examples/phase1/io_demo.m` と `measurements.csv`（`tests/examples.rs` でも確かめる）
+- アプリでの確認（WSLg）: io_demo、MAT のダブルクリックでの読み込み、CSV の「変数に読み込む」、変数の「MAT に保存…」が動いた
+
+### 段階 4 で入れなかったもの
+
+- 伝達関数の MAT への保存（フェーズ 2 で、伝達関数の型と一緒に）
+- MAT ファイルを圧縮して書く（v7 の形式で書く）こと。読むのは圧縮したものも読める
+- 入出力は、仕様書 3.3 の `mlab-io` には分けず、`modelab-lang` に置いた（組み込み関数と同じ理由）

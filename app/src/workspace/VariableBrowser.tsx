@@ -1,5 +1,5 @@
 // 変数ブラウザ。ワークスペースの変数を名前の順に並べる。ダブルクリックで行列エディタに開き、
-// 右クリックで名前の変更・複製・削除・グラフに描く（コンソールでコマンドとして実行し、何をしたかを残す）。
+// 右クリックで名前の変更・複製・グラフに描く・MAT に保存・削除（コンソールでコマンドとして実行し、何をしたかを残す）。
 // 値が変わった行は短い間だけ強調する（行の key に値を含め、変わった行だけを作り直して、出るときの動きで強調する）。
 
 import { useState, type MouseEvent } from "react";
@@ -51,6 +51,13 @@ export function VariableBrowser({ variables, onOpen, onRun }: Props) {
           },
         },
         { label: "グラフに描く", onSelect: () => onRun(`figure; plot(${v.name})`), disabled: !numeric },
+        {
+          label: "MAT に保存…",
+          onSelect: () => {
+            const file = window.prompt("保存するファイルの名前（現在のフォルダ）", `${v.name}.mat`)?.trim();
+            if (file) onRun(`save('${file.replace(/'/g, "''")}', '${v.name}')`);
+          },
+        },
         "separator",
         { label: "削除", onSelect: () => onRun(`clear ${v.name}`), danger: true },
       ],

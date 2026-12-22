@@ -9,6 +9,7 @@ mod index;
 mod interp;
 mod lexer;
 mod linalg;
+mod matfile;
 mod ops;
 mod parser;
 mod text;
