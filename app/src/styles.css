@@ -1,0 +1,229 @@
+/* メインウィンドウ、コンソール、変数ブラウザ、図のウィンドウ。
+   色や形は、ブロック線図のエディタ（diagram/styles.css）のデザイントークン（--lc-*）を使う。 */
+:root {
+  --ml-mono: "Cascadia Mono", "Consolas", "Menlo", "Noto Sans Mono CJK JP", "DejaVu Sans Mono", monospace;
+  --ml-side-width: 320px;
+  --ml-warning: light-dark(#b45309, #fbbf24);
+}
+
+.ml-brand {
+  margin-right: 12px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
+
+/* ==== 画面の並び: 中央（ブロック線図とコンソール）と右（変数ブラウザ） ==== */
+
+.ml-body {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+}
+
+.ml-center {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.ml-documents {
+  display: flex;
+  flex: 3 1 0;
+  flex-direction: column;
+  min-height: 160px;
+}
+
+.ml-console-area {
+  display: flex;
+  flex: 2 1 0;
+  min-height: 120px;
+  border-top: 1px solid var(--lc-border-strong);
+}
+
+.ml-side {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  width: var(--ml-side-width);
+  border-left: 1px solid var(--lc-border-strong);
+  background: var(--lc-surface);
+}
+
+.ml-panel,
+.ml-console {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  background: var(--lc-surface);
+}
+
+.ml-panel-header {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  height: 34px;
+  padding: 0 12px;
+  box-sizing: border-box;
+  border-bottom: 1px solid var(--lc-border);
+  color: var(--lc-muted);
+  font-size: 12px;
+  font-weight: 650;
+}
+
+.ml-empty {
+  margin: 12px;
+  color: var(--lc-muted);
+  font-size: 13px;
+}
+
+.ml-mono {
+  font-family: var(--ml-mono);
+}
+
+/* ==== コンソール ==== */
+
+.ml-console-log {
+  flex: 1;
+  overflow: auto;
+  padding: 8px 12px;
+  cursor: text;
+  font-family: var(--ml-mono);
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+.ml-entry {
+  margin: 0;
+  font: inherit;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.ml-entry--warning {
+  color: var(--ml-warning);
+}
+
+.ml-entry--error {
+  color: var(--lc-danger);
+}
+
+.ml-prompt {
+  color: var(--lc-muted);
+  user-select: none;
+}
+
+.ml-console-input {
+  display: flex;
+  align-items: flex-start;
+  gap: 1ch;
+}
+
+.ml-console-input textarea {
+  flex: 1;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  line-height: inherit;
+  resize: none;
+}
+
+.ml-busy {
+  color: var(--lc-accent);
+  font-weight: 500;
+}
+
+/* ==== 変数ブラウザ ==== */
+
+.ml-table-scroll {
+  flex: 1;
+  overflow: auto;
+}
+
+.ml-vars {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+  font-size: 13px;
+}
+
+.ml-col-name {
+  width: 24%;
+}
+
+.ml-col-value {
+  width: 40%;
+}
+
+.ml-col-size {
+  width: 17%;
+}
+
+.ml-col-class {
+  width: 19%;
+}
+
+.ml-vars th {
+  position: sticky;
+  top: 0;
+  padding: 4px 8px;
+  border-bottom: 1px solid var(--lc-border);
+  background: var(--lc-surface-2);
+  color: var(--lc-muted);
+  font-size: 12px;
+  font-weight: 600;
+  text-align: left;
+}
+
+.ml-vars td {
+  padding: 3px 8px;
+  overflow: hidden;
+  border-bottom: 1px solid var(--lc-border);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* 値が変わった行（作り直された行）を短い間だけ強調する */
+.ml-vars tbody tr {
+  animation: ml-flash 1.2s ease-out;
+}
+
+@keyframes ml-flash {
+  from {
+    background: var(--lc-accent-soft);
+  }
+  to {
+    background: transparent;
+  }
+}
+
+/* ==== 図のウィンドウ: MATLAB と同じく、OS の配色によらず白地 ==== */
+
+.ml-figure {
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+  background: #ffffff;
+  color: #111111;
+  color-scheme: light;
+}
+
+.ml-plot {
+  flex: 1;
+  min-height: 0;
+  padding: 8px;
+  overflow: hidden;
+  box-sizing: border-box;
+}
+
+.ml-figure-empty {
+  margin: auto;
+  color: #666666;
+}

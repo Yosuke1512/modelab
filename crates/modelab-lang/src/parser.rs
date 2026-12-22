@@ -1,0 +1,475 @@
+// 構文解析。演算子の優先順位は MATLAB と同じ。低い順に
+//   ||  &&  |  &  比較（< <= > >= == ~=）  :  + -  * / \ .* ./ .\  単項（+ - ~）  ^ .^ と転置
+// 単項のマイナスは ^ より低い（-2^2 は -4）。^ は左結合（2^3^2 は 64）。
+
+use crate::ast::{BinOp, Expr, LValue, PostOp, Statement, Stmt, UnOp};
+use crate::error::{Error, Result, Span};
+use crate::lexer::{Tok, Token, tokenize};
+
+/// is_variable: その名前が変数かどうか（コマンド形式の判定に使う）
+pub fn parse(src: &str, is_variable: &dyn Fn(&str) -> bool) -> Result<Vec<Statement>> {
+    let toks = tokenize(src, is_variable)?;
+    Parser { toks, pos: 0, index_depth: 0 }.program()
+}
+
+struct Parser {
+    toks: Vec<Token>,
+    pos: usize,
+    // 添字（かっこ）の中にいる深さ。end を使えるか
+    index_depth: usize,
+}
+
+fn describe(tok: &Tok) -> String {
+    let symbol = match tok {
+        Tok::Eof => return "入力の終わり".into(),
+        Tok::Newline => return "改行".into(),
+        Tok::Num(_) => return "数値".into(),
+        Tok::Str(_) => return "文字列".into(),
+        Tok::Ident(name) => return format!("「{name}」"),
+        Tok::Keyword(word) => return format!("「{word}」"),
+        Tok::CommandArgs(_) => return "コマンドの引数".into(),
+        Tok::End => "end",
+        Tok::Plus => "+",
+        Tok::Minus => "-",
+        Tok::Star => "*",
+        Tok::Slash => "/",
+        Tok::Backslash => "\\",
+        Tok::Caret => "^",
+        Tok::DotStar => ".*",
+        Tok::DotSlash => "./",
+        Tok::DotBackslash => ".\\",
+        Tok::DotCaret => ".^",
+        Tok::Quote => "'",
+        Tok::DotQuote => ".'",
+        Tok::EqEq => "==",
+        Tok::NotEq => "~=",
+        Tok::Lt => "<",
+        Tok::Le => "<=",
+        Tok::Gt => ">",
+        Tok::Ge => ">=",
+        Tok::Amp => "&",
+        Tok::Bar => "|",
+        Tok::AmpAmp => "&&",
+        Tok::BarBar => "||",
+        Tok::Tilde => "~",
+        Tok::Assign => "=",
+        Tok::LParen => "(",
+        Tok::RParen => ")",
+        Tok::LBracket => "[",
+        Tok::RBracket => "]",
+        Tok::LBrace => "{",
+        Tok::RBrace => "}",
+        Tok::Comma => ",",
+        Tok::Semicolon => ";",
+        Tok::Colon => ":",
+        Tok::At => "@",
+    };
+    format!("「{symbol}」")
+}
+
+fn binary(op: BinOp, lhs: Expr, rhs: Expr) -> Expr {
+    Expr::Binary(op, Box::new(lhs), Box::new(rhs))
+}
+
+fn bad_target(span: Span) -> Error {
+    Error::at("代入の左辺には、変数の名前か、変数の添字を書いてください。", span)
+}
+
+impl Parser {
+    fn peek(&self) -> &Tok {
+        &self.toks[self.pos].tok
+    }
+
+    fn peek_at(&self, k: usize) -> &Tok {
+        &self.toks[(self.pos + k).min(self.toks.len() - 1)].tok
+    }
+
+    fn span(&self) -> Span {
+        self.toks[self.pos].span
+    }
+
+    fn advance(&mut self) -> Token {
+        let token = self.toks[self.pos].clone();
+        if self.pos + 1 < self.toks.len() {
+            self.pos += 1;
+        }
+        token
+    }
+
+    fn eat(&mut self, tok: &Tok) -> bool {
+        if self.peek() == tok {
+            self.advance();
+            true
+        } else {
+            false
+        }
+    }
+
+    fn unexpected(&self, expected: &str) -> Error {
+        Error::at(format!("{expected}が必要なところに{}があります。", describe(self.peek())), self.span())
+    }
+
+    fn program(mut self) -> Result<Vec<Statement>> {
+        let mut statements = Vec::new();
+        loop {
+            while matches!(self.peek(), Tok::Newline | Tok::Semicolon | Tok::Comma) {
+                self.advance();
+            }
+            if *self.peek() == Tok::Eof {
+                return Ok(statements);
+            }
+            let start = self.span().start;
+            let stmt = self.statement()?;
+            let end = self.toks[self.pos.saturating_sub(1)].span.end;
+            let display = match self.peek() {
+                Tok::Semicolon => {
+                    self.advance();
+                    false
+                }
+                Tok::Comma | Tok::Newline => {
+                    self.advance();
+                    true
+                }
+                Tok::Eof => true,
+                _ => return Err(self.unexpected("文の区切り（改行、「;」、「,」）")),
+            };
+            statements.push(Statement { stmt, span: Span::new(start, end), display });
+        }
+    }
+
+    fn statement(&mut self) -> Result<Stmt> {
+        if let Tok::Keyword(word) = self.peek() {
+            let message = format!("「{word}」はまだ使えません（制御構文はフェーズ 1 で対応します）。");
+            return Err(Error::at(message, self.span()));
+        }
+        if let (Tok::Ident(name), Tok::CommandArgs(args)) = (self.peek().clone(), self.peek_at(1).clone()) {
+            self.advance();
+            self.advance();
+            return Ok(Stmt::Command(name, args));
+        }
+        let target_span = self.span();
+        let expr = self.expr()?;
+        if !self.eat(&Tok::Assign) {
+            return Ok(Stmt::Expr(expr));
+        }
+        let value = self.expr()?;
+        let stmt = match expr {
+            Expr::Ident(name) => Stmt::Assign(LValue::Var(name), value),
+            Expr::Apply(base, args) => match *base {
+                Expr::Ident(name) => Stmt::Assign(LValue::Index(name, args), value),
+                _ => return Err(bad_target(target_span)),
+            },
+            Expr::Matrix(mut rows) if rows.len() == 1 => {
+                let names = rows
+                    .remove(0)
+                    .into_iter()
+                    .map(|e| match e {
+                        Expr::Ident(name) => Ok(Some(name)),
+                        Expr::Tilde => Ok(None),
+                        _ => Err(bad_target(target_span)),
+                    })
+                    .collect::<Result<Vec<_>>>()?;
+                Stmt::MultiAssign(names, value)
+            }
+            _ => return Err(bad_target(target_span)),
+        };
+        Ok(stmt)
+    }
+
+    fn expr(&mut self) -> Result<Expr> {
+        self.oror()
+    }
+
+    fn oror(&mut self) -> Result<Expr> {
+        let mut lhs = self.andand()?;
+        while self.eat(&Tok::BarBar) {
+            lhs = binary(BinOp::OrOr, lhs, self.andand()?);
+        }
+        Ok(lhs)
+    }
+
+    fn andand(&mut self) -> Result<Expr> {
+        let mut lhs = self.or()?;
+        while self.eat(&Tok::AmpAmp) {
+            lhs = binary(BinOp::AndAnd, lhs, self.or()?);
+        }
+        Ok(lhs)
+    }
+
+    fn or(&mut self) -> Result<Expr> {
+        let mut lhs = self.and()?;
+        while self.eat(&Tok::Bar) {
+            lhs = binary(BinOp::Or, lhs, self.and()?);
+        }
+        Ok(lhs)
+    }
+
+    fn and(&mut self) -> Result<Expr> {
+        let mut lhs = self.comparison()?;
+        while self.eat(&Tok::Amp) {
+            lhs = binary(BinOp::And, lhs, self.comparison()?);
+        }
+        Ok(lhs)
+    }
+
+    fn comparison(&mut self) -> Result<Expr> {
+        let mut lhs = self.range()?;
+        loop {
+            let op = match self.peek() {
+                Tok::EqEq => BinOp::Eq,
+                Tok::NotEq => BinOp::Ne,
+                Tok::Lt => BinOp::Lt,
+                Tok::Le => BinOp::Le,
+                Tok::Gt => BinOp::Gt,
+                Tok::Ge => BinOp::Ge,
+                _ => return Ok(lhs),
+            };
+            self.advance();
+            lhs = binary(op, lhs, self.range()?);
+        }
+    }
+
+    fn range(&mut self) -> Result<Expr> {
+        let start = self.additive()?;
+        if !self.eat(&Tok::Colon) {
+            return Ok(start);
+        }
+        let second = self.additive()?;
+        if self.eat(&Tok::Colon) {
+            let stop = self.additive()?;
+            return Ok(Expr::Range(Box::new(start), Some(Box::new(second)), Box::new(stop)));
+        }
+        Ok(Expr::Range(Box::new(start), None, Box::new(second)))
+    }
+
+    fn additive(&mut self) -> Result<Expr> {
+        let mut lhs = self.multiplicative()?;
+        loop {
+            let op = match self.peek() {
+                Tok::Plus => BinOp::Add,
+                Tok::Minus => BinOp::Sub,
+                _ => return Ok(lhs),
+            };
+            self.advance();
+            lhs = binary(op, lhs, self.multiplicative()?);
+        }
+    }
+
+    fn multiplicative(&mut self) -> Result<Expr> {
+        let mut lhs = self.unary()?;
+        loop {
+            let op = match self.peek() {
+                Tok::Star => BinOp::Mul,
+                Tok::Slash => BinOp::Div,
+                Tok::Backslash => BinOp::LeftDiv,
+                Tok::DotStar => BinOp::ElemMul,
+                Tok::DotSlash => BinOp::ElemDiv,
+                Tok::DotBackslash => BinOp::ElemLeftDiv,
+                _ => return Ok(lhs),
+            };
+            self.advance();
+            lhs = binary(op, lhs, self.unary()?);
+        }
+    }
+
+    fn unary_op(&self) -> Option<UnOp> {
+        match self.peek() {
+            Tok::Minus => Some(UnOp::Neg),
+            Tok::Plus => Some(UnOp::Plus),
+            Tok::Tilde => Some(UnOp::Not),
+            _ => None,
+        }
+    }
+
+    fn unary(&mut self) -> Result<Expr> {
+        // 代入の左辺の [~, i] の「~」
+        if *self.peek() == Tok::Tilde && matches!(self.peek_at(1), Tok::Comma | Tok::RBracket) {
+            self.advance();
+            return Ok(Expr::Tilde);
+        }
+        match self.unary_op() {
+            Some(op) => {
+                self.advance();
+                Ok(Expr::Unary(op, Box::new(self.unary()?)))
+            }
+            None => self.power(),
+        }
+    }
+
+    fn power(&mut self) -> Result<Expr> {
+        let mut base = self.postfix()?;
+        loop {
+            let op = match self.peek() {
+                Tok::Caret => BinOp::Pow,
+                Tok::DotCaret => BinOp::ElemPow,
+                _ => return Ok(base),
+            };
+            self.advance();
+            base = binary(op, base, self.power_operand()?);
+        }
+    }
+
+    // ^ の右辺。単項演算子を付けられる（2^-1）
+    fn power_operand(&mut self) -> Result<Expr> {
+        match self.unary_op() {
+            Some(op) => {
+                self.advance();
+                Ok(Expr::Unary(op, Box::new(self.power_operand()?)))
+            }
+            None => self.postfix(),
+        }
+    }
+
+    fn postfix(&mut self) -> Result<Expr> {
+        let mut expr = self.primary()?;
+        loop {
+            match self.peek() {
+                Tok::LParen if matches!(expr, Expr::Ident(_)) => {
+                    let args = self.args()?;
+                    expr = Expr::Apply(Box::new(expr), args);
+                }
+                Tok::Quote => {
+                    self.advance();
+                    expr = Expr::Postfix(PostOp::CTranspose, Box::new(expr));
+                }
+                Tok::DotQuote => {
+                    self.advance();
+                    expr = Expr::Postfix(PostOp::Transpose, Box::new(expr));
+                }
+                _ => return Ok(expr),
+            }
+        }
+    }
+
+    fn args(&mut self) -> Result<Vec<Expr>> {
+        self.advance();
+        self.index_depth += 1;
+        let mut args = Vec::new();
+        if !self.eat(&Tok::RParen) {
+            loop {
+                let arg = if *self.peek() == Tok::Colon && matches!(self.peek_at(1), Tok::Comma | Tok::RParen) {
+                    self.advance();
+                    Expr::Colon
+                } else {
+                    self.expr()?
+                };
+                args.push(arg);
+                if self.eat(&Tok::Comma) {
+                    continue;
+                }
+                if !self.eat(&Tok::RParen) {
+                    return Err(self.unexpected("「)」か「,」"));
+                }
+                break;
+            }
+        }
+        self.index_depth -= 1;
+        Ok(args)
+    }
+
+    fn primary(&mut self) -> Result<Expr> {
+        let token = self.advance();
+        let span = token.span;
+        match token.tok {
+            Tok::Num(v) => Ok(Expr::Num(v)),
+            Tok::Str(s) => Ok(Expr::Str(s)),
+            Tok::Ident(name) => Ok(Expr::Ident(name)),
+            Tok::End if self.index_depth > 0 => Ok(Expr::End),
+            Tok::End => Err(Error::at("「end」は添字の中でだけ使えます。", span)),
+            Tok::LParen => {
+                let expr = self.expr()?;
+                if !self.eat(&Tok::RParen) {
+                    return Err(self.unexpected("「)」"));
+                }
+                Ok(expr)
+            }
+            Tok::LBracket => self.matrix(),
+            Tok::LBrace => Err(Error::at("セル配列（{ }）は使えません。", span)),
+            Tok::At => Err(Error::at("関数ハンドル（@）はまだ使えません（フェーズ 1 で対応します）。", span)),
+            tok => Err(Error::at(format!("式が必要なところに{}があります。", describe(&tok)), span)),
+        }
+    }
+
+    // 「[」は読んだところから
+    fn matrix(&mut self) -> Result<Expr> {
+        let mut rows: Vec<Vec<Expr>> = vec![Vec::new()];
+        loop {
+            match self.peek() {
+                Tok::RBracket => {
+                    self.advance();
+                    break;
+                }
+                Tok::Semicolon | Tok::Newline => {
+                    self.advance();
+                    rows.push(Vec::new());
+                }
+                Tok::Comma => {
+                    self.advance();
+                }
+                Tok::Eof => return Err(self.unexpected("「]」")),
+                _ => {
+                    let element = self.expr()?;
+                    rows.last_mut().expect("行は 1 つ以上ある").push(element);
+                    if !matches!(self.peek(), Tok::RBracket | Tok::Semicolon | Tok::Newline | Tok::Comma) {
+                        return Err(self.unexpected("「,」か「;」か「]」"));
+                    }
+                }
+            }
+        }
+        rows.retain(|row| !row.is_empty());
+        Ok(Expr::Matrix(rows))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn expr(src: &str) -> Expr {
+        match parse(src, &|_| true).unwrap().remove(0).stmt {
+            Stmt::Expr(e) => e,
+            other => panic!("式ではない: {other:?}"),
+        }
+    }
+
+    fn num(v: f64) -> Box<Expr> {
+        Box::new(Expr::Num(v))
+    }
+
+    #[test]
+    fn unary_minus_is_lower_than_power() {
+        assert_eq!(expr("-2^2"), Expr::Unary(UnOp::Neg, Box::new(binary(BinOp::Pow, Expr::Num(2.0), Expr::Num(2.0)))));
+        assert_eq!(expr("2^-1"), binary(BinOp::Pow, Expr::Num(2.0), Expr::Unary(UnOp::Neg, num(1.0))));
+    }
+
+    #[test]
+    fn power_is_left_associative() {
+        let inner = binary(BinOp::Pow, Expr::Num(2.0), Expr::Num(3.0));
+        assert_eq!(expr("2^3^2"), binary(BinOp::Pow, inner, Expr::Num(2.0)));
+    }
+
+    #[test]
+    fn range_is_lower_than_addition() {
+        let stop = binary(BinOp::Add, Expr::Num(2.0), Expr::Num(3.0));
+        assert_eq!(expr("1:2+3"), Expr::Range(num(1.0), None, Box::new(stop)));
+    }
+
+    #[test]
+    fn statements_and_display() {
+        let program = parse("a = 1; b = 2\nc", &|_| true).unwrap();
+        let display: Vec<bool> = program.iter().map(|s| s.display).collect();
+        assert_eq!(display, [false, true, true]);
+    }
+
+    #[test]
+    fn multi_assign() {
+        let program = parse("[r, ~] = size(A)", &|_| true).unwrap();
+        assert!(matches!(&program[0].stmt, Stmt::MultiAssign(names, _) if *names == [Some("r".to_string()), None]));
+    }
+
+    #[test]
+    fn end_only_in_index() {
+        assert!(parse("A(end)", &|_| true).is_ok());
+        assert!(parse("end + 1", &|_| true).is_err());
+    }
+}

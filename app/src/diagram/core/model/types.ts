@@ -1,0 +1,55 @@
+// ブロック線図のドメインモデル。UI ライブラリには依存しない。
+
+export type Point = { x: number; y: number };
+export type Side = "left" | "right" | "top" | "bottom";
+
+export type Diagram = {
+  version: 1;
+  nodes: DiagramNode[];
+  wires: Wire[];
+  // 文字パラメータ（K, T など）の数値。ボード線図で使う。ないものは 1 とみなす
+  parameters?: Record<string, number>;
+};
+
+export const DEFAULT_PARAMETER_VALUE = 1;
+
+// position はノードの中心座標。
+export type InputNode = { id: string; kind: "input"; label: string; position: Point };
+export type OutputNode = { id: string; kind: "output"; label: string; position: Point };
+export type BlockNode = {
+  id: string;
+  kind: "block";
+  symbol: string;
+  expr?: string;
+  // 中身を設計した子の図のファイル名（この図と同じフォルダ）。あれば expr は子の図の伝達関数から作る
+  ref?: string;
+  // true のとき、入力が右・出力が左になる（フィードバック経路用）
+  flipped: boolean;
+  position: Point;
+};
+export type SumNode = { id: string; kind: "sum"; inputs: SumInput[]; outputSide: Side; position: Point };
+export type BranchNode = { id: string; kind: "branch"; position: Point };
+
+export type DiagramNode = InputNode | OutputNode | BlockNode | SumNode | BranchNode;
+export type NodeKind = DiagramNode["kind"];
+export type NodeOfKind<K extends NodeKind> = Extract<DiagramNode, { kind: K }>;
+
+export type SumInput = { side: Side; sign: "+" | "-" };
+
+// ポート名: input は "out"、output は "in"、block と branch は "in" / "out"、
+// sum は入力ごとに "in0", "in1", ... と出力の "out"。
+export type PortRef = { nodeId: string; port: string };
+
+export type Wire = {
+  id: string;
+  from: PortRef;
+  to: PortRef;
+  label?: string;
+  // 手動で調整した経路。未指定なら自動配線
+  waypoints?: Point[];
+};
+
+export const SIDES: readonly Side[] = ["left", "right", "top", "bottom"];
+
+export const sumInputPortId = (index: number): string => `in${index}`;
+export const sumInputIndex = (port: string): number => (/^in\d+$/.test(port) ? Number(port.slice(2)) : -1);

@@ -1,0 +1,9 @@
+[package]
+name = "modelab-lang"
+description = "modelab の言語（字句解析・構文解析・評価・値の型）"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }

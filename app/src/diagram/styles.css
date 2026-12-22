@@ -1,0 +1,1754 @@
+/* ==== デザイントークン ====
+   色は light-dark() でライト・ダークの両方を定義し、OS の設定に合わせて切り替える。
+   （React Flow もキャンバスの color-scheme を OS に追従させるので、それとそろう）
+   SVG / PNG の書き出しはこれとは別に、src/render/svg.ts の色（白地に黒）で描く。 */
+:root {
+  color-scheme: light dark;
+
+  /* 面と文字 */
+  --lc-bg: light-dark(#f4f5f8, #0d1015);
+  --lc-surface: light-dark(#ffffff, #161a21);
+  --lc-surface-2: light-dark(#f1f3f6, #1e232c);
+  --lc-surface-hover: light-dark(#e7eaef, #272d38);
+  --lc-border: light-dark(#e2e5ea, #272c36);
+  --lc-border-strong: light-dark(#cdd2da, #3a414e);
+  --lc-text: light-dark(#111827, #e6e8ec);
+  --lc-muted: light-dark(#6b7280, #9aa2b1);
+  --lc-subtle: light-dark(#9aa1ad, #6b7384);
+
+  /* 強調・状態 */
+  --lc-accent: light-dark(#2563eb, #5b8def);
+  --lc-accent-hover: light-dark(#1d4ed8, #7aa3f5);
+  --lc-accent-soft: light-dark(#e9f0ff, #1b2944);
+  --lc-danger: light-dark(#dc2626, #f87171);
+  --lc-danger-soft: light-dark(#fdecec, #3a1b1d);
+  --lc-highlight-soft: light-dark(#fff1e6, #3a2616);
+
+  /* ブロック線図（画面上） */
+  --lc-ink: light-dark(#1a1a1a, #e6e8ec);
+  --lc-node-fill: light-dark(#ffffff, #161a21);
+  /* 信号線は明暗どちらの背景でも見える緑（src/render/svg.ts の SCREEN_WIRE_COLOR と合わせる） */
+  --lc-wire: #16a34a;
+  --lc-grid-dot: light-dark(#c5cad3, #2d333e);
+
+  /* グラフ */
+  --lc-chart-grid: light-dark(#e7e9ee, #262b35);
+  --lc-chart-grid-minor: light-dark(#f2f3f6, #1c2029);
+  --lc-chart-reference: light-dark(#b8bdc7, #4a5263);
+  --lc-chart-tick: light-dark(#5b6270, #9aa2b1);
+  --lc-series-1: light-dark(#2a78d6, #3987e5);
+  --lc-series-muted: light-dark(#a3a29c, #6b7280);
+  --lc-crosshair: light-dark(#8a8f99, #6b7384);
+
+  /* 形 */
+  --lc-radius: 12px;
+  --lc-radius-sm: 8px;
+  --lc-shadow-sm: 0 1px 2px light-dark(rgb(16 24 40 / 0.06), rgb(0 0 0 / 0.4));
+  --lc-shadow:
+    0 1px 2px light-dark(rgb(16 24 40 / 0.04), rgb(0 0 0 / 0.3)),
+    0 8px 24px light-dark(rgb(16 24 40 / 0.08), rgb(0 0 0 / 0.45));
+
+  /* 文字 */
+  --lc-font: "Inter", "Segoe UI", "Hiragino Sans", "Hiragino Kaku Gothic ProN", "Yu Gothic UI", "Noto Sans JP", system-ui, sans-serif;
+  --lc-math-font: "Times New Roman", "Noto Serif", serif;
+
+  color: var(--lc-text);
+  font-family: var(--lc-font);
+  font-size: 14px;
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+}
+
+body {
+  background: var(--lc-bg);
+  /* スマホで、下に引っ張っての再読み込みや、ページ全体の跳ね返りを起こさない */
+  overscroll-behavior: none;
+}
+
+/* ==== 画面全体: 上端のヘッダと、その下の残りをすべて使うキャンバス ==== */
+
+.lc-app {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  /* スマホのブラウザで、アドレスバーの出し入れに合わせる */
+  height: 100dvh;
+}
+
+.lc-header {
+  position: relative;
+  z-index: 10;
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  padding: 8px 16px;
+  border-bottom: 1px solid var(--lc-border);
+  background: var(--lc-surface);
+  box-shadow: var(--lc-shadow-sm);
+}
+
+/* 操作ボタン（操作対象のペインが、ここに置く） */
+.lc-header-slot {
+  flex: 1;
+  min-width: 0;
+}
+
+/* 作業フォルダの一覧と、図を編集するペイン。ブロックの中身の図を開くと、ペインの上にタブを出す */
+.lc-workspace {
+  position: relative;
+  display: flex;
+  flex: 1;
+  min-height: 0;
+}
+
+.lc-editor-area {
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  min-width: 0;
+}
+
+/* タブのペインは同じ場所に重ね、選んでいないものは隠す（大きさを保ったまま隠し、表示範囲を崩さない） */
+.lc-panes {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+}
+
+/* ペインはキャンバスと、その右の応答パネルを並べる。応答パネルの幅はペインの幅から決める */
+.lc-pane {
+  --lc-dock-width: clamp(360px, 45cqw, 660px);
+  position: absolute;
+  inset: 0;
+  display: flex;
+  container-type: inline-size;
+}
+
+/* React Flow はノードに visibility: visible を直接付けるので、中まで隠す */
+.lc-pane--hidden,
+.lc-pane--hidden * {
+  visibility: hidden !important;
+}
+
+/* 左の作業フォルダの一覧。上端の帯はタブの帯と高さをそろえる */
+.lc-sidebar {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  width: 240px;
+  min-height: 0;
+  border-right: 1px solid var(--lc-border-strong);
+  background: var(--lc-surface);
+}
+
+.lc-sidebar[hidden] {
+  display: none;
+}
+
+.lc-sidebar-header {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  height: 34px;
+  padding: 0 4px 0 12px;
+  box-sizing: border-box;
+  border-bottom: 1px solid var(--lc-border);
+  color: var(--lc-muted);
+  font-size: 12px;
+  font-weight: 650;
+}
+
+.lc-sidebar-header > svg {
+  flex: none;
+}
+
+.lc-sidebar-title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--lc-text);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.lc-sidebar-header .lc-icon-button {
+  width: 28px;
+  height: 28px;
+}
+
+.lc-files {
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  min-height: 0;
+}
+
+/* 変数の表。行が多いときは、左の列の下半分までにして中を送る */
+.lc-variables-slot {
+  display: flex;
+  flex: none;
+  max-height: 50%;
+  margin-top: auto;
+}
+
+.lc-variables {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  border-top: 1px solid var(--lc-border-strong);
+}
+
+.lc-variables-title {
+  flex: none;
+  margin: 0;
+  padding: 8px 12px;
+  font-size: 12px;
+  font-weight: 650;
+}
+
+.lc-variables-body {
+  min-height: 0;
+  padding: 0 12px 8px;
+  overflow: auto;
+}
+
+.lc-variables table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
+}
+
+.lc-variables :is(th, td) {
+  padding: 4px 8px 4px 0;
+  border-bottom: 1px solid var(--lc-border);
+  font-weight: 400;
+  text-align: left;
+}
+
+.lc-variables thead th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--lc-surface);
+  color: var(--lc-muted);
+  white-space: nowrap;
+}
+
+.lc-variables input {
+  width: 72px;
+  height: 26px;
+  padding: 0 6px;
+  box-sizing: border-box;
+  border: 1px solid var(--lc-border-strong);
+  border-radius: 6px;
+  background: var(--lc-surface);
+  color: var(--lc-text);
+  font: inherit;
+  font-variant-numeric: tabular-nums;
+}
+
+.lc-variables input:focus-visible {
+  outline: 2px solid var(--lc-accent);
+  outline-offset: -1px;
+}
+
+.lc-variables input[aria-invalid="true"] {
+  border-color: var(--lc-danger);
+}
+
+.lc-variables-blocks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 8px;
+}
+
+.lc-tree {
+  flex: 1;
+  min-height: 0;
+  padding: 4px 0;
+  overflow: auto;
+}
+
+.lc-tree-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* 一覧の 1 行。右端の「…」で操作の一覧を出す（マウスを乗せたときと、フォーカスしたときに出す） */
+.lc-tree-row {
+  position: relative;
+}
+
+.lc-tree-item {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  width: 100%;
+  height: 26px;
+  padding-right: 32px;
+  border: 0;
+  background: none;
+  color: var(--lc-text);
+  font: inherit;
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.lc-tree-row:hover > .lc-tree-item {
+  background: var(--lc-surface-hover);
+}
+
+.lc-tree-item:focus-visible {
+  outline: 2px solid var(--lc-accent);
+  outline-offset: -2px;
+}
+
+.lc-tree-item[aria-current="true"] {
+  background: var(--lc-accent-soft);
+  color: var(--lc-accent);
+}
+
+.lc-tree-item svg {
+  flex: none;
+  color: var(--lc-muted);
+}
+
+.lc-tree-item[aria-current="true"] svg {
+  color: inherit;
+}
+
+/* フォルダの開閉の印（ファイルの行は、同じ幅を空けてアイコンの位置をそろえる） */
+.lc-tree-twisty {
+  display: inline-flex;
+  flex: none;
+  width: 16px;
+}
+
+.lc-tree-twisty svg {
+  width: 14px;
+  height: 14px;
+  transition: transform 0.12s;
+}
+
+.lc-tree-item[aria-expanded="true"] .lc-tree-twisty svg {
+  transform: rotate(90deg);
+}
+
+.lc-tree-name {
+  min-width: 0;
+  margin-left: 2px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* 切り取って、まだ貼り付けていないファイル */
+.lc-tree-item--cut {
+  opacity: 0.5;
+}
+
+.lc-tree-more {
+  position: absolute;
+  top: 50%;
+  right: 4px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--lc-radius-sm);
+  background: transparent;
+  color: var(--lc-muted);
+  cursor: pointer;
+  opacity: 0;
+  transform: translateY(-50%);
+}
+
+.lc-tree-more:hover {
+  background: var(--lc-border);
+}
+
+.lc-tree-more:focus-visible {
+  outline: 2px solid var(--lc-accent);
+  outline-offset: -2px;
+}
+
+.lc-tree-row:is(:hover, :focus-within) > .lc-tree-more,
+.lc-tree-row:has(:popover-open) > .lc-tree-more {
+  opacity: 1;
+}
+
+/* 指で操作する端末では、いつも出す */
+@media (hover: none) {
+  .lc-tree-more {
+    opacity: 1;
+  }
+}
+
+/* ボタンのすぐ下に出す操作の一覧（作業フォルダの一覧の「…」） */
+.lc-menu--anchored button {
+  justify-content: flex-start;
+  width: 100%;
+}
+
+.lc-tree-note {
+  margin: 8px 12px;
+  color: var(--lc-muted);
+  font-size: 12px;
+}
+
+/* 開いている図のタブ。選んでいるタブは下端に強調の線を引く */
+.lc-tabbar {
+  display: flex;
+  flex: none;
+  height: 34px;
+  overflow-x: auto;
+  border-bottom: 1px solid var(--lc-border);
+  background: var(--lc-surface);
+  scrollbar-width: none;
+}
+
+.lc-editor-tab {
+  display: flex;
+  flex: none;
+  align-items: center;
+  max-width: 280px;
+  border-right: 1px solid var(--lc-border);
+  color: var(--lc-muted);
+}
+
+.lc-editor-tab--selected {
+  box-shadow: inset 0 -2px 0 var(--lc-accent);
+  color: var(--lc-text);
+}
+
+.lc-editor-tab:not(.lc-editor-tab--selected):hover {
+  background: var(--lc-surface-2);
+}
+
+.lc-tabbar .lc-editor-tab-select {
+  flex: 0 1 auto;
+  min-width: 0;
+  height: 100%;
+  padding: 0 10px 0 12px;
+  border-radius: 0;
+  color: inherit;
+  font-size: 12px;
+}
+
+.lc-tabbar .lc-editor-tab-select:focus-visible {
+  outline-offset: -2px;
+}
+
+.lc-editor-tab-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.lc-editor-tab--selected .lc-editor-tab-name {
+  font-weight: 600;
+}
+
+.lc-editor-tab-kind {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  color: var(--lc-muted);
+}
+
+.lc-tabbar .lc-editor-tab-close {
+  width: 24px;
+  height: 24px;
+  margin-right: 6px;
+}
+
+.lc-tabbar .lc-editor-tab-close:hover:not(:disabled) {
+  background: var(--lc-surface-hover);
+}
+
+.lc-canvas {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+
+  /* React Flow の部品の色をトークンにそろえる */
+  --xy-background-color: var(--lc-bg);
+  --xy-background-pattern-dots-color: var(--lc-grid-dot);
+  --xy-edge-stroke: var(--lc-wire);
+  --xy-edge-stroke-selected: var(--lc-accent);
+  --xy-edge-stroke-width: 1.5;
+  --xy-connectionline-stroke: var(--lc-wire);
+  --xy-selection-background-color: color-mix(in srgb, var(--lc-accent) 8%, transparent);
+  --xy-selection-border: 1px solid color-mix(in srgb, var(--lc-accent) 55%, transparent);
+  --xy-controls-button-background-color: var(--lc-surface);
+  --xy-controls-button-background-color-hover: var(--lc-surface-hover);
+  --xy-controls-button-color: var(--lc-text);
+  --xy-controls-button-color-hover: var(--lc-text);
+  --xy-controls-button-border-color: var(--lc-border);
+  --xy-controls-box-shadow: var(--lc-shadow);
+  --xy-attribution-background-color: transparent;
+}
+
+.lc-canvas .react-flow__controls {
+  overflow: hidden;
+  border: 1px solid var(--lc-border);
+  border-radius: 10px;
+}
+
+.lc-canvas .react-flow__attribution {
+  opacity: 0.6;
+}
+
+/* 範囲選択に切り替えているときのボタン */
+.lc-canvas .react-flow__controls-button.lc-control-on {
+  background: var(--lc-accent-soft);
+  color: var(--lc-accent);
+}
+
+/* 矢印の定義だけを置く、見えない SVG */
+.lc-defs {
+  position: absolute;
+  width: 0;
+  height: 0;
+  overflow: hidden;
+}
+
+/* ==== ボタン・入力欄 ==== */
+
+:where(.lc-header, .lc-panel, .lc-tabbar, .lc-sidebar-header, .lc-start, .lc-menu) button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 10px;
+  box-sizing: border-box;
+  border: 1px solid transparent;
+  border-radius: var(--lc-radius-sm);
+  background: transparent;
+  color: var(--lc-text);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    background-color 0.12s,
+    border-color 0.12s,
+    color 0.12s;
+}
+
+:where(.lc-header, .lc-panel, .lc-tabbar, .lc-sidebar-header, .lc-start, .lc-menu) button svg {
+  flex: none;
+  color: var(--lc-muted);
+}
+
+:is(.lc-header, .lc-sidebar-header, .lc-menu) button:hover:not(:disabled) {
+  background: var(--lc-surface-hover);
+}
+
+.lc-panel button {
+  border-color: var(--lc-border);
+  background: var(--lc-surface-2);
+}
+
+.lc-panel button:hover:not(:disabled) {
+  background: var(--lc-surface-hover);
+}
+
+:where(.lc-header, .lc-panel, .lc-tabbar, .lc-sidebar-header, .lc-start, .lc-menu) button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+/* アイコンだけのボタン */
+:where(.lc-header, .lc-panel, .lc-tabbar, .lc-sidebar-header, .lc-start, .lc-menu) .lc-icon-button {
+  width: 32px;
+  padding: 0;
+}
+
+.lc-panel .lc-icon-button {
+  border-color: transparent;
+  background: transparent;
+}
+
+/* 主な操作（ボード線図・応答を表示、展開、フォルダを開く） */
+:is(.lc-panel, .lc-start) .lc-accent-button {
+  border-color: transparent;
+  background: var(--lc-accent-soft);
+  color: var(--lc-accent);
+}
+
+:is(.lc-panel, .lc-start) .lc-accent-button svg {
+  color: inherit;
+}
+
+:is(.lc-panel, .lc-start) .lc-accent-button:hover:not(:disabled) {
+  background: var(--lc-accent);
+  color: #fff;
+}
+
+.lc-panel :is(select, input:not([type="checkbox"], [type="range"])) {
+  height: 32px;
+  padding: 0 10px;
+  box-sizing: border-box;
+  border: 1px solid var(--lc-border-strong);
+  border-radius: var(--lc-radius-sm);
+  background: var(--lc-surface);
+  color: var(--lc-text);
+  font: inherit;
+  font-size: 13px;
+  transition:
+    border-color 0.12s,
+    box-shadow 0.12s;
+}
+
+.lc-panel :is(select, input:not([type="checkbox"], [type="range"])):focus {
+  border-color: var(--lc-accent);
+  box-shadow: 0 0 0 3px var(--lc-accent-soft);
+  outline: none;
+}
+
+.lc-panel input[readonly] {
+  background: var(--lc-surface-2);
+  color: var(--lc-muted);
+}
+
+.lc-panel input[aria-invalid="true"] {
+  border-color: var(--lc-danger);
+}
+
+.lc-panel input:is([type="checkbox"], [type="range"]) {
+  accent-color: var(--lc-accent);
+}
+
+:where(.lc-header, .lc-panel, .lc-tabbar, .lc-sidebar-header, .lc-start, .lc-menu) button:focus-visible {
+  outline: 2px solid var(--lc-accent);
+  outline-offset: 2px;
+}
+
+/* ==== 開いたときの画面（作業フォルダを選ぶ） ==== */
+
+.lc-start {
+  display: grid;
+  place-items: center;
+  height: 100%;
+  height: 100dvh;
+  padding: 16px;
+  box-sizing: border-box;
+}
+
+.lc-start-card {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 14px;
+  width: min(420px, 100%);
+  padding: 28px 28px 24px;
+  box-sizing: border-box;
+  border: 1px solid var(--lc-border);
+  border-radius: var(--lc-radius);
+  background: var(--lc-surface);
+  box-shadow: var(--lc-shadow);
+}
+
+.lc-start-brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.lc-start-brand .lc-app-name {
+  margin: 0;
+  font-size: 20px;
+}
+
+.lc-start-lead {
+  margin: 0;
+  font-size: 15px;
+}
+
+.lc-start-hint {
+  margin: 0;
+  color: var(--lc-muted);
+  font-size: 12px;
+}
+
+.lc-start button {
+  height: 40px;
+  padding: 0 18px;
+  border-color: var(--lc-border-strong);
+  font-size: 14px;
+}
+
+.lc-start button:hover {
+  background: var(--lc-surface-hover);
+}
+
+/* ==== ヘッダ ==== */
+
+/* グループの間は縦線で区切り、幅が足りなければ折り返す */
+.lc-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 0;
+}
+
+.lc-toolbar-title {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-right: 10px;
+}
+
+.lc-logo {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  background: linear-gradient(135deg, #16a34a, #2563eb);
+  box-shadow: var(--lc-shadow-sm);
+  color: #fff;
+}
+
+.lc-app-name {
+  font-size: 15px;
+  font-weight: 650;
+  letter-spacing: -0.01em;
+}
+
+/* 「上書き保存」の保存先のファイル名と、未保存の変更の印 */
+.lc-file-name {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 220px;
+  padding: 2px 10px;
+  box-sizing: border-box;
+  border-radius: 999px;
+  background: var(--lc-surface-2);
+  color: var(--lc-muted);
+  font-size: 12px;
+}
+
+.lc-file-name-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.lc-file-dirty {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--lc-accent);
+}
+
+.lc-toolbar-group {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 0 8px;
+  border-left: 1px solid var(--lc-border);
+}
+
+.lc-toolbar-label {
+  margin-right: 4px;
+  color: var(--lc-subtle);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}
+
+/* ==== パネル ==== */
+
+/* 右側のパネル列。画面に収まらなければスクロールする */
+.lc-side {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  max-height: calc(100% - 30px);
+  padding: 2px 2px 12px;
+  overflow-y: auto;
+}
+
+.lc-panel {
+  display: flex;
+  flex-direction: column;
+  flex-shrink: 0;
+  gap: 10px;
+  width: 312px;
+  padding: 14px 16px;
+  box-sizing: border-box;
+  border: 1px solid var(--lc-border);
+  border-radius: var(--lc-radius);
+  background: var(--lc-surface);
+  box-shadow: var(--lc-shadow);
+  color: var(--lc-text);
+  font-size: 13px;
+}
+
+.lc-panel-title {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 650;
+  letter-spacing: -0.01em;
+}
+
+.lc-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.lc-field-label,
+.lc-field > span {
+  color: var(--lc-muted);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.lc-check {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.lc-route-row {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+}
+
+.lc-sum-row {
+  display: flex;
+  gap: 6px;
+}
+
+.lc-sum-row select {
+  flex: 1;
+}
+
+.lc-panel .lc-sign-button {
+  width: 36px;
+  font-family: var(--lc-math-font);
+  font-size: 16px;
+}
+
+/* ブロックの中身の図 */
+.lc-subsystem {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.lc-subsystem > button {
+  align-self: flex-start;
+}
+
+.lc-subsystem-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.lc-subsystem-file {
+  margin-right: auto;
+  padding: 2px 8px;
+  border-radius: 6px;
+  background: var(--lc-surface-2);
+  font-size: 12px;
+}
+
+/* 選んだ要素の削除 */
+.lc-panel .lc-danger-button {
+  align-self: flex-start;
+  border-color: transparent;
+  background: transparent;
+  color: var(--lc-danger);
+}
+
+.lc-panel .lc-danger-button svg {
+  color: inherit;
+}
+
+.lc-panel .lc-danger-button:hover:not(:disabled) {
+  background: var(--lc-danger-soft);
+}
+
+.lc-hint {
+  margin: 0;
+  color: var(--lc-muted);
+}
+
+.lc-error {
+  margin: 0;
+  color: var(--lc-danger);
+}
+
+.lc-expr-preview {
+  overflow-x: auto;
+}
+
+/* ==== 伝達関数パネル ==== */
+
+.lc-panel .lc-analysis-toggle {
+  align-self: flex-start;
+}
+
+.lc-derive-select {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.lc-derive-result {
+  padding: 6px 0;
+  overflow-x: auto;
+}
+
+.lc-expand {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 12px 0;
+  border-top: 1px solid var(--lc-border);
+  border-bottom: 1px solid var(--lc-border);
+}
+
+.lc-expand > button {
+  align-self: flex-start;
+}
+
+.lc-derive-details {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.lc-derive-details summary {
+  margin-bottom: 4px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.lc-derive-details .lc-field-label,
+.lc-derive-issues .lc-field-label {
+  margin-top: 6px;
+}
+
+.lc-derive-item {
+  padding: 4px 8px;
+  overflow-x: auto;
+  border-radius: 6px;
+  transition: background-color 0.12s;
+}
+
+.lc-derive-item:hover {
+  background: var(--lc-highlight-soft);
+}
+
+.lc-derive-item.lc-issue {
+  color: var(--lc-danger);
+  line-height: 1.8;
+}
+
+.lc-derive-item.lc-issue .lc-math {
+  vertical-align: middle;
+}
+
+.lc-derive-item.lc-issue:hover {
+  background: var(--lc-danger-soft);
+}
+
+/* ==== 応答パネル ==== */
+
+/* キャンバスの右に並べる。出すときは幅を 0 から伸ばし、中身は最後の幅のまま右から押し出す */
+.lc-analysis-dock {
+  flex: none;
+  width: var(--lc-dock-width);
+  overflow: hidden;
+  animation: lc-dock-in 0.25s ease-out;
+}
+
+@keyframes lc-dock-in {
+  from {
+    width: 0;
+  }
+}
+
+.lc-analysis-dock .lc-analysis {
+  width: var(--lc-dock-width);
+  height: 100%;
+  overflow-y: auto;
+  border: 0;
+  border-left: 1px solid var(--lc-border-strong);
+  border-radius: 0;
+  box-shadow: none;
+}
+
+.lc-analysis-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.lc-analysis-header .lc-panel-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+/* 応答の種類のタブ（セグメント） */
+.lc-tabs {
+  display: flex;
+  align-self: flex-start;
+  gap: 2px;
+  padding: 3px;
+  border-radius: 10px;
+  background: var(--lc-surface-2);
+}
+
+.lc-panel .lc-tab {
+  height: 28px;
+  border-color: transparent;
+  background: transparent;
+  color: var(--lc-muted);
+}
+
+.lc-panel .lc-tab:hover:not(:disabled) {
+  background: transparent;
+  color: var(--lc-text);
+}
+
+.lc-panel .lc-tab[aria-selected="true"] {
+  border-color: var(--lc-border);
+  background: var(--lc-surface);
+  box-shadow: var(--lc-shadow-sm);
+  color: var(--lc-text);
+}
+
+.lc-analysis-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 16px;
+}
+
+.lc-analysis-params {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 24px;
+}
+
+.lc-analysis-param {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.lc-analysis-param input[type="range"] {
+  width: 160px;
+}
+
+.lc-analysis-slider-hint {
+  flex-basis: 100%;
+  font-size: 12px;
+}
+
+.lc-analysis-param-value,
+.lc-analysis-range {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.lc-panel .lc-analysis-param-value input,
+.lc-panel .lc-analysis-time {
+  width: 72px;
+}
+
+.lc-analysis-readout {
+  min-height: 1.5em;
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+}
+
+/* 時間応答の特性値（安定性・極・立ち上がり時間など） */
+.lc-analysis-characteristics {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 12px 0 4px;
+  border-top: 1px solid var(--lc-border);
+  font-variant-numeric: tabular-nums;
+}
+
+.lc-analysis-characteristics p {
+  margin: 0;
+}
+
+.lc-analysis-characteristics dl {
+  display: grid;
+  grid-template-columns: repeat(2, auto 1fr);
+  gap: 4px 12px;
+  margin: 6px 0 0;
+}
+
+.lc-analysis-characteristics dl > div {
+  display: contents;
+}
+
+.lc-analysis-characteristics dt {
+  color: var(--lc-muted);
+}
+
+.lc-analysis-characteristics dd {
+  margin: 0;
+  font-weight: 500;
+}
+
+.lc-analysis-axis {
+  font-size: 12px;
+  text-align: center;
+}
+
+.lc-analysis-table summary {
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.lc-analysis-table table {
+  margin-top: 6px;
+  border-collapse: collapse;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.lc-analysis-table th,
+.lc-analysis-table td {
+  padding: 3px 12px;
+  border-bottom: 1px solid var(--lc-border);
+  text-align: right;
+}
+
+.lc-analysis-table th {
+  color: var(--lc-muted);
+  font-weight: 500;
+}
+
+/* ==== グラフ ==== */
+
+.lc-plot {
+  margin: 0;
+}
+
+.lc-plot figcaption {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  color: var(--lc-muted);
+  font-size: 12px;
+}
+
+.lc-plot svg {
+  display: block;
+}
+
+/* 凡例（系列が 2 本以上のとき）。文字は文字の色のまま、横の短い線で系列を示す */
+.lc-plot-legend {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--lc-text);
+}
+
+.lc-plot-key {
+  display: inline-block;
+  width: 16px;
+  height: 2px;
+  border-radius: 1px;
+}
+
+.lc-plot-key--primary {
+  background: var(--lc-series-1);
+}
+
+.lc-plot-key--muted {
+  background: var(--lc-series-muted);
+}
+
+/* 補助線は控えめに。0 dB や -180° などの基準線だけ少し濃くする */
+.lc-plot-grid {
+  stroke: var(--lc-chart-grid);
+  stroke-width: 1;
+}
+
+.lc-plot-grid-minor {
+  stroke: var(--lc-chart-grid-minor);
+  stroke-width: 1;
+}
+
+.lc-plot-reference {
+  stroke: var(--lc-chart-reference);
+  stroke-width: 1;
+}
+
+.lc-plot-tick {
+  fill: var(--lc-chart-tick);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+.lc-plot-line {
+  fill: none;
+  stroke-width: 2;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+
+/* 応答は青、比べるための入力は灰色 */
+.lc-plot-line--primary {
+  stroke: var(--lc-series-1);
+}
+
+.lc-plot-line--muted {
+  stroke: var(--lc-series-muted);
+}
+
+.lc-plot-hover line {
+  stroke: var(--lc-crosshair);
+  stroke-width: 1;
+}
+
+.lc-plot-hover circle {
+  stroke: var(--lc-surface);
+  stroke-width: 2;
+}
+
+.lc-plot-dot--primary {
+  fill: var(--lc-series-1);
+}
+
+.lc-plot-dot--muted {
+  fill: var(--lc-series-muted);
+}
+
+/* ナイキスト線図の目印: 単位円（|T| = 1）、-1 の点、ω が増える向きの矢印 */
+.lc-nyquist-unit-circle {
+  fill: none;
+  stroke: var(--lc-chart-reference);
+  stroke-opacity: 0.6;
+  stroke-width: 1;
+}
+
+.lc-nyquist-critical {
+  fill: var(--lc-text);
+}
+
+.lc-nyquist-arrow {
+  fill: var(--lc-series-1);
+}
+
+.lc-nyquist-hover {
+  stroke: var(--lc-surface);
+  stroke-width: 2;
+}
+
+.lc-plot-hit {
+  fill: transparent;
+  cursor: crosshair;
+}
+
+/* ==== キャンバス上のブロック線図 ==== */
+
+/* ハンドル（結線用の接続点）: ノードにマウスを乗せたときと、結線中だけ表示する */
+.lc-canvas .react-flow__handle {
+  width: 9px;
+  height: 9px;
+  min-width: 0;
+  min-height: 0;
+  border: 1.5px solid var(--lc-accent);
+  background: var(--lc-surface);
+  opacity: 0;
+  transition: opacity 0.1s;
+}
+
+.lc-canvas .react-flow__node:hover .react-flow__handle,
+.lc-canvas.lc-connecting .react-flow__handle {
+  opacity: 1;
+}
+
+.lc-canvas .react-flow__handle.connectingto.valid {
+  background: var(--lc-accent);
+}
+
+.lc-math {
+  display: inline-block;
+  line-height: 0;
+}
+
+.lc-math svg {
+  display: block;
+  overflow: visible;
+}
+
+.lc-terminal {
+  padding: 2px 4px;
+  border-radius: 4px;
+  color: var(--lc-ink);
+}
+
+.lc-block {
+  display: grid;
+  place-items: center;
+  min-width: 56px;
+  height: 40px;
+  padding: 0 12px;
+  box-sizing: border-box;
+  border: 1.5px solid var(--lc-ink);
+  border-radius: 3px;
+  background: var(--lc-node-fill);
+  color: var(--lc-ink);
+}
+
+/* 中身を別の図で設計したブロック（サブシステム）は、内側にもう 1 本線を引いた二重枠にする */
+.lc-block--linked {
+  box-shadow:
+    inset 0 0 0 2px var(--lc-node-fill),
+    inset 0 0 0 3.5px var(--lc-ink);
+}
+
+.lc-sum {
+  position: relative;
+  width: 28px;
+  height: 28px;
+  box-sizing: border-box;
+  border: 1.5px solid var(--lc-ink);
+  border-radius: 50%;
+  background: var(--lc-node-fill);
+  /* 円の外に描く符号の色（強調表示のときは .lc-tone-* の color で上書きする） */
+  color: var(--lc-ink);
+}
+
+/* 符号は円の外側、入ってくる線の脇に置く（横からの入力は線の上、縦からの入力は線の左） */
+.lc-sum-sign {
+  position: absolute;
+  font-family: var(--lc-math-font);
+  font-size: 14px;
+  line-height: 1;
+}
+
+.lc-sum-sign--left {
+  right: calc(100% + 2px);
+  bottom: calc(50% + 2px);
+}
+
+.lc-sum-sign--right {
+  left: calc(100% + 2px);
+  bottom: calc(50% + 2px);
+}
+
+.lc-sum-sign--top {
+  right: calc(50% + 6px);
+  bottom: calc(100% + 1px);
+}
+
+.lc-sum-sign--bottom {
+  top: calc(100% + 1px);
+  right: calc(50% + 6px);
+}
+
+/* 引き出し点: つかみやすいようにノードは 12px にし、中央に 8px の点を描く */
+.lc-branch {
+  position: relative;
+  width: 12px;
+  height: 12px;
+}
+
+.lc-branch::after {
+  position: absolute;
+  inset: 2px;
+  border-radius: 50%;
+  background: var(--lc-wire);
+  content: "";
+}
+
+.lc-branch .react-flow__handle-left {
+  left: -6px;
+}
+
+.lc-branch .react-flow__handle-right {
+  right: -6px;
+}
+
+.lc-branch .react-flow__handle-top {
+  top: -6px;
+}
+
+.lc-branch .react-flow__handle-bottom {
+  bottom: -6px;
+}
+
+.lc-branch .lc-branch-in {
+  top: 50%;
+  left: 50%;
+  opacity: 0 !important;
+}
+
+.react-flow__node.selected :is(.lc-block, .lc-sum, .lc-terminal) {
+  outline: 2px solid var(--lc-accent);
+  outline-offset: 3px;
+}
+
+.react-flow__node.selected .lc-branch::after {
+  background: var(--lc-accent);
+}
+
+/* 導出の途中経過・図の問題箇所の強調表示（色は src/render/svg.ts の TONE_COLOR と合わせる） */
+.react-flow__node.lc-tone-path {
+  --lc-tone: #ea580c;
+}
+
+.react-flow__node.lc-tone-error {
+  --lc-tone: #dc2626;
+}
+
+.react-flow__node:is(.lc-tone-path, .lc-tone-error) :is(.lc-block, .lc-sum) {
+  border-color: var(--lc-tone);
+  box-shadow: 0 0 0 1.5px var(--lc-tone);
+}
+
+.react-flow__node:is(.lc-tone-path, .lc-tone-error) .lc-block--linked {
+  box-shadow:
+    0 0 0 1.5px var(--lc-tone),
+    inset 0 0 0 2px var(--lc-node-fill),
+    inset 0 0 0 3.5px var(--lc-tone);
+}
+
+.react-flow__node:is(.lc-tone-path, .lc-tone-error) :is(.lc-block, .lc-sum, .lc-terminal) {
+  color: var(--lc-tone);
+}
+
+.react-flow__node:is(.lc-tone-path, .lc-tone-error) .lc-branch::after {
+  background: var(--lc-tone);
+}
+
+/* 信号線のラベル */
+.lc-wire-label {
+  color: var(--lc-ink);
+  pointer-events: none;
+}
+
+.react-flow__edge.selected .lc-wire-label {
+  color: var(--lc-accent);
+}
+
+/* 選択中の信号線の区間ごとのつまみ。ドラッグでその区間を平行移動する */
+.lc-segment-handle {
+  fill: var(--lc-surface);
+  stroke: var(--lc-accent);
+  stroke-width: 1.5;
+  pointer-events: all;
+}
+
+.lc-segment-handle--h {
+  cursor: ns-resize;
+}
+
+.lc-segment-handle--v {
+  cursor: ew-resize;
+}
+
+.lc-segment-handle:hover {
+  fill: var(--lc-accent);
+}
+
+/* つまみの周りの見えない当たり（指で操作する端末だけで使う） */
+.lc-segment-hit {
+  display: none;
+  fill: transparent;
+  pointer-events: all;
+}
+
+/* ==== スマホの画面（.lc-app--compact）====
+   ヘッダは 1 行に詰め、パネルはキャンバスの下（下端のボタンで切り替え）、応答パネルはペイン全体に重ねる。
+   作業フォルダの一覧は、ヘッダのボタンで図の上に重ねて出す */
+
+.lc-app--compact .lc-header {
+  padding: 6px 8px;
+}
+
+.lc-toolbar--compact {
+  flex-wrap: nowrap;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.lc-toolbar--compact .lc-toolbar-title {
+  flex: 1;
+  min-width: 0;
+  gap: 8px;
+  margin-right: 0;
+}
+
+.lc-toolbar--compact .lc-file-name {
+  min-width: 0;
+  max-width: none;
+}
+
+.lc-toolbar-actions {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 2px;
+}
+
+.lc-app--compact .lc-header button {
+  height: 40px;
+}
+
+.lc-app--compact .lc-header .lc-icon-button {
+  width: 40px;
+}
+
+/* ヘッダのボタンで開く操作の一覧。ヘッダのすぐ下、右端に出す */
+.lc-menu {
+  position: fixed;
+  inset: 56px 8px auto auto;
+  min-width: 200px;
+  margin: 0;
+  padding: 6px;
+  box-sizing: border-box;
+  border: 1px solid var(--lc-border);
+  border-radius: var(--lc-radius);
+  background: var(--lc-surface);
+  box-shadow: var(--lc-shadow);
+  color: var(--lc-text);
+}
+
+.lc-menu:popover-open {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.lc-app--compact .lc-menu button {
+  justify-content: flex-start;
+  width: 100%;
+  height: 44px;
+  padding: 0 12px;
+  font-size: 15px;
+}
+
+.lc-app--compact .lc-pane {
+  flex-direction: column;
+}
+
+.lc-app--compact .lc-tabbar {
+  height: 40px;
+}
+
+.lc-app--compact .lc-tabbar .lc-editor-tab-select {
+  font-size: 14px;
+}
+
+.lc-app--compact .lc-tabbar .lc-editor-tab-close {
+  width: 32px;
+  height: 32px;
+  margin-right: 4px;
+}
+
+/* 作業フォルダの一覧は、図の上に重ねる */
+.lc-app--compact .lc-sidebar {
+  position: absolute;
+  inset: 0 auto 0 0;
+  z-index: 30;
+  width: min(300px, 85%);
+  box-shadow: var(--lc-shadow);
+}
+
+.lc-backdrop {
+  position: absolute;
+  inset: 0;
+  z-index: 25;
+  background: rgb(0 0 0 / 0.3);
+}
+
+.lc-app--compact .lc-tree-item {
+  height: 40px;
+  padding-right: 44px;
+  font-size: 15px;
+}
+
+.lc-app--compact .lc-tree-more {
+  width: 36px;
+  height: 36px;
+}
+
+/* キャンバスの下のパネル。下端のボタンで切り替え、もう一度押すと閉じる */
+.lc-sheet {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  max-height: 60%;
+  border-top: 1px solid var(--lc-border-strong);
+  background: var(--lc-surface);
+}
+
+.lc-sheet-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  border-bottom: 1px solid var(--lc-border);
+}
+
+.lc-sheet-body .lc-panel {
+  width: auto;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+}
+
+.lc-sheet-tabs {
+  display: flex;
+  flex: none;
+  gap: 6px;
+  padding: 6px 8px calc(6px + env(safe-area-inset-bottom));
+}
+
+.lc-sheet-tabs button {
+  flex: 1;
+  height: 40px;
+  border: 1px solid var(--lc-border);
+  border-radius: var(--lc-radius-sm);
+  background: var(--lc-surface-2);
+  color: var(--lc-text);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.lc-sheet-tabs button[aria-pressed="true"] {
+  border-color: transparent;
+  background: var(--lc-accent-soft);
+  color: var(--lc-accent);
+}
+
+.lc-sheet-tabs button:focus-visible {
+  outline: 2px solid var(--lc-accent);
+  outline-offset: 2px;
+}
+
+/* 応答パネルは、ペイン全体に重ねる */
+.lc-analysis-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 20;
+  overflow-y: auto;
+  background: var(--lc-surface);
+  animation: lc-slide-in 0.25s ease-out;
+}
+
+@keyframes lc-slide-in {
+  from {
+    transform: translateX(100%);
+  }
+}
+
+.lc-analysis-overlay .lc-analysis {
+  width: auto;
+  max-height: none;
+  overflow: visible;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+}
+
+.lc-analysis-overlay .lc-tabs {
+  flex-wrap: wrap;
+}
+
+.lc-analysis-overlay .lc-analysis-characteristics dl {
+  grid-template-columns: auto 1fr;
+}
+
+.lc-analysis-overlay .lc-analysis-table {
+  overflow-x: auto;
+}
+
+/* ==== 指で操作する端末 ==== */
+@media (pointer: coarse) {
+  /* 長押しで文字の選択やメニューが出ないようにする */
+  .lc-canvas {
+    -webkit-touch-callout: none;
+    user-select: none;
+  }
+
+  /* つなぐ口は、選んだノードと、つなぐ途中だけ出す（ノードをドラッグしようとして線を引き始めないように）。
+     指で押しやすいよう、見えない当たりを周りに広げる */
+  .lc-canvas .react-flow__node .react-flow__handle {
+    pointer-events: none;
+  }
+
+  .lc-canvas:not(.lc-connecting) .react-flow__node:not(.selected):hover .react-flow__handle {
+    opacity: 0;
+  }
+
+  .lc-canvas .react-flow__node.selected .react-flow__handle,
+  .lc-canvas.lc-connecting .react-flow__node .react-flow__handle {
+    opacity: 1;
+    pointer-events: all;
+  }
+
+  .lc-canvas .react-flow__handle::after {
+    position: absolute;
+    inset: -12px;
+    border-radius: 50%;
+    content: "";
+  }
+
+  .lc-segment-hit {
+    display: inline;
+  }
+
+  /* iOS は 16px 未満の入力欄にフォーカスすると画面を拡大するので、16px にする */
+  .lc-panel :is(select, input:not([type="checkbox"], [type="range"])) {
+    font-size: 16px;
+  }
+}
+
+/* 動きを減らす設定では、応答パネルはすぐに出す（出し終わりの知らせで図を表示し直すので、動き自体はなくさない） */
+@media (prefers-reduced-motion: reduce) {
+  .lc-analysis-dock,
+  .lc-analysis-overlay {
+    animation-duration: 1ms;
+  }
+}
