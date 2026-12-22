@@ -292,6 +292,8 @@ fn values_equal(a: &Value, b: &Value) -> bool {
         }
         (Value::Func(x), Value::Func(y)) => x.text() == y.text(),
         (Value::Exception(x), Value::Exception(y)) => x == y,
+        (Value::Tf(x), Value::Tf(y)) => x == y,
+        (Value::Record(x), Value::Record(y)) => x == y,
         _ => false,
     }
 }
@@ -393,6 +395,19 @@ fn who(interp: &mut Interp, args: Vec<Value>, _: usize) -> Result<Vec<Value>> {
     none()
 }
 
+// 値の大きさ（バイト）。伝達関数は係数とサンプル時間、構造体はフィールドの合計
+fn value_bytes(value: &Value) -> usize {
+    match value {
+        Value::Array(a) => {
+            let element = if a.class == Class::Double { 8 } else if a.class == Class::Char { 2 } else { 1 };
+            a.numel() * element * if a.is_complex() { 2 } else { 1 }
+        }
+        Value::Tf(tf) => 8 * (tf.num.len() + tf.den.len() + 1),
+        Value::Record(r) => r.fields.iter().map(|(_, v)| value_bytes(v)).sum(),
+        Value::Func(_) | Value::Exception(_) => 0,
+    }
+}
+
 fn whos(interp: &mut Interp, args: Vec<Value>, _: usize) -> Result<Vec<Value>> {
     arity("whos", &args, 0, 0)?;
     let vars = interp.var_list();
@@ -402,10 +417,7 @@ fn whos(interp: &mut Interp, args: Vec<Value>, _: usize) -> Result<Vec<Value>> {
     let width = vars.iter().map(|(n, _)| n.chars().count()).max().unwrap_or(4).max(4) + 2;
     let mut s = format!("  {:<width$}{:<12}{:>10}  {}\n\n", "名前", "大きさ", "バイト", "型");
     for (name, value) in vars {
-        let bytes = match &value {
-            Value::Array(a) => a.numel() * if a.class == Class::Double { 8 } else if a.class == Class::Char { 2 } else { 1 },
-            _ => 0,
-        };
+        let bytes = value_bytes(&value);
         s.push_str(&format!("  {name:<width$}{:<12}{bytes:>10}  {}\n", value.size_text(), value.class_name()));
     }
     s.push('\n');

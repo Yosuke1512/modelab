@@ -48,9 +48,12 @@ fn reads_scipy_mat_files() {
     for file in ["scipy_v5.mat", "scipy_v5_compressed.mat"] {
         let mut interp = fixtures();
         let output = run(&mut interp, &format!("load {file}"));
-        // 構造体とセル配列は飛ばして知らせる
-        assert!(output.contains("構造体の変数「s」は読めない"), "{file}: {output}");
+        // 構造体の配列とセル配列は飛ばして知らせる
+        assert!(output.contains("構造体の配列の変数「sa」は読めない"), "{file}: {output}");
         assert!(output.contains("セル配列の変数「c」は読めない"), "{file}: {output}");
+        // 1×1 の構造体は読むだけの構造体、num・den・Ts を持つ構造体は伝達関数として読む
+        holds(&mut interp, "s.a == 1 && strcmp(s.b, 'x') && isequal(s.inner.v, [1 2])");
+        holds(&mut interp, "strcmp(class(G), 'tf') && isequal(G.num, [1 3]) && isequal(G.den, [1 2 1]) && isct(G)");
         holds(&mut interp, "isequal(A, [1 2 3; 4 5.5 -6])");
         holds(&mut interp, "isequal(z, [1+2i, 3-4i])");
         holds(&mut interp, "islogical(flags) && isequal(flags, [true false true])");
@@ -82,6 +85,9 @@ fn save_and_load() {
     run(&mut interp, "clear; w = 42; save; clear; load");
     holds(&mut interp, "w == 42");
     holds(&mut interp, "exist('matlab.mat') == 2");
+    // 伝達関数は伝達関数に戻る
+    run(&mut interp, "clear; G = tf([1 3], [1 2 1]); D = tf(0.5, [1 -0.5], 0.1); save sys G D; clear; load sys");
+    holds(&mut interp, "isequal(G, tf([1 3], [1 2 1])) && isequal(D, tf(0.5, [1 -0.5], 0.1))");
     let error = interp.eval("load nothing.mat").error.unwrap();
     assert!(error.message.contains("ありません"));
     assert!(interp.eval("S = load('part.mat')").error.unwrap().message.contains("構造体"));
@@ -133,4 +139,8 @@ fn writes_mat_for_scipy() {
     let dir = PathBuf::from(std::env::var("MODELAB_MAT_OUT").expect("MODELAB_MAT_OUT に書き出すフォルダを指定してください"));
     let mut interp = interp_in(&dir);
     run(&mut interp, "A = [1 2 3; 4 5.5 -6]; z = [1+2i, 3-4i]; flags = [true false true]; name = 'モデル lab'; e = []; save modelab_v5.mat A z flags name e");
+    run(&mut interp, "G = tf([1 3], [1 2 1]); D = tf(0.5, [1 -0.5], 0.1); save modelab_v5.mat G D -append");
+    // 構造体は MAT ファイルから読んだものを使う（言語の中では作れない）
+    let fixture = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/scipy_v5.mat");
+    run(&mut interp, &format!("load('{}', 's'); S = s; save modelab_v5.mat S -append", fixture.display()));
 }

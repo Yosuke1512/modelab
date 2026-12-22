@@ -2,6 +2,7 @@
 // 種類ごとにファイルを分ける（core: 言語・ワークスペース、files: フォルダとファイル、matrix: 行列を作る・並べ替える、
 // elementary: 初等関数、reduce: 集計、linalg: 線形代数、strings: 文字列と書式、graphics: 図）。
 
+mod control;
 mod core;
 mod elementary;
 mod files;
@@ -33,6 +34,7 @@ const TABLES: &[&[(&str, Builtin)]] = &[
     reduce::TABLE,
     linalg::TABLE,
     poly::TABLE,
+    control::TABLE,
     numeric::TABLE,
     strings::TABLE,
     io::TABLE,
@@ -54,6 +56,7 @@ const ACCEPTS_COMPLEX: &[&str] = &[
     "save", "writematrix", "csvwrite", "dlmwrite", "disp", "display", "class", "isa", "isequal", "isnumeric", "isfloat", "isreal", "ischar", "islogical", "isempty",
     "isscalar", "isvector", "isrow", "iscolumn", "ismatrix", "size", "numel", "length", "ndims", "feval", "num2str",
     "mat2str",
+    "zpk",
     // 行列の操作
     "reshape", "repmat", "fliplr", "flipud", "circshift", "cat", "horzcat", "vertcat", "diag", "transpose", "find", "any",
     "all", "double", "sort", "cumsum", "cumprod",

@@ -72,3 +72,15 @@ fn phase1_plots_example() {
     assert_eq!(titles, ["三角関数", "一次遅れのゲイン", "離散時間の応答", "累積（階段）"]);
     assert_eq!(interp.figure(2).unwrap().current_axes().title, "k = 30");
 }
+
+#[test]
+fn phase2_tf_example() {
+    let mut interp = examples("phase2");
+    let output = run(&mut interp, "tf_basics");
+    assert!(output.contains("T =\n\n        2\n  -------------\n  s^2 + 2 s + 3\n"), "{output}");
+    assert!(output.contains("Gd =\n\n    0.5\n  -------\n  z - 0.5\n\nサンプル時間: 0.1 秒"), "{output}");
+    assert!(output.contains("減衰比"), "{output}");
+    let t = interp.variables().into_iter().find(|v| v.name == "T").unwrap();
+    assert_eq!((t.class.as_str(), t.value.as_str()), ("tf", "2/(s^2+2s+3)"));
+    let _ = std::fs::remove_file(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../examples/phase2/systems.mat"));
+}

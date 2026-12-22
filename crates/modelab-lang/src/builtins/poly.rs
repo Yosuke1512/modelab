@@ -4,6 +4,10 @@ use super::{Builtin, array, arity, count, one};
 use crate::error::{Result, bail};
 use crate::interp::Interp;
 use crate::linalg;
+use crate::polynomial::{
+    add_c as add, conjugate_pairs, derivative_c as derivative, eval_c, from_roots, multiply_c as multiply, roots as polynomial_roots,
+    trim_c as trim,
+};
 use crate::value::{Array, C64, Value};
 
 pub(super) const TABLE: &[(&str, Builtin)] = &[
@@ -38,64 +42,11 @@ fn column(values: Vec<C64>) -> Array {
     Array::from_complex(n, 1, values)
 }
 
-// 根。先頭の 0 は除き、末尾の 0 は根 0 にする。残りはコンパニオン行列の固有値（MATLAB と同じ）
+// 根（先頭の 0 は除き、末尾の 0 は根 0 にする。残りはコンパニオン行列の固有値）
 fn roots(_: &mut Interp, args: Vec<Value>, _: usize) -> Result<Vec<Value>> {
     arity("roots", &args, 1, 1)?;
     let p = coefficients("roots", array(&args, 0)?)?;
-    if p.iter().any(|z| !z.re.is_finite() || !z.im.is_finite()) {
-        bail!("roots の係数に Inf や NaN は使えません。");
-    }
-    let nonzero: Vec<usize> = (0..p.len()).filter(|&i| p[i] != C64::new(0.0, 0.0)).collect();
-    let (Some(&first), Some(&last)) = (nonzero.first(), nonzero.last()) else {
-        return one(Array::num(0, 1, Vec::new()));
-    };
-    let zeros_at_end = p.len() - 1 - last;
-    let p = &p[first..=last];
-    let n = p.len() - 1;
-    let mut result = Vec::with_capacity(n + zeros_at_end);
-    if n >= 1 {
-        let mut companion = vec![C64::new(0.0, 0.0); n * n];
-        for j in 0..n {
-            companion[j * n] = -p[j + 1] / p[0];
-        }
-        for i in 1..n {
-            companion[(i - 1) * n + i] = C64::new(1.0, 0.0);
-        }
-        let (values, _) = linalg::eig(&Array::from_complex(n, n, companion), false)?;
-        result.extend(values);
-    }
-    result.extend(std::iter::repeat_n(C64::new(0.0, 0.0), zeros_at_end));
-    one(column(result))
-}
-
-fn multiply(a: &[C64], b: &[C64]) -> Vec<C64> {
-    if a.is_empty() || b.is_empty() {
-        return Vec::new();
-    }
-    let mut out = vec![C64::new(0.0, 0.0); a.len() + b.len() - 1];
-    for (i, &x) in a.iter().enumerate() {
-        for (j, &y) in b.iter().enumerate() {
-            out[i + j] += x * y;
-        }
-    }
-    out
-}
-
-// 根が共役の組になっていれば（実数の多項式の根なら）、係数は実数にする
-fn conjugate_pairs(r: &[C64]) -> bool {
-    let mut remaining: Vec<C64> = r.to_vec();
-    while let Some(z) = remaining.pop() {
-        if z.im == 0.0 {
-            continue;
-        }
-        match remaining.iter().position(|w| *w == z.conj()) {
-            Some(k) => {
-                remaining.swap_remove(k);
-            }
-            None => return false,
-        }
-    }
-    true
+    one(column(polynomial_roots(&p)?))
 }
 
 // poly(r): 根 r の多項式。poly(A): 正方行列 A の特性多項式
@@ -112,10 +63,7 @@ fn poly(_: &mut Interp, args: Vec<Value>, _: usize) -> Result<Vec<Value>> {
     } else {
         bail!("poly には根のベクトルか、正方行列を渡してください（{}）。", a.size_text());
     };
-    let mut c = vec![C64::new(1.0, 0.0)];
-    for z in r {
-        c = multiply(&c, &[C64::new(1.0, 0.0), -z]);
-    }
+    let mut c = from_roots(&r);
     if real_result {
         c.iter_mut().for_each(|z| z.im = 0.0);
     }
@@ -127,7 +75,7 @@ fn polyval(_: &mut Interp, args: Vec<Value>, _: usize) -> Result<Vec<Value>> {
     arity("polyval", &args, 2, 2)?;
     let p = coefficients("polyval", array(&args, 0)?)?;
     let x = array(&args, 1)?;
-    let values = x.complex_values().into_iter().map(|z| p.iter().fold(C64::new(0.0, 0.0), |acc, &c| acc * z + c));
+    let values = x.complex_values().into_iter().map(|z| eval_c(&p, z));
     one(Array::from_complex(x.rows, x.cols, values))
 }
 
@@ -197,48 +145,20 @@ fn polyfit(_: &mut Interp, args: Vec<Value>, _: usize) -> Result<Vec<Value>> {
     one(Array::row(p.data))
 }
 
-fn derivative(p: &[C64]) -> Vec<C64> {
-    let n = p.len();
-    if n <= 1 {
-        return vec![C64::new(0.0, 0.0)];
-    }
-    p[..n - 1].iter().enumerate().map(|(i, &c)| c * (n - 1 - i) as f64).collect()
-}
-
-// 先頭の 0 を除く（すべて 0 なら [0]）
-fn trim(p: Vec<C64>) -> Vec<C64> {
-    match p.iter().position(|z| *z != C64::new(0.0, 0.0)) {
-        Some(k) => p[k..].to_vec(),
-        None => vec![C64::new(0.0, 0.0)],
-    }
-}
-
-fn add(a: &[C64], b: &[C64], sign: f64) -> Vec<C64> {
-    let n = a.len().max(b.len());
-    let mut out = vec![C64::new(0.0, 0.0); n];
-    for (i, &x) in a.iter().enumerate() {
-        out[n - a.len() + i] += x;
-    }
-    for (i, &y) in b.iter().enumerate() {
-        out[n - b.len() + i] += y * sign;
-    }
-    out
-}
-
 // polyder(p)、polyder(a, b)（積の導関数）、[q, d] = polyder(b, a)（商 b/a の導関数 q/d）
 fn polyder(_: &mut Interp, args: Vec<Value>, nargout: usize) -> Result<Vec<Value>> {
     arity("polyder", &args, 1, 2)?;
     let p = coefficients("polyder", array(&args, 0)?)?;
-    let Some(second) = args.get(1) else { return one(row(trim(derivative(&p)))) };
+    let Some(second) = args.get(1) else { return one(row(trim(&derivative(&p)))) };
     let a = coefficients("polyder", second.array()?)?;
     if nargout < 2 {
         // (p·a)' = p'·a + p·a'
         let result = add(&multiply(&derivative(&p), &a), &multiply(&p, &derivative(&a)), 1.0);
-        return one(row(trim(result)));
+        return one(row(trim(&result)));
     }
     // (b/a)' = (b'·a − b·a') / a²
     let numerator = add(&multiply(&derivative(&p), &a), &multiply(&p, &derivative(&a)), -1.0);
-    Ok(vec![row(trim(numerator)).into(), row(trim(multiply(&a, &a))).into()])
+    Ok(vec![row(trim(&numerator)).into(), row(trim(&multiply(&a, &a))).into()])
 }
 
 // 不定積分。定数項は k（既定 0）

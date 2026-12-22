@@ -83,7 +83,8 @@ fn save(interp: &mut Interp, args: Vec<Value>, _: usize) -> Result<Vec<Value>> {
     let mut variables = Vec::new();
     for (name, value) in selected {
         match value {
-            Value::Array(a) => variables.push((name, (*a).clone())),
+            Value::Array(_) => variables.push((name, value)),
+            _ if !ascii && matfile::savable(&value) => variables.push((name, value)),
             other => interp.warn(format!("{} の変数「{name}」は保存できないので飛ばしました。", other.class_name())),
         }
     }
@@ -92,7 +93,7 @@ fn save(interp: &mut Interp, args: Vec<Value>, _: usize) -> Result<Vec<Value>> {
         // 数値を空白区切りの文字で（-double なら 16 桁、ほかは 8 桁）
         let digits = if double { 16 } else { 8 };
         let mut out = String::new();
-        for (_, a) in &variables {
+        for a in variables.iter().filter_map(|(_, v)| if let Value::Array(a) = v { Some(a) } else { None }) {
             for r in 0..a.rows {
                 let row: Vec<String> = (0..a.cols).map(|c| format!("{:.*e}", digits - 1, a.get(r, c))).collect();
                 out.push_str(&format!("  {}\n", row.join("  ")));
@@ -149,9 +150,9 @@ fn load(interp: &mut Interp, args: Vec<Value>, nargout: usize) -> Result<Vec<Val
             interp.warn(format!("変数「{name}」は「{}」にありません。", path.display()));
         }
     }
-    for (name, array) in contents.variables {
+    for (name, value) in contents.variables {
         if wanted.is_empty() || wanted.contains(&name) {
-            interp.set_var(&name, array.into());
+            interp.set_var(&name, value);
         }
     }
     for (name, reason) in contents.skipped {

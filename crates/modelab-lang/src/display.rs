@@ -1,6 +1,6 @@
 // 値の表示。MATLAB の format short / long、loose / compact に合わせる。
 
-use crate::value::{Array, Class, Value};
+use crate::value::{Array, Class, Record, Value};
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Format {
@@ -27,11 +27,38 @@ pub fn named(name: &str, value: &Value, format: Format) -> String {
             "  MException with properties:{gap}    identifier: '{}'\n       message: '{}'\n",
             e.identifier, e.message
         )),
+        Value::Tf(tf) => s.push_str(&tf.display_body()),
+        Value::Record(r) => s.push_str(&format!("  struct with fields:{gap}{}", record_fields(r))),
     }
     if !format.compact {
         s.push('\n');
     }
     s
+}
+
+// 構造体のフィールドを「名前: 値」の形で、名前の右をそろえて並べる
+fn record_fields(r: &Record) -> String {
+    let width = r.fields.iter().map(|(k, _)| k.chars().count()).max().unwrap_or(0) + 4;
+    r.fields.iter().map(|(k, v)| format!("{k:>width$}: {}\n", field_text(v))).collect()
+}
+
+fn field_text(v: &Value) -> String {
+    match v {
+        Value::Array(a) if a.class == Class::Char && a.rows <= 1 => format!("'{}'", a.to_text()),
+        Value::Array(a) if a.is_scalar() && !a.is_complex() => {
+            let x = a.data[0];
+            if a.class == Class::Logical || x.fract() == 0.0 || !x.is_finite() {
+                fmt_g(x, 5)
+            } else if (1e-3..1e3).contains(&x.abs()) {
+                format!("{x:.4}")
+            } else {
+                exp_text(x, 4)
+            }
+        }
+        Value::Array(a) if a.is_empty() => "[]".into(),
+        Value::Array(a) if a.numel() <= 6 => preview(v),
+        other => format!("[{} {}]", other.size_text(), other.class_name()),
+    }
 }
 
 /// disp の表示（名前を付けない）
@@ -40,6 +67,8 @@ pub fn disp(value: &Value, format: Format) -> String {
         Value::Array(a) => body(a, format, false),
         Value::Func(f) => format!("{}\n", f.text()),
         Value::Exception(e) => format!("{}\n", e.message),
+        Value::Tf(tf) => tf.display_body(),
+        Value::Record(r) => record_fields(r),
     }
 }
 
@@ -189,7 +218,7 @@ fn exponent_text(e: i32) -> String {
 }
 
 // 1.2345e+03 の形
-fn exp_text(x: f64, decimals: usize) -> String {
+pub(crate) fn exp_text(x: f64, decimals: usize) -> String {
     let s = format!("{x:.decimals$e}");
     let (mantissa, exponent) = s.split_once('e').expect("指数表記には e がある");
     format!("{mantissa}e{}", exponent_text(exponent.parse().unwrap_or(0)))
@@ -226,6 +255,8 @@ pub fn preview(value: &Value) -> String {
         Value::Array(a) => a,
         Value::Func(f) => return f.text(),
         Value::Exception(e) => return e.message.clone(),
+        Value::Tf(tf) => return tf.compact(),
+        Value::Record(r) => return format!("1×1 struct（{} 個のフィールド）", r.fields.len()),
     };
     if a.class == Class::Char && a.rows <= 1 {
         return format!("'{}'", if a.rows == 1 { a.row_text(0) } else { String::new() });

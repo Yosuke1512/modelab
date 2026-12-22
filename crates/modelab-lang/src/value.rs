@@ -1,11 +1,12 @@
 // 値。数値・論理値・文字は 2 次元の行列で、要素は列優先で並べて持つ（MATLAB と同じ）。
-// ほかに関数ハンドルと、エラーの情報（catch err の err）がある。値は Arc で持ち、複製を安くする。
+// ほかに関数ハンドル、エラーの情報（catch err の err）、伝達関数、読むだけの構造体がある。値は Arc で持ち、複製を安くする。
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::Arc;
 
 use crate::ast::{AnonFn, Block, Function};
+use crate::control::Tf;
 use crate::error::{Result, bail};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -247,11 +248,35 @@ pub struct Source {
     pub function_file: bool,
 }
 
+/// 読むだけの構造体（stepinfo の結果や、MAT ファイルの構造体）。フィールドは並びを保つ
+#[derive(Debug, Clone, PartialEq)]
+pub struct Record {
+    pub fields: Vec<(String, Value)>,
+}
+
+impl Record {
+    pub fn new(fields: Vec<(&str, Value)>) -> Self {
+        Self { fields: fields.into_iter().map(|(k, v)| (k.to_string(), v)).collect() }
+    }
+
+    pub fn get(&self, name: &str) -> Option<&Value> {
+        self.fields.iter().find(|(k, _)| k == name).map(|(_, v)| v)
+    }
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub enum Value {
     Array(Arc<Array>),
     Func(Arc<FuncHandle>),
     Exception(Arc<Exception>),
+    Tf(Arc<Tf>),
+    Record(Arc<Record>),
+}
+
+impl From<Tf> for Value {
+    fn from(tf: Tf) -> Self {
+        Value::Tf(Arc::new(tf))
+    }
 }
 
 impl From<Array> for Value {
@@ -280,6 +305,8 @@ impl Value {
             Value::Array(a) => a.class.name(),
             Value::Func(_) => "function_handle",
             Value::Exception(_) => "MException",
+            Value::Tf(_) => "tf",
+            Value::Record(_) => "struct",
         }
     }
 
@@ -300,6 +327,8 @@ impl Value {
             Value::Array(_) => "行列",
             Value::Func(_) => "関数ハンドル",
             Value::Exception(_) => "エラーの情報（MException）",
+            Value::Tf(_) => "伝達関数",
+            Value::Record(_) => "構造体",
         }
     }
 }

@@ -7,3 +7,4 @@ node_modules/
 /examples/phase1/measurements.mat
 /examples/phase1/report.txt
 /examples/**/matlab.mat
+/examples/phase2/systems.mat

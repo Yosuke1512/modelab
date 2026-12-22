@@ -701,10 +701,11 @@ impl Interp {
                 None => bail!("「end」は変数の添字の中でだけ使えます。"),
             },
             Expr::Tilde => bail!("「~」は、受けない出力の印として、代入の左辺でだけ使えます。"),
-            Expr::Unary(op, a) => {
-                let a = self.eval_expr(a)?;
-                ops::unary(*op, a.array()?)?.into()
-            }
+            Expr::Unary(op, a) => match (op, self.eval_expr(a)?) {
+                (crate::ast::UnOp::Neg, Value::Tf(tf)) => tf.neg().into(),
+                (crate::ast::UnOp::Plus, value @ Value::Tf(_)) => value,
+                (op, a) => ops::unary(*op, a.array()?)?.into(),
+            },
             Expr::Binary(op @ (BinOp::AndAnd | BinOp::OrOr), a, b) => {
                 let lhs = ops::scalar_truth(self.eval_expr(a)?.array()?, *op)?;
                 // 左辺だけで決まれば、右辺は評価しない
@@ -718,6 +719,9 @@ impl Interp {
             Expr::Binary(op, a, b) => {
                 let a = self.eval_expr(a)?;
                 let b = self.eval_expr(b)?;
+                if matches!(a, Value::Tf(_)) || matches!(b, Value::Tf(_)) {
+                    return crate::control::binary(*op, &a, &b);
+                }
                 let mut warnings = Vec::new();
                 let result = ops::binary(*op, a.array()?, b.array()?, &mut warnings)?;
                 for w in warnings {
@@ -756,6 +760,12 @@ impl Interp {
                         }
                     }
                     Some(Value::Exception(_)) => bail!("エラーの情報には添字を付けられません。"),
+                    // 1 入力 1 出力の伝達関数と 1×1 の構造体は、G(1) や G(1, 1) で自分自身
+                    Some(value @ (Value::Tf(_) | Value::Record(_))) => {
+                        let subs = self.subscripts(args, (1, 1))?;
+                        index::read(&Array::scalar(0.0), &subs)?;
+                        value
+                    }
                     None => {
                         let args = self.eval_args(args)?;
                         return self.call_single(name, args);
@@ -770,7 +780,20 @@ impl Interp {
                     (Value::Exception(_), other) => {
                         bail!("エラーの情報には「{other}」はありません（message と identifier を読めます）。")
                     }
-                    _ => bail!("構造体は使えません（.{field}）。"),
+                    (Value::Record(r), name) => match r.get(name) {
+                        Some(v) => v.clone(),
+                        None => {
+                            let names: Vec<&str> = r.fields.iter().map(|(k, _)| k.as_str()).collect();
+                            bail!("構造体にフィールド「{name}」はありません（{}）。", names.join("、"))
+                        }
+                    },
+                    (Value::Tf(tf), "num" | "Numerator") => Array::row(tf.num.clone()).into(),
+                    (Value::Tf(tf), "den" | "Denominator") => Array::row(tf.den.clone()).into(),
+                    (Value::Tf(tf), "Ts") => Array::scalar(tf.ts.unwrap_or(0.0)).into(),
+                    (Value::Tf(_), other) => {
+                        bail!("伝達関数には「{other}」はありません（num、den、Ts を読めます）。")
+                    }
+                    _ => bail!("{} にはフィールドがありません（.{field}）。", value.class_name()),
                 }
             }
             Expr::AnonFn(def) => {

@@ -7,7 +7,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, mpsc};
 use std::thread;
 
-use modelab_lang::{Class, Error, Figure, FigureEvent, FigureSink, FigureUpdate, Interp, Output, OutputSink, Value, VarInfo, fmt_g, value_preview};
+use modelab_lang::{Class, Error, Figure, FigureEvent, FigureSink, FigureUpdate, Interp, Output, OutputSink, Value, VarInfo, fmt_g, value_preview, value_text};
 use serde::Serialize;
 use tokio::sync::oneshot;
 
@@ -266,7 +266,11 @@ fn slice(interp: &Interp, name: &str, row: usize, col: usize, rows: usize, cols:
             return Some(view);
         }
         other => {
-            view.text = Some(value_preview(other));
+            // 伝達関数や構造体は、disp と同じ形で見せる
+            view.text = Some(match other {
+                Value::Tf(_) | Value::Record(_) => value_text(other, modelab_lang::Format::default()),
+                _ => value_preview(other),
+            });
             return Some(view);
         }
     };

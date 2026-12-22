@@ -2,6 +2,7 @@
 
 mod ast;
 mod builtins;
+mod control;
 mod display;
 mod error;
 mod figure;
@@ -12,13 +13,15 @@ mod linalg;
 mod matfile;
 mod ops;
 mod parser;
+mod polynomial;
 mod text;
 mod value;
 
-pub use display::{Format, fmt_g, preview as value_preview};
+pub use display::{Format, disp as value_text, fmt_g, preview as value_preview};
 pub use builtins::names as builtin_names;
+pub use control::{StateSpace, Tf};
 pub use error::{Error, ErrorInfo, Location, Span};
 pub use figure::{Axes, Figure, FigureEvent, LineStyle, Scale, Series, SeriesKind};
 pub use interp::{EvalOutcome, FigureSink, FigureUpdate, Interp, Output, OutputSink, VarInfo, check_syntax};
 pub use text::{TextEncoding, decode_text};
-pub use value::{Array, Class, Exception, FuncHandle, Source, Value};
+pub use value::{Array, Class, Exception, FuncHandle, Record, Source, Value};

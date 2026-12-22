@@ -452,6 +452,12 @@ impl Parser<'_> {
                 Expr::Ident(name) => Stmt::Assign(LValue::Index(name, args), value),
                 _ => return Err(bad_target(target_span)),
             },
+            Expr::Field(..) => {
+                return Err(Error::at(
+                    "フィールドには代入できません（構造体と伝達関数は読むだけです）。伝達関数を変えるときは、tf で作り直してください。",
+                    target_span,
+                ));
+            }
             Expr::Matrix(mut rows) if rows.len() == 1 => {
                 let names = rows
                     .remove(0)
