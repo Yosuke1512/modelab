@@ -22,9 +22,26 @@ export type OutputChunk = { seq: number; items: OutputItem[] };
 
 // 色は MATLAB の 1 文字の名前（r, g, b …）。line が null なら線を引かない
 export type LineStyle = { color: string | null; line: string | null; marker: string | null };
+export type SeriesKind = "line" | "stem" | "stairs";
 // NaN と Inf は null で届く（線はそこで切れる）
-export type Series = { x: (number | null)[]; y: (number | null)[]; style: LineStyle };
-export type Figure = { id: number; title: string; xlabel: string; ylabel: string; series: Series[]; hold: boolean };
+export type Series = { x: (number | null)[]; y: (number | null)[]; style: LineStyle; kind: SeriesKind; label: string | null };
+export type Scale = "linear" | "log";
+// subplot の 1 つの軸。position は 1 から（行ごとに左から右）。xlim・ylim が null なら自動
+export type Axes = {
+  position: number;
+  title: string;
+  xlabel: string;
+  ylabel: string;
+  series: Series[];
+  hold: boolean;
+  xscale: Scale;
+  yscale: Scale;
+  grid: boolean;
+  legend: boolean;
+  xlim: [number, number] | null;
+  ylim: [number, number] | null;
+};
+export type Figure = { id: number; rows: number; cols: number; axes: Axes[]; current: number };
 // revision は更新のたびに増える
 export type FigureView = Figure & { revision: number };
 
@@ -59,6 +76,7 @@ export const variableSlice = (name: string, row: number, col: number, rows: numb
 export const getCwd = () => invoke<string>("get_cwd");
 export const setCwd = (path: string) => invoke<string>("set_cwd", { path });
 export const getFigure = (id: number) => invoke<FigureView | null>("get_figure", { id });
+export const writeBinaryFile = (path: string, bytes: Uint8Array) => invoke<void>("write_binary_file", { path, bytes: Array.from(bytes) });
 
 export const listDir = (path: string) => invoke<DirEntry[]>("list_dir", { path });
 export const readTextFile = (path: string) => invoke<TextFile>("read_text_file", { path });

@@ -457,6 +457,8 @@ fn pause(interp: &mut Interp, args: Vec<Value>, _: usize) -> Result<Vec<Value>> 
         return none();
     }
     let seconds = number(array(&args, 0)?, "pause の秒数")?;
+    // 待つ前に図を描き直す（MATLAB と同じ。アニメーションに使う）
+    interp.flush_figures();
     let deadline = Instant::now() + Duration::from_secs_f64(seconds.clamp(0.0, 1e6));
     // 中断の合図を確かめながら待つ
     while Instant::now() < deadline {

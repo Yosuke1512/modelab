@@ -1,9 +1,10 @@
-// 図のデータから、uPlot の設定とデータを作る。
+// 1 つの軸（subplot の 1 つ）のデータから、uPlot の設定とデータを作る。
 // どの線も x が増える順に並んでいれば、時系列向けの描き方（mode 1。点が多いと画素ごとに間引いて描く）にする。
 // そうでない線（plot(cos(t), sin(t)) の円など）があれば、点を並んだ順につなぐ描き方（mode 2）にする。
+// 対数の軸では、0 以下の値は描かない（MATLAB と同じ）。
 
-import type uPlot from "uplot";
-import type { Figure, LineStyle } from "../backend";
+import uPlot from "uplot";
+import type { Axes, LineStyle } from "../backend";
 
 // MATLAB の既定の色の順番
 export const COLOR_ORDER = ["#0072BD", "#D95319", "#EDB120", "#7E2F8E", "#77AC30", "#4DBEEE", "#A2142F"];
@@ -19,11 +20,12 @@ const NAMED_COLORS: Record<string, string> = {
   w: "#FFFFFF",
 };
 
-const DASHES: Record<string, number[] | undefined> = { "-": undefined, "--": [8, 5], ":": [2, 4], "-.": [8, 4, 2, 4] };
+export const DASHES: Record<string, number[] | undefined> = { "-": undefined, "--": [8, 5], ":": [2, 4], "-.": [8, 4, 2, 4] };
 
 const LINE_WIDTH = 1.5;
 const TITLE_HEIGHT = 30;
 const LEGEND_HEIGHT = 30;
+const LABEL_HEIGHT = 20;
 
 export function strictlyIncreasing(xs: readonly (number | null)[]): boolean {
   for (let i = 0; i < xs.length; i++) {
@@ -37,61 +39,107 @@ export function colorOf(style: LineStyle, index: number): string {
   return (style.color && NAMED_COLORS[style.color]) || COLOR_ORDER[index % COLOR_ORDER.length];
 }
 
+export function seriesLabel(axes: Axes, index: number): string {
+  return axes.series[index].label ?? `data${index + 1}`;
+}
+
+// 対数の軸では 0 以下を描かない
+const visible = (v: number | null, log: boolean): number | null => (v === null || (log && v <= 0) ? null : v);
+
+/** stem: 各点から 0（対数の軸なら下端）まで縦の線を引く */
+export const stemPaths: uPlot.Series.PathBuilder = (u, seriesIdx, idx0, idx1) => {
+  const stroke = new Path2D();
+  const data = u.data as unknown as (number | null)[][] | (number | null)[][][];
+  // mode 2 では、線ごとに [x の列, y の列] を持つ
+  const mode2 = Array.isArray((data[seriesIdx] as unknown[] | null)?.[0]);
+  const xs = (mode2 ? (data[seriesIdx] as (number | null)[][])[0] : data[0]) as (number | null)[];
+  const ys = (mode2 ? (data[seriesIdx] as (number | null)[][])[1] : data[seriesIdx]) as (number | null)[];
+  const yScale = u.scales.y;
+  const baseValue = Math.min(Math.max(yScale.distr === 3 ? (yScale.min ?? 1) : 0, yScale.min ?? 0), yScale.max ?? 0);
+  const base = u.valToPos(baseValue, "y", true);
+  for (let i = idx0; i <= idx1; i++) {
+    const x = xs[i];
+    const y = ys[i];
+    if (x == null || y == null) continue;
+    const px = u.valToPos(x, "x", true);
+    stroke.moveTo(px, base);
+    stroke.lineTo(px, u.valToPos(y, "y", true));
+  }
+  return { stroke, fill: null, clip: null, band: null, gaps: null, flags: 0 } as unknown as uPlot.Series.Paths;
+};
+
 export type PlotConfig = { options: uPlot.Options; data: uPlot.AlignedData; mode: 1 | 2 };
 
-// linearPaths: uPlot.paths.linear()（mode 2 で点を順につなぐ。テストでは uPlot を読み込まないので外から渡す）
-export function plotConfig(figure: Figure, width: number, height: number, linearPaths: uPlot.Series.PathBuilder): PlotConfig {
-  const mode = figure.series.every((s) => strictlyIncreasing(s.x)) ? 1 : 2;
-  const showLegend = figure.series.length > 1;
+export function plotConfig(axes: Axes, width: number, height: number): PlotConfig {
+  const logX = axes.xscale === "log";
+  const logY = axes.yscale === "log";
+  const series = axes.series.map((s) => ({
+    ...s,
+    x: s.x.map((v) => visible(v, logX)),
+    y: s.y.map((v) => visible(v, logY)),
+  }));
+  const mode = series.every((s) => strictlyIncreasing(s.x.filter((v) => v !== null))) ? 1 : 2;
+  const showLegend = axes.legend && series.length > 0;
   const plotHeight = Math.max(
-    100,
-    height - (figure.title ? TITLE_HEIGHT : 0) - (showLegend ? LEGEND_HEIGHT : 0) - (figure.xlabel ? 20 : 0),
+    80,
+    height - (axes.title ? TITLE_HEIGHT : 0) - (showLegend ? LEGEND_HEIGHT : 0) - (axes.xlabel ? LABEL_HEIGHT : 0),
   );
 
-  const series: uPlot.Series[] = figure.series.map((s, i) => {
+  const uSeries: uPlot.Series[] = series.map((s, i) => {
     const color = colorOf(s.style, i);
-    const showPoints = s.style.marker !== null || s.style.line === null;
+    const noLine = s.style.line === null;
+    const showPoints = s.style.marker !== null || noLine || s.kind === "stem";
+    let paths: uPlot.Series.PathBuilder | undefined;
+    if (noLine) paths = () => null;
+    else if (s.kind === "stem") paths = stemPaths;
+    else if (s.kind === "stairs") paths = uPlot.paths.stepped!({ align: 1 });
+    else if (mode === 2) paths = uPlot.paths.linear!();
     return {
-      label: `線 ${i + 1}`,
+      label: seriesLabel(axes, i),
       stroke: color,
-      width: s.style.line === null ? 0 : LINE_WIDTH,
-      dash: s.style.line === null ? undefined : DASHES[s.style.line],
-      paths: s.style.line === null ? () => null : mode === 2 ? linearPaths : undefined,
-      points: { show: showPoints, size: 6, stroke: color, fill: color },
+      width: noLine ? 0 : LINE_WIDTH,
+      dash: noLine ? undefined : DASHES[s.style.line ?? "-"],
+      paths,
+      points: { show: showPoints, size: 6, stroke: color, fill: s.kind === "stem" ? "#ffffff" : color },
       ...(mode === 2 ? { facets: [{ scale: "x", auto: true }, { scale: "y", auto: true }] } : {}),
     } as uPlot.Series;
   });
+
+  const scale = (log: boolean, range: [number, number] | null): uPlot.Scale => ({
+    time: false,
+    auto: range === null,
+    ...(log ? { distr: 3, log: 10 } : {}),
+    ...(range ? { range: [range[0], range[1]] as uPlot.Range.MinMax } : {}),
+  });
+  const grid = { show: axes.grid, stroke: "#e5e5e5", width: 1 };
 
   const options: uPlot.Options = {
     mode,
     width,
     height: plotHeight,
-    title: figure.title || undefined,
-    scales: { x: { time: false, auto: true }, y: { auto: true } },
-    series: [mode === 2 ? null : { label: "x" }, ...series] as uPlot.Series[],
+    title: axes.title || undefined,
+    scales: { x: scale(logX, axes.xlim), y: scale(logY, axes.ylim) },
+    series: [mode === 2 ? null : { label: "x" }, ...uSeries] as uPlot.Series[],
     axes: [
-      { label: figure.xlabel || undefined, stroke: "#333", grid: { stroke: "#e5e5e5" } },
-      { label: figure.ylabel || undefined, stroke: "#333", grid: { stroke: "#e5e5e5" } },
+      { label: axes.xlabel || undefined, stroke: "#333", grid, ticks: { stroke: "#999", width: 1 } },
+      { label: axes.ylabel || undefined, stroke: "#333", grid, ticks: { stroke: "#999", width: 1 } },
     ],
     legend: { show: showLegend, live: mode === 1 },
     cursor: { drag: { x: true, y: true, uni: 20 } },
   };
 
-  const data: uPlot.AlignedData =
-    mode === 2
-      ? ([null, ...figure.series.map((s) => [s.x, s.y])] as unknown as uPlot.AlignedData)
-      : alignSeries(figure);
+  const data: uPlot.AlignedData = mode === 2 ? ([null, ...series.map((s) => [s.x, s.y])] as unknown as uPlot.AlignedData) : alignSeries(series);
   return { options, data, mode };
 }
 
 // mode 1 のデータ: x をまとめた 1 本の列と、各線の y。x のない所は undefined（線はつなぐ）、NaN は null（線を切る）
-function alignSeries(figure: Figure): uPlot.AlignedData {
-  const xs = [...new Set(figure.series.flatMap((s) => s.x as number[]))].sort((a, b) => a - b);
+function alignSeries(series: { x: (number | null)[]; y: (number | null)[] }[]): uPlot.AlignedData {
+  const xs = [...new Set(series.flatMap((s) => s.x.filter((v): v is number => v !== null)))].sort((a, b) => a - b);
   const position = new Map(xs.map((x, i) => [x, i]));
-  const ys = figure.series.map((s) => {
+  const ys = series.map((s) => {
     const column: (number | null | undefined)[] = new Array(xs.length).fill(undefined);
     s.x.forEach((x, i) => {
-      column[position.get(x as number)!] = s.y[i];
+      if (x !== null) column[position.get(x)!] = s.y[i];
     });
     return column;
   });

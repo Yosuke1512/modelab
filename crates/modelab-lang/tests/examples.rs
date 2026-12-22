@@ -24,7 +24,7 @@ fn run(interp: &mut Interp, src: &str) -> String {
 fn phase1_examples() {
     let mut interp = examples("phase1");
     assert_eq!(run(&mut interp, "fib"), "f( 1) = 1\nf( 2) = 1\nf( 3) = 2\nf( 4) = 3\nf( 5) = 5\n...\nf(15) = 610\n");
-    assert_eq!(interp.figure(1).unwrap().title, "Fibonacci");
+    assert_eq!(interp.figure(1).unwrap().current_axes().title, "Fibonacci");
     assert_eq!(run(&mut interp, "[m, s] = stats([2 4 4 4 5 5 7 9])"), "m =\n\n     5\n\ns =\n\n    2.1381\n\n");
     assert_eq!(run(&mut interp, "fact(10)"), "ans =\n\n     3628800\n\n");
     assert_eq!(run(&mut interp, "grade"), " 95 点: A\n 72 点: C\n 58 点: D\n 81 点: B\n 40 点: D\n");
@@ -60,4 +60,15 @@ fn phase1_io_example() {
         run(&mut interp, "io_demo"),
         "抵抗の平均: 10.39 Ω\nMAT から読み戻した R の数: 4、CSV と同じ: 1\nreport.txt の 1 行目:  0.5 s:  10.91 Ω\n"
     );
+}
+
+#[test]
+fn phase1_plots_example() {
+    let mut interp = examples("phase1");
+    run(&mut interp, "plots");
+    let figure = interp.figure(1).unwrap();
+    assert_eq!((figure.rows, figure.cols, figure.axes.len()), (2, 2, 4));
+    let titles: Vec<&str> = figure.axes.iter().map(|a| a.title.as_str()).collect();
+    assert_eq!(titles, ["三角関数", "一次遅れのゲイン", "離散時間の応答", "累積（階段）"]);
+    assert_eq!(interp.figure(2).unwrap().current_axes().title, "k = 30");
 }

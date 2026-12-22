@@ -7,7 +7,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, mpsc};
 use std::thread;
 
-use modelab_lang::{Class, Error, Figure, FigureEvent, Interp, Output, OutputSink, Value, VarInfo, fmt_g, value_preview};
+use modelab_lang::{Class, Error, Figure, FigureEvent, FigureSink, FigureUpdate, Interp, Output, OutputSink, Value, VarInfo, fmt_g, value_preview};
 use serde::Serialize;
 use tokio::sync::oneshot;
 
@@ -58,13 +58,50 @@ pub enum FigureChange {
     Closed(u32),
 }
 
+impl From<FigureUpdate> for FigureChange {
+    fn from(update: FigureUpdate) -> Self {
+        match update {
+            FigureUpdate::Updated(figure) => FigureChange::Updated(figure),
+            FigureUpdate::Closed(id) => FigureChange::Closed(id),
+        }
+    }
+}
+
+/// 最新の図（図のウィンドウが開いたときに読む）。インタプリタのスレッドとコマンドの両方から使う
+#[derive(Default)]
+pub struct FigureStore {
+    figures: Mutex<HashMap<u32, FigureView>>,
+    revision: AtomicU64,
+}
+
+impl FigureStore {
+    pub fn store(&self, figure: Figure) -> FigureView {
+        let revision = self.revision.fetch_add(1, Ordering::Relaxed) + 1;
+        let view = FigureView { figure, revision };
+        self.lock().insert(view.figure.id, view.clone());
+        view
+    }
+
+    pub fn remove(&self, id: u32) {
+        self.lock().remove(&id);
+    }
+
+    pub fn get(&self, id: u32) -> Option<FigureView> {
+        self.lock().get(&id).cloned()
+    }
+
+    fn lock(&self) -> std::sync::MutexGuard<'_, HashMap<u32, FigureView>> {
+        self.figures.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+}
+
 pub struct Evaluated {
     pub reply: EvalReply,
     pub figures: Vec<FigureChange>,
 }
 
 enum Job {
-    Eval { code: String, sink: OutputSink, streamed: Arc<AtomicU64>, reply: oneshot::Sender<Evaluated> },
+    Eval { code: String, sink: OutputSink, figure_sink: FigureSink, streamed: Arc<AtomicU64>, reply: oneshot::Sender<Evaluated> },
     Variables { reply: oneshot::Sender<Vec<VarInfo>> },
     Complete { prefix: String, reply: oneshot::Sender<Vec<String>> },
     Slice { name: String, row: usize, col: usize, rows: usize, cols: usize, reply: oneshot::Sender<Option<VariableSlice>> },
@@ -77,9 +114,7 @@ pub struct Engine {
     jobs: mpsc::Sender<Job>,
     // 実行中の処理を止める合図（キューを通さずに立てる）
     interrupt: Arc<AtomicBool>,
-    // 図のウィンドウが開いたときに読む、最新の図
-    figures: Mutex<HashMap<u32, FigureView>>,
-    revision: AtomicU64,
+    figures: Arc<FigureStore>,
 }
 
 const STOPPED: &str = "インタプリタのスレッドが止まっています。アプリを起動し直してください。";
@@ -101,7 +136,7 @@ impl Engine {
                 }
             })
             .expect("インタプリタのスレッドを起動できません");
-        Self { jobs, interrupt, figures: Mutex::new(HashMap::new()), revision: AtomicU64::new(0) }
+        Self { jobs, interrupt, figures: Arc::default() }
     }
 
     async fn request<T>(&self, job: impl FnOnce(oneshot::Sender<T>) -> Job) -> Result<T, String> {
@@ -110,15 +145,26 @@ impl Engine {
         result.await.map_err(|_| STOPPED.to_string())
     }
 
-    /// on_output は、実行中にたまった出力を受け取る（かたまりの番号つき）
-    pub async fn eval(&self, code: String, mut on_output: impl FnMut(usize, Vec<Output>) + Send + 'static) -> Result<Evaluated, String> {
+    /// on_output は、実行中にたまった出力を受け取る（かたまりの番号つき）。
+    /// on_figures は、実行中に drawnow や pause で描き直す図を受け取る
+    pub async fn eval(
+        &self,
+        code: String,
+        mut on_output: impl FnMut(usize, Vec<Output>) + Send + 'static,
+        mut on_figures: impl FnMut(Vec<FigureChange>) + Send + 'static,
+    ) -> Result<Evaluated, String> {
         let streamed = Arc::new(AtomicU64::new(0));
         let counter = streamed.clone();
         let sink: OutputSink = Box::new(move |chunk| {
             let seq = counter.fetch_add(1, Ordering::SeqCst) as usize;
             on_output(seq, chunk);
         });
-        self.request(|reply| Job::Eval { code, sink, streamed, reply }).await
+        let figure_sink: FigureSink = Box::new(move |updates| on_figures(updates.into_iter().map(FigureChange::from).collect()));
+        self.request(|reply| Job::Eval { code, sink, figure_sink, streamed, reply }).await
+    }
+
+    pub fn figure_store(&self) -> Arc<FigureStore> {
+        self.figures.clone()
     }
 
     pub async fn variables(&self) -> Result<Vec<VarInfo>, String> {
@@ -148,36 +194,23 @@ impl Engine {
 
     /// 図のウィンドウを閉じたので、インタプリタからも図を消す
     pub fn close_figure(&self, id: u32) {
-        self.lock_figures().remove(&id);
+        self.figures.remove(id);
         let _ = self.jobs.send(Job::CloseFigure { id });
     }
 
-    pub fn store_figure(&self, figure: Figure) -> FigureView {
-        let revision = self.revision.fetch_add(1, Ordering::Relaxed) + 1;
-        let view = FigureView { figure, revision };
-        self.lock_figures().insert(view.figure.id, view.clone());
-        view
-    }
-
-    pub fn remove_figure(&self, id: u32) {
-        self.lock_figures().remove(&id);
-    }
-
     pub fn figure(&self, id: u32) -> Option<FigureView> {
-        self.lock_figures().get(&id).cloned()
-    }
-
-    fn lock_figures(&self) -> std::sync::MutexGuard<'_, HashMap<u32, FigureView>> {
-        self.figures.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+        self.figures.get(id)
     }
 }
 
 fn run_job(interp: &mut Interp, job: Job) {
     match job {
-        Job::Eval { code, sink, streamed, reply } => {
+        Job::Eval { code, sink, figure_sink, streamed, reply } => {
             interp.set_output_sink(Some(sink));
+            interp.set_figure_sink(Some(figure_sink));
             let mut evaluated = evaluate(interp, &code);
             interp.set_output_sink(None);
+            interp.set_figure_sink(None);
             evaluated.reply.streamed = streamed.load(Ordering::SeqCst) as usize;
             let _ = reply.send(evaluated);
         }

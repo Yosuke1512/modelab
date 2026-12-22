@@ -2,6 +2,8 @@
 
 目標: **教科書の数値計算のスクリプト（for ループで計算してグラフに描くなど）がそのまま動く。**（仕様書 15 章）
 
+> 2026-12-23 に 5 つの段階をすべて終えた。
+
 言語が土台なので、言語を先に作り、その上に画面・ファイルの入出力・グラフを載せる。
 
 ## 進め方
@@ -26,7 +28,7 @@
 - [x] 2. 複素数と線形代数（2026-12-23）
 - [x] 3. 画面（2026-12-23）
 - [x] 4. ファイルの入出力（2026-12-23）
-- [ ] 5. グラフ
+- [x] 5. グラフ（2026-12-23）
 
 ## 段階 1 の結果
 
@@ -44,7 +46,6 @@
 
 ### 段階 1 で入れなかったもの
 
-- 実行中の図の描き直し（段階 5）
 - strsplit（セル配列を返すので入れない）、input（キーの入力を待つ。画面と合わせて考える）、キーの入力を待つ pause
 
 ## 段階 2 の結果
@@ -101,3 +102,20 @@
 - 伝達関数の MAT への保存（フェーズ 2 で、伝達関数の型と一緒に）
 - MAT ファイルを圧縮して書く（v7 の形式で書く）こと。読むのは圧縮したものも読める
 - 入出力は、仕様書 3.3 の `mlab-io` には分けず、`modelab-lang` に置いた（組み込み関数と同じ理由）
+
+## 段階 5 の結果
+
+- 図のデータ: 1 つの図を subplot で rows×cols に分け、位置ごとに軸（Axes）を持つ。軸ごとに題名・軸の名前・線・hold・対数の目盛り・グリッド・凡例・表示の範囲を持つ。線は折れ線・stem・stairs の 3 種類
+- 組み込み関数: plot、semilogx、semilogy、loglog、stem、stairs（hold off なら軸の書式を決め直す）、subplot（subplot(2, 1, 1) と subplot(211)）、hold、title・xlabel・ylabel、legend（文字・show・off、'Location' などは無視）、grid、axis（[xmin xmax ymin ymax]・auto・tight。equal などはまだ使えないと知らせる）、xlim・ylim（範囲・'auto'・今の範囲を返す）、clf、close、gcf、drawnow
+- 実行中の描き直し: drawnow と pause で、たまった図の変化を図のウィンドウに送る（`set_figure_sink`）。アニメーションに使える
+- 図のウィンドウ: subplot の格子に軸を並べる。対数の軸（0 以下は描かない）、stem（自前の描き方）、stairs、グリッド、凡例、固定の範囲。ドラッグで拡大、ダブルクリックか「全体表示」で戻す、ホイールで拡大・縮小、中ボタンか Shift＋ドラッグで移動（対数の軸は対数の上で）、カーソルの位置の値を下に出す
+- 保存: 「SVG で保存」は図のデータから SVG を描く（今見えている範囲・白地。目盛りの計算は loop-canvas のものを使う）。「PNG で保存」はその SVG を 2 倍の解像度で画像にする。保存先はダイアログで選ぶ（tauri-plugin-dialog）
+- サンプル: `examples/phase1/plots.m`（`tests/examples.rs` でも確かめる）
+- アプリでの確認（WSLg）: plots.m（subplot・片対数・stem・stairs・凡例・アニメーション）、拡大・縮小・移動・値の表示、SVG・PNG の保存が動いた
+- Tauri の版: tauri 2.13 は Rust 1.92 より新しい Rust を求めるので、Rust 側は tauri 2.12.7・tauri-plugin-dialog 2.8.4 になる。npm 側（@tauri-apps/api 2.12、@tauri-apps/plugin-dialog 2.8）をこれに合わせた。Rust を更新したら、両方を新しい版にそろえる
+
+### 段階 5 で入れなかったもの
+
+- 印の形は丸だけ（'x'・'+'・'s' なども丸で描く）
+- axis equal・axis square、文字の TeX（'\omega' など）、凡例の位置の指定
+- 図の保存を言語から行う saveas・print・exportgraphics（描くのが画面側なので、フェーズ 2 以降で考える）

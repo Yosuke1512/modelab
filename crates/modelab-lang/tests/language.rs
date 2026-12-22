@@ -244,7 +244,7 @@ fn textbook_script() {
     let outcome = interp.eval("fib");
     assert!(outcome.error.is_none(), "{:?}", outcome.error);
     assert_eq!(text(&outcome.output), "f(10) = 55\n");
-    assert_eq!(interp.figure(1).unwrap().title, "Fibonacci");
+    assert_eq!(interp.figure(1).unwrap().current_axes().title, "Fibonacci");
 }
 
 // 性能の目安（仕様書 13.1: for k = 1:1e6 の足し算と代入で 1 秒以内、1000×1000 の行列の積で 0.2 秒以内）。

@@ -212,21 +212,21 @@ fn plot_and_figures() {
     let outcome = interp.eval("t = 0:0.5:1; plot(t, t.^2, 'r--')");
     assert!(outcome.error.is_none());
     assert_eq!(outcome.figures, [FigureEvent::Updated { id: 1 }]);
-    let figure = interp.figure(1).unwrap();
+    let figure = interp.figure(1).unwrap().current_axes();
     assert_eq!(figure.series.len(), 1);
     assert_eq!(figure.series[0].y, [0.0, 0.25, 1.0]);
     assert_eq!(figure.series[0].style.color.as_deref(), Some("r"));
 
     // hold on で線を足す。title は今の図に付く
     interp.eval("hold on; plot([1 2 3]); title('two')");
-    let figure = interp.figure(1).unwrap();
+    let figure = interp.figure(1).unwrap().current_axes();
     assert_eq!((figure.series.len(), figure.title.as_str()), (2, "two"));
     assert_eq!(figure.series[1].x, [1.0, 2.0, 3.0]);
 
     // 行列は列ごとに 1 本
     let outcome = interp.eval("figure(2); plot([1 2; 3 4; 5 6])");
     assert_eq!(outcome.figures, [FigureEvent::Updated { id: 2 }]);
-    assert_eq!(interp.figure(2).unwrap().series.len(), 2);
+    assert_eq!(interp.figure(2).unwrap().current_axes().series.len(), 2);
 
     let outcome = interp.eval("close all");
     assert_eq!(outcome.figures, [FigureEvent::Closed { id: 1 }, FigureEvent::Closed { id: 2 }]);

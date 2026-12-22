@@ -3,5 +3,5 @@
   "identifier": "default",
   "description": "メインウィンドウと図のウィンドウに許す操作",
   "windows": ["main", "figure-*"],
-  "permissions": ["core:default"]
+  "permissions": ["core:default", "dialog:allow-save"]
 }

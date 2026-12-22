@@ -4,7 +4,9 @@
 mod engine;
 mod files;
 
-use engine::{Engine, EvalReply, FigureChange, FigureView, VariableSlice};
+use std::sync::Arc;
+
+use engine::{Engine, EvalReply, FigureChange, FigureStore, FigureView, VariableSlice};
 use modelab_lang::{Output, VarInfo};
 use serde::Serialize;
 use tauri::ipc::Channel;
@@ -25,13 +27,25 @@ struct OutputChunk {
 
 #[tauri::command]
 async fn eval(code: String, output: Channel<OutputChunk>, engine: State<'_, Engine>, app: AppHandle) -> Result<EvalReply, String> {
+    let store = engine.figure_store();
+    let figure_app = app.clone();
     let evaluated = engine
-        .eval(code, move |seq, items| {
-            let _ = output.send(OutputChunk { seq, items });
-        })
+        .eval(
+            code,
+            move |seq, items| {
+                let _ = output.send(OutputChunk { seq, items });
+            },
+            // drawnow や pause で、実行の途中でも図を描き直す
+            move |changes| {
+                for change in changes {
+                    let _ = apply_figure_change(&figure_app, &store, change);
+                }
+            },
+        )
         .await?;
+    let store = engine.figure_store();
     for change in evaluated.figures {
-        apply_figure_change(&app, &engine, change)?;
+        apply_figure_change(&app, &store, change)?;
     }
     Ok(evaluated.reply)
 }
@@ -78,11 +92,17 @@ fn get_figure(id: u32, engine: State<'_, Engine>) -> Option<FigureView> {
     engine.figure(id)
 }
 
-fn apply_figure_change(app: &AppHandle, engine: &Engine, change: FigureChange) -> Result<(), String> {
+/// 画像のファイルを書く（図の PNG・SVG の保存）
+#[tauri::command]
+fn write_binary_file(path: String, bytes: Vec<u8>) -> Result<(), String> {
+    std::fs::write(&path, bytes).map_err(|e| format!("ファイルに書けません「{path}」: {e}"))
+}
+
+fn apply_figure_change(app: &AppHandle, store: &Arc<FigureStore>, change: FigureChange) -> Result<(), String> {
     match change {
         FigureChange::Updated(figure) => {
             let id = figure.id;
-            let view = engine.store_figure(figure);
+            let view = store.store(figure);
             let label = figure_label(id);
             if app.get_webview_window(&label).is_some() {
                 app.emit("figure-updated", &view).map_err(|e| e.to_string())?;
@@ -97,7 +117,7 @@ fn apply_figure_change(app: &AppHandle, engine: &Engine, change: FigureChange) -
             }
         }
         FigureChange::Closed(id) => {
-            engine.remove_figure(id);
+            store.remove(id);
             if let Some(window) = app.get_webview_window(&figure_label(id)) {
                 window.destroy().map_err(|e| e.to_string())?;
             }
@@ -109,6 +129,7 @@ fn apply_figure_change(app: &AppHandle, engine: &Engine, change: FigureChange) -
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
         .manage(Engine::spawn())
         .on_window_event(|window, event| {
             // 図のウィンドウを手で閉じたら、インタプリタからも図を消す（次の plot は新しい図に描く）
@@ -127,6 +148,7 @@ pub fn run() {
             get_cwd,
             set_cwd,
             get_figure,
+            write_binary_file,
             files::list_dir,
             files::read_text_file,
             files::write_text_file,

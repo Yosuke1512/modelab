@@ -1,4 +1,5 @@
-// 図（plot などで描くグラフ）のデータ。描くのは画面側で、ここではデータと線の書式だけを持つ。
+// 図（plot などで描くグラフ）のデータ。描くのは画面側で、ここではデータと書式だけを持つ。
+// 1 つの図は subplot で rows×cols に分けられ、それぞれの位置に軸（Axes）を 1 つ持つ。
 
 use std::collections::BTreeMap;
 
@@ -11,25 +12,86 @@ use crate::value::Array;
 #[serde(rename_all = "camelCase")]
 pub struct Figure {
     pub id: u32,
+    // subplot の分け方
+    pub rows: usize,
+    pub cols: usize,
+    pub axes: Vec<Axes>,
+    // 今の軸（axes の添字）
+    pub current: usize,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Scale {
+    Linear,
+    Log,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Axes {
+    // subplot の位置（1 から、行ごとに左から右）
+    pub position: usize,
     pub title: String,
     pub xlabel: String,
     pub ylabel: String,
     pub series: Vec<Series>,
     // hold on のとき、plot は線を足す（off なら描き直す）
     pub hold: bool,
+    pub xscale: Scale,
+    pub yscale: Scale,
+    pub grid: bool,
+    // 凡例を出すか（文字は series の label）
+    pub legend: bool,
+    // 表示の範囲（None なら自動）
+    pub xlim: Option<[f64; 2]>,
+    pub ylim: Option<[f64; 2]>,
 }
 
-impl Figure {
-    fn new(id: u32) -> Self {
-        Self { id, title: String::new(), xlabel: String::new(), ylabel: String::new(), series: Vec::new(), hold: false }
+impl Axes {
+    fn new(position: usize) -> Self {
+        Self {
+            position,
+            title: String::new(),
+            xlabel: String::new(),
+            ylabel: String::new(),
+            series: Vec::new(),
+            hold: false,
+            xscale: Scale::Linear,
+            yscale: Scale::Linear,
+            grid: false,
+            legend: false,
+            xlim: None,
+            ylim: None,
+        }
+    }
+
+    /// hold off の plot で描き直す（軸の書式も元に戻す）
+    pub fn reset(&mut self) {
+        let position = self.position;
+        *self = Self::new(position);
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum SeriesKind {
+    Line,
+    // 縦の線と印（離散時間の信号）
+    Stem,
+    // 階段（次の点まで値を保つ）
+    Stairs,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Series {
     pub x: Vec<f64>,
     pub y: Vec<f64>,
     pub style: LineStyle,
+    pub kind: SeriesKind,
+    // 凡例の文字
+    pub label: Option<String>,
 }
 
 /// 線の書式（'r--o' など）。色は MATLAB の 1 文字の名前（r, g, b, c, m, y, k, w）
@@ -75,7 +137,7 @@ pub fn parse_style(spec: &str) -> Result<LineStyle> {
 }
 
 /// plot(x, y) の 1 組を線にする。y が行列なら列ごとに 1 本
-pub fn series_of(x: Option<&Array>, y: &Array, style: &LineStyle) -> Result<Vec<Series>> {
+pub fn series_of(x: Option<&Array>, y: &Array, style: &LineStyle, kind: SeriesKind) -> Result<Vec<Series>> {
     if y.is_empty() {
         return Ok(Vec::new());
     }
@@ -92,14 +154,14 @@ pub fn series_of(x: Option<&Array>, y: &Array, style: &LineStyle) -> Result<Vec<
         None => vec![(1..=n).map(|k| k as f64).collect(); ys.len()],
         Some(x) if x.is_vector() => {
             if x.numel() != n {
-                bail!("plot の x と y の長さが合いません（{} と {}）。", x.numel(), n);
+                bail!("x と y の長さが合いません（{} と {}）。", x.numel(), n);
             }
             vec![x.data.clone(); ys.len()]
         }
         Some(x) if x.rows == y.rows && x.cols == y.cols => columns(x),
-        Some(x) => bail!("plot の x と y の大きさが合いません（{} と {}）。", x.size_text(), y.size_text()),
+        Some(x) => bail!("x と y の大きさが合いません（{} と {}）。", x.size_text(), y.size_text()),
     };
-    Ok(xs.into_iter().zip(ys).map(|(x, y)| Series { x, y, style: style.clone() }).collect())
+    Ok(xs.into_iter().zip(ys).map(|(x, y)| Series { x, y, style: style.clone(), kind, label: None }).collect())
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -114,6 +176,51 @@ impl FigureEvent {
         match self {
             FigureEvent::Updated { id } | FigureEvent::Closed { id } => id,
         }
+    }
+}
+
+impl Figure {
+    fn new(id: u32) -> Self {
+        Self { id, rows: 1, cols: 1, axes: vec![Axes::new(1)], current: 0 }
+    }
+
+    pub fn current_axes(&self) -> &Axes {
+        &self.axes[self.current]
+    }
+
+    pub fn current_axes_mut(&mut self) -> &mut Axes {
+        &mut self.axes[self.current]
+    }
+
+    /// subplot(rows, cols, position)。分け方が変われば、ほかの軸は消す（MATLAB と同じ）
+    pub fn subplot(&mut self, rows: usize, cols: usize, position: usize) -> Result<()> {
+        if rows == 0 || cols == 0 || position == 0 || position > rows * cols {
+            bail!("subplot の位置 {position} は、{rows}×{cols} の中にありません。");
+        }
+        if (rows, cols) != (self.rows, self.cols) {
+            let single_empty = self.rows * self.cols == 1 && self.axes.iter().all(|a| a.series.is_empty());
+            if !single_empty {
+                self.axes.clear();
+            } else {
+                self.axes.retain(|a| !a.series.is_empty());
+            }
+            self.rows = rows;
+            self.cols = cols;
+        }
+        self.current = match self.axes.iter().position(|a| a.position == position) {
+            Some(k) => k,
+            None => {
+                self.axes.push(Axes::new(position));
+                self.axes.sort_by_key(|a| a.position);
+                self.axes.iter().position(|a| a.position == position).expect("足した軸がある")
+            }
+        };
+        Ok(())
+    }
+
+    /// clf: 図を空にする
+    pub fn clear(&mut self) {
+        *self = Self::new(self.id);
     }
 }
 
@@ -171,5 +278,15 @@ mod tests {
         assert_eq!(parse_style("bo").unwrap().line, None);
         assert_eq!(parse_style("").unwrap().line.as_deref(), Some("-"));
         assert!(parse_style("q").is_err());
+    }
+
+    #[test]
+    fn subplots() {
+        let mut f = Figure::new(1);
+        f.subplot(2, 1, 2).unwrap();
+        assert_eq!((f.rows, f.cols, f.axes.len(), f.current_axes().position), (2, 1, 1, 2));
+        f.subplot(2, 1, 1).unwrap();
+        assert_eq!((f.axes.len(), f.current_axes().position), (2, 1));
+        assert!(f.subplot(2, 1, 3).is_err());
     }
 }

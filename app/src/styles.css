@@ -695,12 +695,63 @@
   color-scheme: light;
 }
 
+.ml-figure-toolbar {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px;
+  border-bottom: 1px solid #e5e5e5;
+  font-size: 12px;
+}
+
+.ml-figure-name {
+  margin-right: auto;
+  font-weight: 600;
+}
+
+.ml-figure-toolbar button {
+  padding: 3px 10px;
+  border: 1px solid #c9ccd2;
+  border-radius: 6px;
+  background: #ffffff;
+  color: #111111;
+  font: inherit;
+  cursor: pointer;
+}
+
+.ml-figure-toolbar button:hover {
+  background: #f1f3f6;
+}
+
+.ml-figure-grid {
+  display: grid;
+  flex: 1;
+  min-height: 0;
+}
+
+.ml-plot-cell {
+  display: flex;
+  min-width: 0;
+  min-height: 0;
+}
+
 .ml-plot {
   flex: 1;
+  min-width: 0;
   min-height: 0;
   padding: 8px;
   overflow: hidden;
   box-sizing: border-box;
+}
+
+.ml-figure-status {
+  flex: none;
+  padding: 3px 10px;
+  border-top: 1px solid #e5e5e5;
+  color: #555555;
+  font-family: var(--ml-mono);
+  font-size: 12px;
 }
 
 .ml-figure-empty {

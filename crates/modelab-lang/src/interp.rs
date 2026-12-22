@@ -40,6 +40,16 @@ pub enum Output {
 /// 実行中の出力を少しずつ受け取る先（コンソールに逐次表示するため）
 pub type OutputSink = Box<dyn FnMut(Vec<Output>) + Send>;
 
+/// 実行の途中で描き直す図（drawnow と pause で送る）
+#[derive(Debug, Clone, PartialEq)]
+pub enum FigureUpdate {
+    Updated(Figure),
+    Closed(u32),
+}
+
+/// 実行中の図の変化を受け取る先
+pub type FigureSink = Box<dyn FnMut(Vec<FigureUpdate>) + Send>;
+
 // 実行中の出力を送る間隔
 const FLUSH_INTERVAL: std::time::Duration = std::time::Duration::from_millis(50);
 
@@ -126,6 +136,7 @@ pub struct Interp {
     last_flush: Instant,
     // fopen で開いたファイル
     pub(crate) open_files: builtins::io::OpenFiles,
+    figure_sink: Option<FigureSink>,
 }
 
 impl Default for Interp {
@@ -176,6 +187,34 @@ impl Interp {
             sink: None,
             last_flush: Instant::now(),
             open_files: Default::default(),
+            figure_sink: None,
+        }
+    }
+
+    /// 実行中の図の変化を受け取る先を決める。実行の終わりに残った変化は EvalOutcome で返す
+    pub fn set_figure_sink(&mut self, sink: Option<FigureSink>) {
+        self.figure_sink = sink;
+    }
+
+    /// drawnow: たまった出力と図の変化を、待たずに送る
+    pub(crate) fn flush_figures(&mut self) {
+        self.flush();
+        if self.figure_sink.is_none() || self.figure_events.is_empty() {
+            return;
+        }
+        let mut last: BTreeMap<u32, FigureEvent> = BTreeMap::new();
+        for event in std::mem::take(&mut self.figure_events) {
+            last.insert(event.id(), event);
+        }
+        let updates: Vec<FigureUpdate> = last
+            .into_values()
+            .filter_map(|event| match event {
+                FigureEvent::Updated { id } => self.figures.get(id).cloned().map(FigureUpdate::Updated),
+                FigureEvent::Closed { id } => Some(FigureUpdate::Closed(id)),
+            })
+            .collect();
+        if let Some(sink) = &mut self.figure_sink {
+            sink(updates);
         }
     }
 
