@@ -3,13 +3,11 @@
 
 use std::collections::HashMap;
 use std::panic::{AssertUnwindSafe, catch_unwind};
-use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::Arc;
-use std::sync::mpsc;
+use std::sync::{Arc, Mutex, mpsc};
 use std::thread;
 
-use modelab_lang::{Error, Figure, FigureEvent, Interp, Output, VarInfo};
+use modelab_lang::{Class, Error, Figure, FigureEvent, Interp, Output, OutputSink, Value, VarInfo, fmt_g, value_preview};
 use serde::Serialize;
 use tokio::sync::oneshot;
 
@@ -17,10 +15,14 @@ use tokio::sync::oneshot;
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct EvalReply {
+    // 実行中に送らなかった残りの出力
     pub output: Vec<Output>,
+    // 実行中に送った出力のかたまりの数（画面は、すべて受け取ってから残りを足す）
+    pub streamed: usize,
     pub error: Option<Error>,
     pub clear_console: bool,
     pub variables: Vec<VarInfo>,
+    pub cwd: String,
 }
 
 /// 画面に送る図。revision は更新のたびに増える（古いデータで上書きしないように）
@@ -30,6 +32,25 @@ pub struct FigureView {
     #[serde(flatten)]
     pub figure: Figure,
     pub revision: u64,
+}
+
+/// 行列エディタに出す、変数の一部（row, col から rows×cols の範囲）
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VariableSlice {
+    pub name: String,
+    pub class: String,
+    pub rows: usize,
+    pub cols: usize,
+    pub complex: bool,
+    // 表で直せるか（数値と論理値の行列）
+    pub editable: bool,
+    pub row: usize,
+    pub col: usize,
+    // 行ごとの、表示用の文字
+    pub cells: Vec<Vec<String>>,
+    // 表にしない値（文字列・関数ハンドルなど）の表示
+    pub text: Option<String>,
 }
 
 pub enum FigureChange {
@@ -43,8 +64,12 @@ pub struct Evaluated {
 }
 
 enum Job {
-    Eval { code: String, reply: oneshot::Sender<Evaluated> },
+    Eval { code: String, sink: OutputSink, streamed: Arc<AtomicU64>, reply: oneshot::Sender<Evaluated> },
     Variables { reply: oneshot::Sender<Vec<VarInfo>> },
+    Complete { prefix: String, reply: oneshot::Sender<Vec<String>> },
+    Slice { name: String, row: usize, col: usize, rows: usize, cols: usize, reply: oneshot::Sender<Option<VariableSlice>> },
+    SetCwd { path: String, reply: oneshot::Sender<Result<String, String>> },
+    Cwd { reply: oneshot::Sender<String> },
     CloseFigure { id: u32 },
 }
 
@@ -72,31 +97,48 @@ impl Engine {
             .name("interpreter".into())
             .spawn(move || {
                 for job in queue {
-                    match job {
-                        Job::Eval { code, reply } => {
-                            let _ = reply.send(evaluate(&mut interp, &code));
-                        }
-                        Job::Variables { reply } => {
-                            let _ = reply.send(interp.variables());
-                        }
-                        Job::CloseFigure { id } => interp.close_figure(id),
-                    }
+                    run_job(&mut interp, job);
                 }
             })
             .expect("インタプリタのスレッドを起動できません");
         Self { jobs, interrupt, figures: Mutex::new(HashMap::new()), revision: AtomicU64::new(0) }
     }
 
-    pub async fn eval(&self, code: String) -> Result<Evaluated, String> {
+    async fn request<T>(&self, job: impl FnOnce(oneshot::Sender<T>) -> Job) -> Result<T, String> {
         let (reply, result) = oneshot::channel();
-        self.jobs.send(Job::Eval { code, reply }).map_err(|_| STOPPED.to_string())?;
+        self.jobs.send(job(reply)).map_err(|_| STOPPED.to_string())?;
         result.await.map_err(|_| STOPPED.to_string())
     }
 
+    /// on_output は、実行中にたまった出力を受け取る（かたまりの番号つき）
+    pub async fn eval(&self, code: String, mut on_output: impl FnMut(usize, Vec<Output>) + Send + 'static) -> Result<Evaluated, String> {
+        let streamed = Arc::new(AtomicU64::new(0));
+        let counter = streamed.clone();
+        let sink: OutputSink = Box::new(move |chunk| {
+            let seq = counter.fetch_add(1, Ordering::SeqCst) as usize;
+            on_output(seq, chunk);
+        });
+        self.request(|reply| Job::Eval { code, sink, streamed, reply }).await
+    }
+
     pub async fn variables(&self) -> Result<Vec<VarInfo>, String> {
-        let (reply, result) = oneshot::channel();
-        self.jobs.send(Job::Variables { reply }).map_err(|_| STOPPED.to_string())?;
-        result.await.map_err(|_| STOPPED.to_string())
+        self.request(|reply| Job::Variables { reply }).await
+    }
+
+    pub async fn complete(&self, prefix: String) -> Result<Vec<String>, String> {
+        self.request(|reply| Job::Complete { prefix, reply }).await
+    }
+
+    pub async fn slice(&self, name: String, row: usize, col: usize, rows: usize, cols: usize) -> Result<Option<VariableSlice>, String> {
+        self.request(|reply| Job::Slice { name, row, col, rows, cols, reply }).await
+    }
+
+    pub async fn set_cwd(&self, path: String) -> Result<String, String> {
+        self.request(|reply| Job::SetCwd { path, reply }).await?
+    }
+
+    pub async fn cwd(&self) -> Result<String, String> {
+        self.request(|reply| Job::Cwd { reply }).await
     }
 
     /// 実行中の処理を止める（Ctrl+C）
@@ -130,6 +172,81 @@ impl Engine {
     }
 }
 
+fn run_job(interp: &mut Interp, job: Job) {
+    match job {
+        Job::Eval { code, sink, streamed, reply } => {
+            interp.set_output_sink(Some(sink));
+            let mut evaluated = evaluate(interp, &code);
+            interp.set_output_sink(None);
+            evaluated.reply.streamed = streamed.load(Ordering::SeqCst) as usize;
+            let _ = reply.send(evaluated);
+        }
+        Job::Variables { reply } => {
+            let _ = reply.send(interp.variables());
+        }
+        Job::Complete { prefix, reply } => {
+            let _ = reply.send(interp.completions(&prefix));
+        }
+        Job::Slice { name, row, col, rows, cols, reply } => {
+            let _ = reply.send(slice(interp, &name, row, col, rows, cols));
+        }
+        Job::SetCwd { path, reply } => {
+            let result = interp.set_cwd(path).map(|_| interp.cwd().display().to_string()).map_err(|e| e.message.clone());
+            let _ = reply.send(result);
+        }
+        Job::Cwd { reply } => {
+            let _ = reply.send(interp.cwd().display().to_string());
+        }
+        Job::CloseFigure { id } => interp.close_figure(id),
+    }
+}
+
+fn cell_text(class: Class, re: f64, im: f64, complex: bool) -> String {
+    if class == Class::Logical {
+        return if re != 0.0 { "1" } else { "0" }.into();
+    }
+    if !complex {
+        return fmt_g(re, 5);
+    }
+    format!("{}{}{}i", fmt_g(re, 5), if im < 0.0 { '-' } else { '+' }, fmt_g(im.abs(), 5))
+}
+
+fn slice(interp: &Interp, name: &str, row: usize, col: usize, rows: usize, cols: usize) -> Option<VariableSlice> {
+    let value = interp.variable(name)?;
+    let (total_rows, total_cols) = value.size();
+    let mut view = VariableSlice {
+        name: name.to_string(),
+        class: value.class_name().to_string(),
+        rows: total_rows,
+        cols: total_cols,
+        complex: false,
+        editable: false,
+        row,
+        col,
+        cells: Vec::new(),
+        text: None,
+    };
+    let a = match value {
+        Value::Array(a) if a.class != Class::Char => a,
+        Value::Array(a) => {
+            view.text = Some(a.to_text());
+            return Some(view);
+        }
+        other => {
+            view.text = Some(value_preview(other));
+            return Some(view);
+        }
+    };
+    view.complex = a.is_complex();
+    view.editable = true;
+    let row_end = (row + rows).min(a.rows);
+    let col_end = (col + cols).min(a.cols);
+    view.cells = (row..row_end)
+        .map(|r| (col..col_end).map(|c| cell_text(a.class, a.get(r, c), a.im(c * a.rows + r), view.complex)).collect())
+        .collect();
+    Some(view)
+}
+
 fn evaluate(interp: &mut Interp, code: &str) -> Evaluated {
     // 計算部分でパニックが起きても、アプリは落とさずエラーとして返す（ワークスペースは残る）
     let outcome = match catch_unwind(AssertUnwindSafe(|| interp.eval(code))) {
@@ -141,7 +258,14 @@ fn evaluate(interp: &mut Interp, code: &str) -> Evaluated {
                 .or_else(|| panic.downcast_ref::<String>().cloned())
                 .unwrap_or_default();
             let error = Error::new(format!("内部エラーが起きました（{detail}）。ワークスペースは保たれています。"));
-            let reply = EvalReply { output: Vec::new(), error: Some(error), clear_console: false, variables: interp.variables() };
+            let reply = EvalReply {
+                output: Vec::new(),
+                streamed: 0,
+                error: Some(error),
+                clear_console: false,
+                variables: interp.variables(),
+                cwd: interp.cwd().display().to_string(),
+            };
             return Evaluated { reply, figures: Vec::new() };
         }
     };
@@ -155,9 +279,11 @@ fn evaluate(interp: &mut Interp, code: &str) -> Evaluated {
         .collect();
     let reply = EvalReply {
         output: outcome.output,
+        streamed: 0,
         error: outcome.error,
         clear_console: outcome.clear_console,
         variables: interp.variables(),
+        cwd: interp.cwd().display().to_string(),
     };
     Evaluated { reply, figures }
 }

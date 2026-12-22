@@ -1,19 +1,34 @@
 // コンソール。入力して Enter で実行し、結果を下に積む。Shift+Enter で改行する。
-// ↑ ↓ で履歴をたどる。途中まで打ってから ↑ を押すと、その文字で始まる行だけをたどる。履歴はアプリを閉じても残す。
+// 実行中の出力は少しずつ出す。↑ ↓ で履歴（途中まで打ってから ↑ を押すと、その文字で始まる行だけ）、Tab で補完。
+// エディタなどからの実行（run）も、ここで順に実行して結果を出す。
 
-import { useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
-import { evaluate, interrupt, type ErrorLocation, type EvalError, type EvalReply, type VarInfo } from "../backend";
+import { useImperativeHandle, useLayoutEffect, useRef, useState, type KeyboardEvent, type Ref } from "react";
+import { complete, evaluate, interrupt, type ErrorLocation, type EvalError, type EvalReply, type OutputItem } from "../backend";
+import { StreamAssembler } from "./stream";
 
-type Entry = { id: number; kind: "input" | "text" | "warning" | "error"; text: string };
+type Entry =
+  | { id: number; kind: "input" | "text" | "warning" | "hint"; text: string }
+  | { id: number; kind: "error"; error: EvalError; code: string };
+
+export type ConsoleHandle = {
+  // code を実行する。echo があれば、入力の代わりにそれを書く
+  run: (code: string, echo?: string) => Promise<EvalReply | undefined>;
+  focus: () => void;
+};
 
 type Props = {
-  // 実行のたびに、ワークスペースの変数を知らせる
-  onVariables: (variables: VarInfo[]) => void;
+  ref?: Ref<ConsoleHandle>;
+  onReply: (reply: EvalReply) => void;
+  // エラーの場所を押したとき
+  onOpenLocation: (file: string, line: number) => void;
 };
 
 const HISTORY_KEY = "modelab.console.history";
 const HISTORY_LIMIT = 1000;
 const MAX_INPUT_ROWS = 10;
+// 出力をため込みすぎないよう、古いものから捨てる
+const MAX_ENTRIES = 3000;
+const MAX_CANDIDATES = 60;
 
 function loadHistory(): string[] {
   try {
@@ -51,7 +66,15 @@ export function errorText(error: EvalError, code: string): string {
   return lines.join("\n") + "\n";
 }
 
-export function Console({ onVariables }: Props) {
+function commonPrefix(words: string[]): string {
+  return words.reduce((prefix, word) => {
+    let i = 0;
+    while (i < prefix.length && prefix[i] === word[i]) i++;
+    return prefix.slice(0, i);
+  });
+}
+
+export function Console({ ref, onReply, onOpenLocation }: Props) {
   const [entries, setEntries] = useState<Entry[]>([]);
   const [input, setInput] = useState("");
   const [busy, setBusy] = useState(false);
@@ -61,41 +84,96 @@ export function Console({ onVariables }: Props) {
   const nextId = useRef(0);
   const logRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
+  // 実行は 1 つずつ（エディタからの実行が重なったら、前のが終わってから）
+  const queue = useRef<Promise<unknown>>(Promise.resolve());
 
   useLayoutEffect(() => {
     const log = logRef.current;
     if (log) log.scrollTop = log.scrollHeight;
   }, [entries, busy, input]);
 
-  const entry = (kind: Entry["kind"], text: string): Entry => ({ id: nextId.current++, kind, text });
+  const newId = () => nextId.current++;
 
-  const replyEntries = (code: string, reply: EvalReply): Entry[] => {
-    const items = reply.output.map((o) => entry(o.kind, o.text));
-    if (reply.error) items.push(entry("error", errorText(reply.error, code)));
-    return items;
+  const append = (items: Entry[]) => {
+    if (items.length === 0) return;
+    setEntries((prev) => {
+      const next = [...prev];
+      for (const item of items) {
+        const last = next[next.length - 1];
+        // 続けて届いた同じ種類の出力は 1 つにまとめる（行が多いときの描画を軽くする）
+        if (last && item.kind !== "error" && last.kind === item.kind && (item.kind === "text" || item.kind === "warning")) {
+          next[next.length - 1] = { ...last, text: last.text + item.text };
+        } else {
+          next.push(item);
+        }
+      }
+      return next.length > MAX_ENTRIES ? next.slice(next.length - MAX_ENTRIES) : next;
+    });
   };
 
-  const run = async (code: string) => {
-    browsing.current = null;
-    setInput("");
-    setEntries((prev) => [...prev, entry("input", code)]);
-    if (code.trim() === "") return;
-    const h = history.current;
-    if (h[h.length - 1] !== code) {
-      h.push(code);
-      saveHistory(h);
+  const appendOutput = (items: OutputItem[]) => {
+    const pending: Entry[] = [];
+    for (const item of items) {
+      if (item.kind === "clear") {
+        // clc。それまでの出力をすべて消す
+        pending.length = 0;
+        setEntries([]);
+        continue;
+      }
+      pending.push({ id: newId(), kind: item.kind, text: item.text });
     }
+    append(pending);
+  };
+
+  const execute = async (code: string, echo: string): Promise<EvalReply | undefined> => {
+    append([{ id: newId(), kind: "input", text: echo }]);
+    if (code.trim() === "") return undefined;
     setBusy(true);
     try {
-      const reply = await evaluate(code);
-      setEntries((prev) => [...(reply.clearConsole ? [] : prev), ...replyEntries(code, reply)]);
-      onVariables(reply.variables);
+      let resolveDone: (reply: EvalReply) => void = () => {};
+      const done = new Promise<EvalReply>((resolve) => (resolveDone = resolve));
+      const assembler = new StreamAssembler((event) => {
+        if (event.type === "items") {
+          appendOutput(event.items);
+          return;
+        }
+        appendOutput(event.reply.output);
+        if (event.reply.error) append([{ id: newId(), kind: "error", error: event.reply.error, code }]);
+        resolveDone(event.reply);
+      });
+      const reply = await evaluate(code, (chunk) => assembler.chunk(chunk.seq, chunk.items));
+      assembler.done(reply);
+      const finished = await done;
+      onReply(finished);
+      return finished;
     } catch (error) {
-      setEntries((prev) => [...prev, entry("error", `エラー: ${String(error)}\n`)]);
+      append([{ id: newId(), kind: "text", text: `内部エラー: ${String(error)}\n` }]);
+      return undefined;
     } finally {
       setBusy(false);
       requestAnimationFrame(() => inputRef.current?.focus());
     }
+  };
+
+  const enqueue = (code: string, echo: string) => {
+    const result = queue.current.then(() => execute(code, echo));
+    queue.current = result.catch(() => undefined);
+    return result;
+  };
+
+  useImperativeHandle(ref, () => ({ run: (code, echo) => enqueue(code, echo ?? code), focus: () => inputRef.current?.focus() }));
+
+  const submit = (code: string) => {
+    browsing.current = null;
+    setInput("");
+    if (code.trim() !== "") {
+      const h = history.current;
+      if (h[h.length - 1] !== code) {
+        h.push(code);
+        saveHistory(h);
+      }
+    }
+    void enqueue(code, code);
   };
 
   // 履歴を 1 つたどる。動けなければ undefined
@@ -114,6 +192,28 @@ export function Console({ onVariables }: Props) {
     return h[i];
   };
 
+  // Tab: カーソルの前の名前を補う。候補が複数なら、共通の部分まで補って候補を並べる
+  const completeAtCursor = async (target: HTMLTextAreaElement) => {
+    const caret = target.selectionStart;
+    const before = input.slice(0, caret);
+    const prefix = /[A-Za-z_]\w*$/.exec(before)?.[0];
+    if (!prefix) return;
+    const candidates = await complete(prefix);
+    if (candidates.length === 0) return;
+    const common = candidates.length === 1 ? candidates[0] : commonPrefix(candidates);
+    if (common.length > prefix.length) {
+      const next = before.slice(0, caret - prefix.length) + common + input.slice(caret);
+      setInput(next);
+      const position = caret - prefix.length + common.length;
+      requestAnimationFrame(() => target.setSelectionRange(position, position));
+    }
+    if (candidates.length > 1) {
+      const shown = candidates.slice(0, MAX_CANDIDATES).join("  ");
+      const more = candidates.length > MAX_CANDIDATES ? `  …（ほか ${candidates.length - MAX_CANDIDATES} 個）` : "";
+      append([{ id: newId(), kind: "hint", text: `${shown}${more}\n` }]);
+    }
+  };
+
   const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
     // IME の変換中の Enter は、変換の確定に使う
     if (event.nativeEvent.isComposing) return;
@@ -126,7 +226,10 @@ export function Console({ onVariables }: Props) {
     }
     if (event.key === "Enter" && !event.shiftKey) {
       event.preventDefault();
-      if (!busy) void run(input);
+      if (!busy) submit(input);
+    } else if (event.key === "Tab" && !event.shiftKey) {
+      event.preventDefault();
+      if (!busy) void completeAtCursor(target);
     } else if (event.key === "ArrowUp" || event.key === "ArrowDown") {
       // 複数行の入力では、先頭（末尾）の行にいるときだけ履歴をたどる
       const up = event.key === "ArrowUp";
@@ -148,6 +251,37 @@ export function Console({ onVariables }: Props) {
     if (!window.getSelection()?.toString()) inputRef.current?.focus();
   };
 
+  const renderError = (error: EvalError, code: string) => {
+    const multiline = code.includes("\n");
+    const link = (location: ErrorLocation, label: string) => {
+      const text = describeLocation(location, multiline);
+      if (!text) return null;
+      const file = location.file;
+      return (
+        <span className="ml-error-location">
+          {`  ${label}: `}
+          {file ? (
+            <button type="button" className="ml-link" onClick={() => onOpenLocation(file, location.line)} title="エディタでこの行を開く">
+              {text}
+            </button>
+          ) : (
+            text
+          )}
+          {"\n"}
+        </span>
+      );
+    };
+    return (
+      <>
+        {`エラー: ${error.message}\n`}
+        {error.location && link(error.location, "場所")}
+        {error.stack.map((caller, i) => (
+          <span key={i}>{link(caller, "呼び出し元")}</span>
+        ))}
+      </>
+    );
+  };
+
   return (
     <div className="ml-console">
       <div className="ml-panel-header">
@@ -165,7 +299,7 @@ export function Console({ onVariables }: Props) {
         {entries.map((e) => (
           <pre key={e.id} className={`ml-entry ml-entry--${e.kind}`}>
             {e.kind === "input" && <span className="ml-prompt">{">> "}</span>}
-            {e.text}
+            {e.kind === "error" ? renderError(e.error, e.code) : e.text}
           </pre>
         ))}
         <div className="ml-console-input">

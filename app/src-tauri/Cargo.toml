@@ -16,4 +16,6 @@ tauri-build = { version = "2", features = [] }
 tauri = { version = "2", features = [] }
 serde = { version = "1", features = ["derive"] }
 tokio = { version = "1", features = ["sync"] }
+# 現在のフォルダの一覧で、ファイルをごみ箱に入れる
+trash = "5"
 modelab-lang = { path = "../../crates/modelab-lang" }

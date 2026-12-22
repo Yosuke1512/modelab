@@ -11,11 +11,13 @@ mod lexer;
 mod linalg;
 mod ops;
 mod parser;
+mod text;
 mod value;
 
-pub use display::Format;
+pub use display::{Format, fmt_g, preview as value_preview};
 pub use builtins::names as builtin_names;
 pub use error::{Error, ErrorInfo, Location, Span};
 pub use figure::{Figure, FigureEvent, LineStyle, Series};
-pub use interp::{EvalOutcome, Interp, Output, VarInfo};
+pub use interp::{EvalOutcome, Interp, Output, OutputSink, VarInfo, check_syntax};
+pub use text::{TextEncoding, decode_text};
 pub use value::{Array, Class, Exception, FuncHandle, Source, Value};

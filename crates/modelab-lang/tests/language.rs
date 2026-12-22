@@ -11,6 +11,7 @@ fn text(output: &[Output]) -> String {
         .iter()
         .map(|o| match o {
             Output::Text(t) | Output::Warning(t) => t.as_str(),
+            Output::Clear => "",
         })
         .collect()
 }
@@ -265,4 +266,45 @@ fn loop_performance() {
     println!("1e6 回の足し算: {simple:?}、1e5 回の添字への代入と関数の呼び出し: {indexed:?}、1000×1000 の行列の積: {product:?}");
     assert!(simple.as_secs_f64() < 1.0);
     assert!(product.as_secs_f64() < 0.2);
+}
+
+#[test]
+fn streaming_output() {
+    use std::sync::{Arc, Mutex};
+    let received: Arc<Mutex<Vec<Output>>> = Arc::default();
+    let mut interp = Interp::new();
+    let sink = received.clone();
+    interp.set_output_sink(Some(Box::new(move |chunk| sink.lock().unwrap().extend(chunk))));
+    // 送る間隔（50 ミリ秒）より長く待つ間に出した出力は、実行の途中で届く
+    let outcome = interp.eval("disp(1); pause(0.12); disp(2)");
+    let streamed = text(&received.lock().unwrap());
+    assert!(streamed.starts_with("     1\n"), "{streamed:?}");
+    assert_eq!(streamed + &text(&outcome.output), "     1\n     2\n");
+    // clc は、送った出力も消す合図を送る
+    received.lock().unwrap().clear();
+    interp.eval("disp(3); pause(0.06); clc; disp(4)");
+    assert!(received.lock().unwrap().contains(&Output::Clear));
+}
+
+#[test]
+fn completions_and_syntax_check() {
+    let dir = temp_dir();
+    let mut interp = interp_in(&dir, &[("myscript.m", "x = 1;\n")]);
+    interp.eval("mydata = 1; myval = 2;");
+    let names = interp.completions("my");
+    assert_eq!(names, ["mydata", "myscript", "myval"]);
+    assert!(interp.completions("lins").contains(&"linspace".to_string()));
+    assert!(modelab_lang::check_syntax("x = 1;\nfor k = 1:3\n  y = k;\nend\n").is_none());
+    let error = modelab_lang::check_syntax("x = 1;\ny = (2 + ;\n").unwrap();
+    assert_eq!(error.location.as_ref().unwrap().line, 2);
+}
+
+#[test]
+fn shift_jis_files() {
+    let dir = temp_dir();
+    let (bytes, _, _) = encoding_rs::SHIFT_JIS.encode("% 日本語のコメント\nmsg = '漢字';\n");
+    std::fs::write(dir.join("sjis.m"), &bytes).unwrap();
+    let mut interp = Interp::new();
+    interp.set_cwd(&dir).unwrap();
+    assert_eq!(run_in(&mut interp, "sjis; disp(msg)"), "漢字\n");
 }

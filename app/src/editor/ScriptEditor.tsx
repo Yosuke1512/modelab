@@ -1,0 +1,203 @@
+// スクリプトと関数のファイルのエディタ。
+// Ctrl+S で保存（構文の誤りがあれば行に印を付ける）、F5 で保存して実行、F9 で選んだ範囲を実行、
+// Ctrl+Enter でカーソルのあるセクション（%% で区切った範囲）を実行する。
+// 外で書き換えられたファイルは、エディタを表示したときやウィンドウに戻ったときに、読み込み直すか聞く。
+
+import { indentSelection } from "@codemirror/commands";
+import { setDiagnostics, type Diagnostic } from "@codemirror/lint";
+import { EditorState, Prec } from "@codemirror/state";
+import { EditorView, keymap } from "@codemirror/view";
+import { basicSetup } from "codemirror";
+import { useEffect, useImperativeHandle, useRef, useState, type Ref } from "react";
+import { baseName, checkSyntax, fileModified, readTextFile, samePath, writeTextFile, type EvalError } from "../backend";
+import { editorExtensions } from "./setup";
+import { runCommand, sectionAt } from "./text";
+
+export type ScriptEditorHandle = {
+  save: () => Promise<boolean>;
+  run: () => Promise<void>;
+  gotoLine: (line: number) => void;
+  dirty: () => boolean;
+};
+
+type Props = {
+  ref?: Ref<ScriptEditorHandle>;
+  path: string;
+  active: boolean;
+  cwd: string;
+  onDirtyChange: (dirty: boolean) => void;
+  // code を実行する（echo はコンソールに書く入力）
+  onRun: (code: string, echo: string) => Promise<unknown>;
+  onSaved: () => void;
+};
+
+function diagnosticsOf(view: EditorView, error: EvalError | null): Diagnostic[] {
+  if (!error?.location) return [];
+  const doc = view.state.doc;
+  const line = doc.line(Math.min(Math.max(error.location.line, 1), doc.lines));
+  const from = Math.min(line.from + error.location.column - 1, line.to);
+  return [{ from, to: Math.min(from + 1, line.to), severity: "error", message: error.message }];
+}
+
+export function ScriptEditor({ ref, path, active, cwd, onDirtyChange, onRun, onSaved }: Props) {
+  const host = useRef<HTMLDivElement>(null);
+  const view = useRef<EditorView | null>(null);
+  const saved = useRef("");
+  const modified = useRef<number | null>(null);
+  const shiftJis = useRef(false);
+  const [status, setStatus] = useState<string>();
+  const [loadError, setLoadError] = useState<string>();
+  // コールバックは最新のものを使う（エディタは 1 度だけ作るので）
+  const latest = useRef({ cwd, onRun, onSaved, onDirtyChange });
+  latest.current = { cwd, onRun, onSaved, onDirtyChange };
+
+  const isDirty = () => view.current !== null && view.current.state.doc.toString() !== saved.current;
+
+  const save = async (): Promise<boolean> => {
+    const v = view.current;
+    if (!v) return false;
+    if (shiftJis.current && !window.confirm(`${baseName(path)} は Shift_JIS で書かれています。UTF-8 で保存しますか？`)) return false;
+    const text = v.state.doc.toString();
+    try {
+      modified.current = await writeTextFile(path, text);
+    } catch (error) {
+      window.alert(String(error));
+      return false;
+    }
+    saved.current = text;
+    shiftJis.current = false;
+    latest.current.onDirtyChange(isDirty());
+    latest.current.onSaved();
+    const error = await checkSyntax(text);
+    v.dispatch(setDiagnostics(v.state, diagnosticsOf(v, error)));
+    setStatus(error ? `構文の誤り: ${error.location?.line ?? "?"} 行目 ${error.message}` : `保存しました`);
+    return true;
+  };
+
+  const runFile = async () => {
+    if (!(await save())) return;
+    const command = runCommand(path, latest.current.cwd, samePath);
+    await latest.current.onRun(command, command);
+  };
+
+  const runSelection = () => {
+    const v = view.current;
+    if (!v) return;
+    const { from, to } = v.state.selection.main;
+    // 選んでいなければ、カーソルのある行
+    const code = from === to ? v.state.doc.lineAt(from).text : v.state.sliceDoc(from, to);
+    void latest.current.onRun(code, code);
+  };
+
+  const runSection = () => {
+    const v = view.current;
+    if (!v) return;
+    const lines = v.state.doc.toString().split("\n");
+    const cursorLine = v.state.doc.lineAt(v.state.selection.main.head).number - 1;
+    const { start, end, title } = sectionAt(lines, cursorLine);
+    const code = lines.slice(start, end + 1).join("\n");
+    void latest.current.onRun(code, `% セクションを実行: ${title || `${start + 1}〜${end + 1} 行目`}`);
+  };
+
+  const gotoLine = (line: number) => {
+    const v = view.current;
+    if (!v) return;
+    const target = v.state.doc.line(Math.min(Math.max(line, 1), v.state.doc.lines));
+    v.dispatch({ selection: { anchor: target.from }, effects: EditorView.scrollIntoView(target.from, { y: "center" }) });
+    v.focus();
+  };
+
+  useImperativeHandle(ref, () => ({ save, run: runFile, gotoLine, dirty: isDirty }));
+
+  // エディタを作り、ファイルを読む
+  useEffect(() => {
+    let disposed = false;
+    void readTextFile(path)
+      .then((file) => {
+        if (disposed || !host.current) return;
+        saved.current = file.text;
+        modified.current = file.modified;
+        shiftJis.current = file.encoding === "shiftJis";
+        if (shiftJis.current) setStatus("Shift_JIS のファイルとして読みました。保存するときは UTF-8 にします。");
+        const keys = Prec.high(
+          keymap.of([
+            { key: "Mod-s", run: () => (void save(), true), preventDefault: true },
+            { key: "F5", run: () => (void runFile(), true), preventDefault: true },
+            { key: "F9", run: () => (runSelection(), true), preventDefault: true },
+            { key: "Mod-Enter", run: () => (runSection(), true), preventDefault: true },
+            { key: "Mod-i", run: indentSelection, preventDefault: true },
+          ]),
+        );
+        view.current = new EditorView({
+          parent: host.current,
+          state: EditorState.create({
+            doc: file.text,
+            extensions: [
+              keys,
+              basicSetup,
+              ...editorExtensions(),
+              EditorView.updateListener.of((update) => {
+                if (update.docChanged) latest.current.onDirtyChange(isDirty());
+              }),
+            ],
+          }),
+        });
+      })
+      .catch((error) => setLoadError(String(error)));
+    return () => {
+      disposed = true;
+      view.current?.destroy();
+      view.current = null;
+    };
+    // path が変わったら作り直す（コールバックは latest で最新を使う）
+  }, [path]);
+
+  // 外で書き換えられていないか、表示したときとウィンドウに戻ったときに確かめる
+  useEffect(() => {
+    if (!active) return;
+    const check = async () => {
+      const v = view.current;
+      if (!v || modified.current === null) return;
+      const now = await fileModified(path);
+      if (now === null || now === modified.current) return;
+      modified.current = now;
+      const question = isDirty()
+        ? `${baseName(path)} がほかのアプリで変更されました。読み込み直しますか？（エディタの変更は失われます）`
+        : `${baseName(path)} がほかのアプリで変更されました。読み込み直しますか？`;
+      if (!window.confirm(question)) return;
+      const file = await readTextFile(path);
+      saved.current = file.text;
+      modified.current = file.modified;
+      v.dispatch({ changes: { from: 0, to: v.state.doc.length, insert: file.text } });
+      latest.current.onDirtyChange(false);
+    };
+    void check();
+    window.addEventListener("focus", check);
+    return () => window.removeEventListener("focus", check);
+  }, [active, path]);
+
+  useEffect(() => {
+    if (active) view.current?.focus();
+  }, [active]);
+
+  return (
+    <div className="ml-editor">
+      <div className="ml-editor-toolbar">
+        <span className="ml-editor-path" title={path}>
+          {path}
+        </span>
+        <button type="button" onClick={() => void save()} title="保存（Ctrl+S）">
+          保存
+        </button>
+        <button type="button" onClick={() => void runFile()} title="保存して実行（F5）">
+          実行
+        </button>
+        <button type="button" onClick={runSection} title="カーソルのあるセクションを実行（Ctrl+Enter）">
+          セクションを実行
+        </button>
+      </div>
+      {loadError ? <p className="ml-empty">{loadError}</p> : <div className="ml-editor-host" ref={host} />}
+      {status && <div className="ml-editor-status">{status}</div>}
+    </div>
+  );
+}

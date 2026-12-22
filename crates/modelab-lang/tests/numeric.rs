@@ -11,6 +11,7 @@ fn run(src: &str) -> String {
         .iter()
         .map(|o| match o {
             Output::Text(t) | Output::Warning(t) => t.as_str(),
+            Output::Clear => "",
         })
         .collect()
 }

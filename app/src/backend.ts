@@ -1,14 +1,24 @@
 // Rust（src-tauri）のコマンドの呼び出しと、やり取りするデータの型。
 
-import { invoke } from "@tauri-apps/api/core";
+import { Channel, invoke } from "@tauri-apps/api/core";
 
-export type OutputItem = { kind: "text" | "warning"; text: string };
+export type OutputItem = { kind: "text" | "warning"; text: string } | { kind: "clear" };
 // エラーが起きた場所。file がなければコンソールの入力。行と列は 1 から
 export type ErrorLocation = { file: string | null; function: string | null; line: number; column: number };
 // stack は呼び出しの経路（内側から外側へ）
 export type EvalError = { message: string; identifier: string; location: ErrorLocation | null; stack: ErrorLocation[] };
 export type VarInfo = { name: string; class: string; size: string; value: string };
-export type EvalReply = { output: OutputItem[]; error: EvalError | null; clearConsole: boolean; variables: VarInfo[] };
+// output は実行中に送らなかった残りの出力。streamed は実行中に送ったかたまりの数
+export type EvalReply = {
+  output: OutputItem[];
+  streamed: number;
+  error: EvalError | null;
+  clearConsole: boolean;
+  variables: VarInfo[];
+  cwd: string;
+};
+// 実行中に送られる出力のかたまり。seq は 0 から順に増える
+export type OutputChunk = { seq: number; items: OutputItem[] };
 
 // 色は MATLAB の 1 文字の名前（r, g, b …）。line が null なら線を引かない
 export type LineStyle = { color: string | null; line: string | null; marker: string | null };
@@ -18,7 +28,68 @@ export type Figure = { id: number; title: string; xlabel: string; ylabel: string
 // revision は更新のたびに増える
 export type FigureView = Figure & { revision: number };
 
-export const evaluate = (code: string) => invoke<EvalReply>("eval", { code });
+// 行列エディタに出す変数の一部。cells は row 行目・col 列目（0 始まり）からの表示用の文字
+export type VariableSlice = {
+  name: string;
+  class: string;
+  rows: number;
+  cols: number;
+  complex: boolean;
+  editable: boolean;
+  row: number;
+  col: number;
+  cells: string[][];
+  text: string | null;
+};
+
+export type DirEntry = { name: string; path: string; isDir: boolean; size: number; modified: number | null };
+export type TextFile = { text: string; encoding: "utf8" | "shiftJis"; modified: number | null };
+
+export function evaluate(code: string, onChunk: (chunk: OutputChunk) => void = () => {}): Promise<EvalReply> {
+  const output = new Channel<OutputChunk>();
+  output.onmessage = onChunk;
+  return invoke<EvalReply>("eval", { code, output });
+}
+
 export const interrupt = () => invoke<void>("interrupt");
 export const listVariables = () => invoke<VarInfo[]>("variables");
+export const complete = (prefix: string) => invoke<string[]>("complete", { prefix });
+export const variableSlice = (name: string, row: number, col: number, rows: number, cols: number) =>
+  invoke<VariableSlice | null>("variable_slice", { name, row, col, rows, cols });
+export const getCwd = () => invoke<string>("get_cwd");
+export const setCwd = (path: string) => invoke<string>("set_cwd", { path });
 export const getFigure = (id: number) => invoke<FigureView | null>("get_figure", { id });
+
+export const listDir = (path: string) => invoke<DirEntry[]>("list_dir", { path });
+export const readTextFile = (path: string) => invoke<TextFile>("read_text_file", { path });
+export const writeTextFile = (path: string, text: string) => invoke<number | null>("write_text_file", { path, text });
+export const fileModified = (path: string) => invoke<number | null>("file_modified", { path });
+export const createFile = (path: string) => invoke<void>("create_file", { path });
+export const createDir = (path: string) => invoke<void>("create_dir", { path });
+export const renamePath = (from: string, to: string) => invoke<void>("rename_path", { from, to });
+export const trashPath = (path: string) => invoke<void>("trash_path", { path });
+export const checkSyntax = (text: string) => invoke<EvalError | null>("check_syntax", { text });
+
+// パスの操作（Windows の「\」と、ほかの「/」の両方を扱う）
+export function joinPath(dir: string, name: string): string {
+  const separator = dir.includes("\\") && !dir.includes("/") ? "\\" : "/";
+  return dir.endsWith("/") || dir.endsWith("\\") ? dir + name : dir + separator + name;
+}
+
+export function baseName(path: string): string {
+  return path.split(/[\\/]/).pop() ?? path;
+}
+
+export function dirName(path: string): string {
+  const index = Math.max(path.lastIndexOf("/"), path.lastIndexOf("\\"));
+  if (index < 0) return path;
+  // ルート（/ や C:\）は残す
+  if (index === 0) return path.slice(0, 1);
+  if (/^[A-Za-z]:$/.test(path.slice(0, index))) return path.slice(0, index + 1);
+  return path.slice(0, index);
+}
+
+export function samePath(a: string, b: string): boolean {
+  const normalize = (p: string) => p.replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase();
+  return normalize(a) === normalize(b);
+}

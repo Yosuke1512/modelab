@@ -33,7 +33,15 @@ const STACK_GROWTH: usize = 4 * 1024 * 1024;
 pub enum Output {
     Text(String),
     Warning(String),
+    // clc（出力を少しずつ送るとき、それまでに送った出力を消す合図）
+    Clear,
 }
+
+/// 実行中の出力を少しずつ受け取る先（コンソールに逐次表示するため）
+pub type OutputSink = Box<dyn FnMut(Vec<Output>) + Send>;
+
+// 実行中の出力を送る間隔
+const FLUSH_INTERVAL: std::time::Duration = std::time::Duration::from_millis(50);
 
 /// 1 回の入力を実行した結果
 #[derive(Debug, Clone, PartialEq)]
@@ -113,6 +121,9 @@ pub struct Interp {
     pub(crate) last_error: Option<Error>,
     // 関数とスクリプトの呼び出しの深さ（エラーに呼び出しの経路を付けるのに使う）
     depth: usize,
+    // 出力を少しずつ送る先と、最後に送った時刻
+    sink: Option<OutputSink>,
+    last_flush: Instant,
 }
 
 impl Default for Interp {
@@ -160,7 +171,48 @@ impl Interp {
             tic: None,
             last_error: None,
             depth: 0,
+            sink: None,
+            last_flush: Instant::now(),
         }
+    }
+
+    /// 実行中の出力を少しずつ受け取る先を決める。実行の終わりに残った出力は EvalOutcome で返す
+    pub fn set_output_sink(&mut self, sink: Option<OutputSink>) {
+        self.sink = sink;
+    }
+
+    // 前に送ってから時間がたっていれば、たまった出力を送る
+    pub(crate) fn maybe_flush(&mut self) {
+        if self.sink.is_some() && self.last_flush.elapsed() >= FLUSH_INTERVAL {
+            self.flush();
+        }
+    }
+
+    pub(crate) fn flush(&mut self) {
+        if let Some(sink) = &mut self.sink
+            && !self.out.is_empty()
+        {
+            sink(std::mem::take(&mut self.out));
+        }
+        self.last_flush = Instant::now();
+    }
+
+    /// 補完の候補（prefix で始まる変数・関数・ファイルの名前）
+    pub fn completions(&self, prefix: &str) -> Vec<String> {
+        let mut names: BTreeSet<String> = self.frames[0].vars.keys().filter(|n| n.starts_with(prefix)).cloned().collect();
+        names.extend(builtins::names().into_iter().filter(|n| n.starts_with(prefix)).map(String::from));
+        for dir in std::iter::once(&self.cwd).chain(&self.search_path) {
+            let Ok(entries) = std::fs::read_dir(dir) else { continue };
+            for entry in entries.flatten() {
+                let name = entry.file_name().to_string_lossy().into_owned();
+                if let Some(stem) = name.strip_suffix(".m")
+                    && stem.starts_with(prefix)
+                {
+                    names.insert(stem.to_string());
+                }
+            }
+        }
+        names.into_iter().collect()
     }
 
     /// 実行を止める合図。ほかのスレッドから true にすると、実行中の処理を中断する
@@ -187,6 +239,7 @@ impl Interp {
         self.frames.truncate(1);
         self.depth = 0;
         self.end_stack.clear();
+        self.last_flush = Instant::now();
         let result = self.run_input(src);
         if let Err(error) = &result
             && !error.interrupted
@@ -299,14 +352,21 @@ impl Interp {
             Some(Output::Text(last)) => last.push_str(&text),
             _ => self.out.push(Output::Text(text)),
         }
+        self.maybe_flush();
     }
 
     pub(crate) fn warn(&mut self, message: impl Into<String>) {
         self.out.push(Output::Warning(format!("警告: {}\n", message.into())));
+        self.maybe_flush();
     }
 
     pub(crate) fn clear_output(&mut self) {
         self.out.clear();
+        // すでに送った出力も消すよう、合図を送る
+        if self.sink.is_some() {
+            self.out.push(Output::Clear);
+            self.flush();
+        }
     }
 
     fn show(&mut self, name: &str, value: &Value) {
@@ -352,6 +412,8 @@ impl Interp {
 
     fn exec_block(&mut self, block: &[Statement]) -> Result<Flow> {
         for st in block {
+            // 時間のかかる処理の前に出した出力も、待たずに画面に出す
+            self.maybe_flush();
             if let Err(e) = self.check_interrupt() {
                 return Err(self.locate(e, st.span));
             }
@@ -794,7 +856,7 @@ impl Interp {
 
     fn read_source(&self, path: &Path) -> Result<Source> {
         let bytes = std::fs::read(path).map_err(|e| Error::new(format!("ファイル「{}」を読めません: {e}", path.display())))?;
-        let text = String::from_utf8_lossy(bytes.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(&bytes)).into_owned();
+        let (text, _) = crate::text::decode_text(&bytes);
         let program = parse(&text, &|_| false).map_err(|e| self.locate_parse_error(e, Some(path), &text))?;
         Ok(make_source(Some(path.to_path_buf()), text, program))
     }
@@ -922,6 +984,15 @@ impl Interp {
         }
         self.run_script(source)
     }
+}
+
+/// 構文の誤り（エディタで保存するときに確かめる）。誤りがなければ None
+pub fn check_syntax(src: &str) -> Option<Error> {
+    parse(src, &|_| false).err().map(|mut error| {
+        let at = error.span.map_or(0, |s| s.start);
+        error.location = Some(Location::new(None, None, src, at));
+        error
+    })
 }
 
 // 無名関数の本体に出てくる名前

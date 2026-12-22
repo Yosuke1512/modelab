@@ -461,6 +461,7 @@ fn pause(interp: &mut Interp, args: Vec<Value>, _: usize) -> Result<Vec<Value>> 
     // 中断の合図を確かめながら待つ
     while Instant::now() < deadline {
         interp.check_interrupt()?;
+        interp.maybe_flush();
         std::thread::sleep((deadline - Instant::now()).min(Duration::from_millis(20)));
     }
     none()

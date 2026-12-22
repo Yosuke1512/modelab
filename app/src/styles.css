@@ -2,8 +2,16 @@
    色や形は、ブロック線図のエディタ（diagram/styles.css）のデザイントークン（--lc-*）を使う。 */
 :root {
   --ml-mono: "Cascadia Mono", "Consolas", "Menlo", "Noto Sans Mono CJK JP", "DejaVu Sans Mono", monospace;
-  --ml-side-width: 320px;
   --ml-warning: light-dark(#b45309, #fbbf24);
+  /* エディタ */
+  --ml-syntax-keyword: light-dark(#7c3aed, #c4a7ff);
+  --ml-syntax-comment: light-dark(#15803d, #6ee7a0);
+  --ml-syntax-string: light-dark(#b45309, #fbbf77);
+  --ml-syntax-number: light-dark(#1d4ed8, #93c5fd);
+  --ml-syntax-operator: light-dark(#475569, #a7b0bf);
+  --ml-active-line: light-dark(rgb(37 99 235 / 0.05), rgb(91 141 239 / 0.08));
+  --ml-selection: light-dark(rgb(37 99 235 / 0.18), rgb(91 141 239 / 0.3));
+  --ml-section: light-dark(rgb(37 99 235 / 0.04), rgb(91 141 239 / 0.07));
 }
 
 .ml-brand {
@@ -29,25 +37,481 @@
 
 .ml-documents {
   display: flex;
-  flex: 3 1 0;
+  flex: 1 1 0;
   flex-direction: column;
-  min-height: 160px;
+  min-height: 120px;
 }
 
+/* 高さは仕切りで決める（style の height） */
 .ml-console-area {
   display: flex;
-  flex: 2 1 0;
-  min-height: 120px;
-  border-top: 1px solid var(--lc-border-strong);
+  flex: none;
+  min-height: 0;
 }
 
-.ml-side {
+.ml-side,
+.ml-folder {
   display: flex;
   flex: none;
   flex-direction: column;
-  width: var(--ml-side-width);
-  border-left: 1px solid var(--lc-border-strong);
+  min-width: 0;
   background: var(--lc-surface);
+}
+
+/* ==== ペインの仕切り ==== */
+
+.ml-splitter {
+  position: relative;
+  z-index: 5;
+  flex: none;
+  background: var(--lc-border-strong);
+}
+
+.ml-splitter--x {
+  width: 1px;
+  cursor: col-resize;
+}
+
+.ml-splitter--y {
+  height: 1px;
+  cursor: row-resize;
+}
+
+/* つかめる幅は見た目より広く */
+.ml-splitter::after {
+  content: "";
+  position: absolute;
+  inset: -3px;
+}
+
+.ml-splitter:hover,
+.ml-splitter:active {
+  background: var(--lc-accent);
+}
+
+.ml-resizing {
+  user-select: none;
+}
+
+.ml-resizing iframe,
+.ml-resizing .cm-editor {
+  pointer-events: none;
+}
+
+.ml-header-button {
+  min-width: 24px;
+  height: 22px;
+  padding: 0 6px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--lc-muted);
+  font: inherit;
+  cursor: pointer;
+}
+
+.ml-header-button:first-of-type {
+  margin-left: auto;
+}
+
+.ml-header-button:hover:not(:disabled) {
+  border-color: var(--lc-border);
+  background: var(--lc-surface-hover);
+}
+
+.ml-header-button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+/* ==== 現在のフォルダ ==== */
+
+.ml-folder-path {
+  flex: none;
+  padding: 4px 12px;
+  overflow: hidden;
+  border-bottom: 1px solid var(--lc-border);
+  color: var(--lc-muted);
+  direction: rtl;
+  font-size: 11px;
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ml-files {
+  flex: 1;
+  margin: 0;
+  padding: 4px 0;
+  overflow: auto;
+  list-style: none;
+  font-size: 13px;
+}
+
+.ml-file {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 12px;
+  cursor: default;
+  user-select: none;
+  white-space: nowrap;
+}
+
+.ml-file:hover {
+  background: var(--lc-surface-hover);
+}
+
+.ml-file[aria-selected="true"] {
+  background: var(--lc-accent-soft);
+}
+
+.ml-file-icon {
+  flex: none;
+  width: 18px;
+  text-align: center;
+}
+
+.ml-file-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ml-file--folder .ml-file-name {
+  font-weight: 600;
+}
+
+/* ==== 文書のタブ ==== */
+
+.ml-docs {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.ml-tabs {
+  display: flex;
+  flex: none;
+  overflow-x: auto;
+  border-bottom: 1px solid var(--lc-border);
+  background: var(--lc-surface-2);
+}
+
+.ml-tab {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  max-width: 220px;
+  height: 32px;
+  padding: 0 6px 0 10px;
+  border-right: 1px solid var(--lc-border);
+  color: var(--lc-muted);
+  font-size: 12px;
+  cursor: pointer;
+  user-select: none;
+}
+
+.ml-tab--active {
+  background: var(--lc-surface);
+  box-shadow: inset 0 2px 0 var(--lc-accent);
+  color: var(--lc-text);
+}
+
+.ml-tab-kind {
+  flex: none;
+  padding: 0 4px;
+  border-radius: 4px;
+  background: var(--lc-surface-hover);
+  font-size: 10px;
+  font-weight: 700;
+}
+
+.ml-tab-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ml-tab-dirty {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--lc-accent);
+}
+
+.ml-tab-close {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--lc-muted);
+  font-size: 14px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.ml-tab-close:hover {
+  background: var(--lc-surface-hover);
+  color: var(--lc-text);
+}
+
+.ml-doc-panes {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+}
+
+.ml-doc-pane {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.ml-doc-pane[hidden] {
+  display: none;
+}
+
+/* ブロック線図は隠しても大きさを保つ（React Flow の表示範囲を崩さない）。表示していないときは押せない */
+.ml-doc-pane[data-active="false"] {
+  pointer-events: none;
+}
+
+/* ==== スクリプトエディタ ==== */
+
+.ml-editor {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+  background: var(--lc-surface);
+}
+
+.ml-editor-toolbar {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 8px;
+  border-bottom: 1px solid var(--lc-border);
+  font-size: 12px;
+}
+
+.ml-editor-path {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--lc-muted);
+  direction: rtl;
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ml-editor-toolbar button,
+.ml-matrix-header button {
+  padding: 2px 10px;
+  border: 1px solid var(--lc-border-strong);
+  border-radius: var(--lc-radius-sm);
+  background: var(--lc-surface);
+  color: var(--lc-text);
+  font: inherit;
+  cursor: pointer;
+}
+
+.ml-editor-toolbar button:hover {
+  background: var(--lc-surface-hover);
+}
+
+.ml-editor-host {
+  flex: 1;
+  min-height: 0;
+}
+
+.ml-editor-status {
+  flex: none;
+  padding: 2px 10px;
+  border-top: 1px solid var(--lc-border);
+  color: var(--lc-muted);
+  font-size: 12px;
+}
+
+/* ==== 行列エディタ ==== */
+
+.ml-matrix {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+  background: var(--lc-surface);
+}
+
+.ml-matrix-header {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 12px;
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--lc-border);
+  color: var(--lc-muted);
+  font-size: 12px;
+}
+
+.ml-matrix-header .ml-mono {
+  color: var(--lc-text);
+  font-weight: 600;
+}
+
+.ml-matrix-message {
+  color: var(--lc-danger);
+}
+
+.ml-matrix-text {
+  margin: 0;
+  padding: 12px;
+  overflow: auto;
+  font-family: var(--ml-mono);
+  font-size: 13px;
+}
+
+.ml-matrix-scroll {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  outline: none;
+}
+
+.ml-matrix-canvas {
+  position: relative;
+}
+
+.ml-matrix-cell,
+.ml-matrix-input,
+.ml-matrix-colhead,
+.ml-matrix-rowhead,
+.ml-matrix-corner {
+  position: absolute;
+  box-sizing: border-box;
+  height: 26px;
+  padding: 0 6px;
+  overflow: hidden;
+  font-family: var(--ml-mono);
+  font-size: 12px;
+  line-height: 25px;
+  white-space: nowrap;
+}
+
+.ml-matrix-cell {
+  border-right: 1px solid var(--lc-border);
+  border-bottom: 1px solid var(--lc-border);
+  text-align: right;
+  cursor: cell;
+}
+
+.ml-matrix-cell--outside {
+  background: var(--lc-surface-2);
+}
+
+.ml-matrix-cell--selected {
+  background: var(--lc-accent-soft);
+}
+
+.ml-matrix-cell--cursor {
+  outline: 2px solid var(--lc-accent);
+  outline-offset: -2px;
+}
+
+.ml-matrix-input {
+  z-index: 2;
+  border: 2px solid var(--lc-accent);
+  background: var(--lc-surface);
+  color: var(--lc-text);
+  text-align: right;
+  outline: none;
+}
+
+.ml-matrix-colhead,
+.ml-matrix-rowhead,
+.ml-matrix-corner {
+  z-index: 1;
+  border-right: 1px solid var(--lc-border);
+  border-bottom: 1px solid var(--lc-border);
+  background: var(--lc-surface-2);
+  color: var(--lc-muted);
+  font-family: inherit;
+  text-align: center;
+}
+
+.ml-matrix-corner {
+  z-index: 2;
+}
+
+/* ==== 右クリックのメニュー ==== */
+
+.ml-menu {
+  position: fixed;
+  z-index: 100;
+  display: flex;
+  flex-direction: column;
+  min-width: 180px;
+  padding: 4px;
+  border: 1px solid var(--lc-border-strong);
+  border-radius: var(--lc-radius-sm);
+  background: var(--lc-surface);
+  box-shadow: var(--lc-shadow);
+}
+
+.ml-menu-item {
+  padding: 5px 10px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--lc-text);
+  font: inherit;
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.ml-menu-item:hover:not(:disabled) {
+  background: var(--lc-surface-hover);
+}
+
+.ml-menu-item:disabled {
+  color: var(--lc-subtle);
+  cursor: default;
+}
+
+.ml-menu-item--danger {
+  color: var(--lc-danger);
+}
+
+.ml-menu-separator {
+  height: 1px;
+  margin: 4px 2px;
+  background: var(--lc-border);
+}
+
+/* ==== コンソールのリンクと候補 ==== */
+
+.ml-link {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--lc-accent);
+  font: inherit;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.ml-entry--hint {
+  color: var(--lc-muted);
 }
 
 .ml-panel,

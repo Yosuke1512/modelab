@@ -11,5 +11,10 @@ serde = { version = "1", features = ["derive"] }
 stacker = "0.1"
 # 複素数の初等関数
 num-complex = "0.4"
+# Shift_JIS のファイルを読む
+encoding_rs = "0.8"
 # 線形代数（固有値分解、特異値分解、QR 分解など）
 faer = { version = "0.24", default-features = false, features = ["std", "linalg"] }
+
+[dev-dependencies]
+encoding_rs = "0.8"

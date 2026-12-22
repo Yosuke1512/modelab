@@ -2,9 +2,12 @@
 // plot などで変わった図を、図のウィンドウに開く・送る。
 
 mod engine;
+mod files;
 
-use engine::{Engine, EvalReply, FigureChange, FigureView};
-use modelab_lang::VarInfo;
+use engine::{Engine, EvalReply, FigureChange, FigureView, VariableSlice};
+use modelab_lang::{Output, VarInfo};
+use serde::Serialize;
+use tauri::ipc::Channel;
 use tauri::{AppHandle, Emitter, Manager, State, WebviewUrl, WebviewWindowBuilder, WindowEvent};
 
 const FIGURE_PREFIX: &str = "figure-";
@@ -13,9 +16,20 @@ fn figure_label(id: u32) -> String {
     format!("{FIGURE_PREFIX}{id}")
 }
 
+/// 実行中に送る出力のかたまり。seq は 0 から順に増える
+#[derive(Clone, Serialize)]
+struct OutputChunk {
+    seq: usize,
+    items: Vec<Output>,
+}
+
 #[tauri::command]
-async fn eval(code: String, engine: State<'_, Engine>, app: AppHandle) -> Result<EvalReply, String> {
-    let evaluated = engine.eval(code).await?;
+async fn eval(code: String, output: Channel<OutputChunk>, engine: State<'_, Engine>, app: AppHandle) -> Result<EvalReply, String> {
+    let evaluated = engine
+        .eval(code, move |seq, items| {
+            let _ = output.send(OutputChunk { seq, items });
+        })
+        .await?;
     for change in evaluated.figures {
         apply_figure_change(&app, &engine, change)?;
     }
@@ -30,6 +44,33 @@ fn interrupt(engine: State<'_, Engine>) {
 #[tauri::command]
 async fn variables(engine: State<'_, Engine>) -> Result<Vec<VarInfo>, String> {
     engine.variables().await
+}
+
+#[tauri::command]
+async fn complete(prefix: String, engine: State<'_, Engine>) -> Result<Vec<String>, String> {
+    engine.complete(prefix).await
+}
+
+#[tauri::command]
+async fn variable_slice(
+    name: String,
+    row: usize,
+    col: usize,
+    rows: usize,
+    cols: usize,
+    engine: State<'_, Engine>,
+) -> Result<Option<VariableSlice>, String> {
+    engine.slice(name, row, col, rows, cols).await
+}
+
+#[tauri::command]
+async fn get_cwd(engine: State<'_, Engine>) -> Result<String, String> {
+    engine.cwd().await
+}
+
+#[tauri::command]
+async fn set_cwd(path: String, engine: State<'_, Engine>) -> Result<String, String> {
+    engine.set_cwd(path).await
 }
 
 #[tauri::command]
@@ -77,7 +118,25 @@ pub fn run() {
                 window.state::<Engine>().close_figure(id);
             }
         })
-        .invoke_handler(tauri::generate_handler![eval, interrupt, variables, get_figure])
+        .invoke_handler(tauri::generate_handler![
+            eval,
+            interrupt,
+            variables,
+            complete,
+            variable_slice,
+            get_cwd,
+            set_cwd,
+            get_figure,
+            files::list_dir,
+            files::read_text_file,
+            files::write_text_file,
+            files::file_modified,
+            files::create_file,
+            files::create_dir,
+            files::rename_path,
+            files::trash_path,
+            files::check_syntax,
+        ])
         .run(tauri::generate_context!())
         .expect("modelab を起動できません");
 }
