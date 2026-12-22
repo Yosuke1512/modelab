@@ -8,6 +8,7 @@ mod figure;
 mod index;
 mod interp;
 mod lexer;
+mod linalg;
 mod ops;
 mod parser;
 mod value;

@@ -7,6 +7,8 @@ use crate::error::Span;
 #[derive(Debug, Clone, PartialEq)]
 pub enum Expr {
     Num(f64),
+    // 虚数の数値（2i）
+    Imag(f64),
     Str(String),
     Ident(String),
     // A(:) の「:」

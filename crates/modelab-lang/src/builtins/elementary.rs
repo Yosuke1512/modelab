@@ -1,31 +1,34 @@
-// 初等関数（要素ごとに計算する関数）。
+// 初等関数（要素ごとに計算する関数）。実数の入力で結果が実数に収まるときは実数で計算し、
+// 定義域の外（sqrt(-1)、log(-1) など）や複素数の入力では複素数で計算する。
 
 use super::{Builtin, arity, array, one};
 use crate::ast::BinOp;
-use crate::display::fmt_g;
 use crate::error::{Result, bail};
 use crate::interp::Interp;
 use crate::ops;
-use crate::value::{Array, Class, Value};
-
-const COMPLEX_LATER: &str = "複素数は段階 2 で対応します";
+use crate::value::{Array, C64, Class, Value};
 
 pub(super) const TABLE: &[(&str, Builtin)] = &[
-    ("sin", sin),
-    ("cos", cos),
-    ("tan", tan),
-    ("asin", asin),
-    ("acos", acos),
-    ("atan", atan),
-    ("sinh", sinh),
-    ("cosh", cosh),
-    ("tanh", tanh),
+    ("real", real),
+    ("imag", imag),
+    ("conj", conj),
+    ("angle", angle),
+    ("complex", complex),
+    ("abs", abs),
+    ("sqrt", sqrt),
     ("exp", exp),
     ("log", log),
     ("log10", log10),
     ("log2", log2),
-    ("sqrt", sqrt),
-    ("abs", abs),
+    ("sin", sin),
+    ("cos", cos),
+    ("tan", tan),
+    ("sinh", sinh),
+    ("cosh", cosh),
+    ("tanh", tanh),
+    ("asin", asin),
+    ("acos", acos),
+    ("atan", atan),
     ("floor", floor),
     ("ceil", ceil),
     ("round", round),
@@ -41,15 +44,21 @@ pub(super) const TABLE: &[(&str, Builtin)] = &[
     ("isfinite", isfinite),
 ];
 
-fn map(name: &str, args: &[Value], f: fn(f64) -> f64, domain: Option<fn(f64) -> bool>) -> Result<Vec<Value>> {
+/// 要素ごとの関数。domain の外の実数や複素数の入力は、complex の関数で計算する
+fn map(
+    name: &str,
+    args: &[Value],
+    real: fn(f64) -> f64,
+    complex: fn(C64) -> C64,
+    domain: Option<fn(f64) -> bool>,
+) -> Result<Vec<Value>> {
     arity(name, args, 1, 1)?;
     let a = array(args, 0)?;
-    if let Some(ok) = domain
-        && let Some(x) = a.data.iter().find(|&&x| !x.is_nan() && !ok(x))
-    {
-        bail!("{name}({}) は複素数になります。{COMPLEX_LATER}。", fmt_g(*x, 5));
+    let in_domain = domain.is_none_or(|ok| a.data.iter().all(|&x| x.is_nan() || ok(x)));
+    if !a.is_complex() && in_domain {
+        return one(Array::num(a.rows, a.cols, a.data.iter().map(|&x| real(x)).collect()));
     }
-    one(Array::num(a.rows, a.cols, a.data.iter().map(|&x| f(x)).collect()))
+    one(Array::from_complex(a.rows, a.cols, a.complex_values().into_iter().map(complex)))
 }
 
 fn map2(name: &str, args: &[Value], f: fn(f64, f64) -> f64) -> Result<Vec<Value>> {
@@ -61,49 +70,137 @@ fn map2(name: &str, args: &[Value], f: fn(f64, f64) -> f64) -> Result<Vec<Value>
     }
 }
 
-fn test(name: &str, args: &[Value], f: fn(f64) -> bool) -> Result<Vec<Value>> {
+// 実部と虚部のそれぞれに f を使う（floor など）
+fn map_parts(name: &str, args: &[Value], f: fn(f64) -> f64) -> Result<Vec<Value>> {
     arity(name, args, 1, 1)?;
     let a = array(args, 0)?;
-    one(Array::new(Class::Logical, a.rows, a.cols, a.data.iter().map(|&x| if f(x) { 1.0 } else { 0.0 }).collect()))
+    let mut r = Array::num(a.rows, a.cols, a.data.iter().map(|&x| f(x)).collect());
+    r.imag = a.imag.as_ref().map(|im| im.iter().map(|&x| f(x)).collect());
+    one(r.simplify())
 }
 
-macro_rules! unary {
-    ($name:ident, $f:expr) => {
-        unary!($name, $f, None);
+fn to_real(name: &str, args: &[Value], f: fn(C64) -> f64) -> Result<Vec<Value>> {
+    arity(name, args, 1, 1)?;
+    let a = array(args, 0)?;
+    one(Array::num(a.rows, a.cols, a.complex_values().into_iter().map(f).collect()))
+}
+
+fn test(name: &str, args: &[Value], f: fn(C64) -> bool) -> Result<Vec<Value>> {
+    arity(name, args, 1, 1)?;
+    let a = array(args, 0)?;
+    let data = a.complex_values().into_iter().map(|z| if f(z) { 1.0 } else { 0.0 }).collect();
+    one(Array::new(Class::Logical, a.rows, a.cols, data))
+}
+
+fn real(_: &mut Interp, args: Vec<Value>, _: usize) -> Result<Vec<Value>> {
+    to_real("real", &args, |z| z.re)
+}
+
+fn imag(_: &mut Interp, args: Vec<Value>, _: usize) -> Result<Vec<Value>> {
+    to_real("imag", &args, |z| z.im)
+}
+
+fn angle(_: &mut Interp, args: Vec<Value>, _: usize) -> Result<Vec<Value>> {
+    to_real("angle", &args, |z| z.im.atan2(z.re))
+}
+
+fn abs(_: &mut Interp, args: Vec<Value>, _: usize) -> Result<Vec<Value>> {
+    to_real("abs", &args, |z| if z.im == 0.0 { z.re.abs() } else { z.norm() })
+}
+
+fn conj(_: &mut Interp, args: Vec<Value>, _: usize) -> Result<Vec<Value>> {
+    arity("conj", &args, 1, 1)?;
+    let a = array(&args, 0)?;
+    let mut r = a.clone();
+    if let Some(im) = &mut r.imag {
+        im.iter_mut().for_each(|x| *x = -*x);
+    }
+    one(r)
+}
+
+// complex(a, b) = a + b·i
+fn complex(_: &mut Interp, args: Vec<Value>, _: usize) -> Result<Vec<Value>> {
+    arity("complex", &args, 1, 2)?;
+    let a = array(&args, 0)?;
+    let Some(b) = args.get(1) else { return one(a.clone().with_class(Class::Double)) };
+    let b = b.array()?;
+    let re = ops::elementwise(BinOp::Add, a, b, Class::Double, |x, _| Ok(x))?;
+    let im = ops::elementwise(BinOp::Add, a, b, Class::Double, |_, y| Ok(y))?;
+    one(Array::complex(re.rows, re.cols, re.data, im.data))
+}
+
+macro_rules! complex_aware {
+    ($name:ident, $real:expr, $complex:expr) => {
+        complex_aware!($name, $real, $complex, None);
     };
-    ($name:ident, $f:expr, $domain:expr) => {
+    ($name:ident, $real:expr, $complex:expr, $domain:expr) => {
         fn $name(_: &mut Interp, args: Vec<Value>, _: usize) -> Result<Vec<Value>> {
-            map(stringify!($name), &args, $f, $domain)
+            map(stringify!($name), &args, $real, $complex, $domain)
         }
     };
 }
 
-unary!(sin, f64::sin);
-unary!(cos, f64::cos);
-unary!(tan, f64::tan);
-unary!(asin, f64::asin, Some(|x| (-1.0..=1.0).contains(&x)));
-unary!(acos, f64::acos, Some(|x| (-1.0..=1.0).contains(&x)));
-unary!(atan, f64::atan);
-unary!(sinh, f64::sinh);
-unary!(cosh, f64::cosh);
-unary!(tanh, f64::tanh);
-unary!(exp, f64::exp);
-unary!(log, f64::ln, Some(|x| x >= 0.0));
-unary!(log10, f64::log10, Some(|x| x >= 0.0));
-unary!(log2, f64::log2, Some(|x| x >= 0.0));
-unary!(sqrt, f64::sqrt, Some(|x| x >= 0.0));
-unary!(abs, f64::abs);
-unary!(floor, f64::floor);
-unary!(ceil, f64::ceil);
-unary!(round, f64::round);
-unary!(fix, f64::trunc);
-unary!(sign, |x| if x > 0.0 {
-    1.0
-} else if x < 0.0 {
-    -1.0
-} else {
-    x
-});
+complex_aware!(sqrt, f64::sqrt, |z: C64| z.sqrt(), Some(|x| x >= 0.0));
+complex_aware!(exp, f64::exp, |z: C64| z.exp());
+complex_aware!(log, f64::ln, |z: C64| z.ln(), Some(|x| x >= 0.0));
+complex_aware!(log10, f64::log10, |z: C64| z.ln() / std::f64::consts::LN_10, Some(|x| x >= 0.0));
+complex_aware!(log2, f64::log2, |z: C64| z.ln() / std::f64::consts::LN_2, Some(|x| x >= 0.0));
+complex_aware!(sin, f64::sin, |z: C64| z.sin());
+complex_aware!(cos, f64::cos, |z: C64| z.cos());
+complex_aware!(tan, f64::tan, |z: C64| z.tan());
+complex_aware!(sinh, f64::sinh, |z: C64| z.sinh());
+complex_aware!(cosh, f64::cosh, |z: C64| z.cosh());
+complex_aware!(tanh, f64::tanh, |z: C64| z.tanh());
+complex_aware!(atan, f64::atan, |z: C64| z.atan());
+complex_aware!(asin, f64::asin, asin_c, Some(|x| (-1.0..=1.0).contains(&x)));
+complex_aware!(acos, f64::acos, acos_c, Some(|x| (-1.0..=1.0).contains(&x)));
+
+// |x| > 1 の実数の asin・acos は、MATLAB と同じ側の値にする（asin(2) = π/2 − 1.3170i、acos(2) = 1.3170i）
+fn asin_c(z: C64) -> C64 {
+    if z.im == 0.0 && z.re.abs() > 1.0 {
+        let x = z.re;
+        return C64::new(x.signum() * std::f64::consts::FRAC_PI_2, -x.signum() * x.abs().acosh());
+    }
+    z.asin()
+}
+
+fn acos_c(z: C64) -> C64 {
+    if z.im == 0.0 && z.re.abs() > 1.0 {
+        let x = z.re;
+        return if x > 0.0 { C64::new(0.0, x.acosh()) } else { C64::new(std::f64::consts::PI, -x.abs().acosh()) };
+    }
+    z.acos()
+}
+
+fn floor(_: &mut Interp, args: Vec<Value>, _: usize) -> Result<Vec<Value>> {
+    map_parts("floor", &args, f64::floor)
+}
+
+fn ceil(_: &mut Interp, args: Vec<Value>, _: usize) -> Result<Vec<Value>> {
+    map_parts("ceil", &args, f64::ceil)
+}
+
+fn round(_: &mut Interp, args: Vec<Value>, _: usize) -> Result<Vec<Value>> {
+    map_parts("round", &args, f64::round)
+}
+
+fn fix(_: &mut Interp, args: Vec<Value>, _: usize) -> Result<Vec<Value>> {
+    map_parts("fix", &args, f64::trunc)
+}
+
+// 実数は −1・0・1、複素数は z/|z|
+fn sign(_: &mut Interp, args: Vec<Value>, _: usize) -> Result<Vec<Value>> {
+    let real_sign = |x: f64| {
+        if x > 0.0 {
+            1.0
+        } else if x < 0.0 {
+            -1.0
+        } else {
+            x
+        }
+    };
+    map("sign", &args, real_sign, |z| if z.norm() == 0.0 { z } else { z / z.norm() }, None)
+}
 
 fn atan2(_: &mut Interp, args: Vec<Value>, _: usize) -> Result<Vec<Value>> {
     map2("atan2", &args, f64::atan2)
@@ -127,13 +224,13 @@ fn power(_: &mut Interp, args: Vec<Value>, _: usize) -> Result<Vec<Value>> {
 }
 
 fn isnan(_: &mut Interp, args: Vec<Value>, _: usize) -> Result<Vec<Value>> {
-    test("isnan", &args, f64::is_nan)
+    test("isnan", &args, |z| z.re.is_nan() || z.im.is_nan())
 }
 
 fn isinf(_: &mut Interp, args: Vec<Value>, _: usize) -> Result<Vec<Value>> {
-    test("isinf", &args, f64::is_infinite)
+    test("isinf", &args, |z| z.re.is_infinite() || z.im.is_infinite())
 }
 
 fn isfinite(_: &mut Interp, args: Vec<Value>, _: usize) -> Result<Vec<Value>> {
-    test("isfinite", &args, f64::is_finite)
+    test("isfinite", &args, |z| z.re.is_finite() && z.im.is_finite())
 }

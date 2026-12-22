@@ -9,3 +9,7 @@ publish.workspace = true
 serde = { version = "1", features = ["derive"] }
 # 関数の再帰が深いときに、スタックを広げる
 stacker = "0.1"
+# 複素数の初等関数
+num-complex = "0.4"
+# 線形代数（固有値分解、特異値分解、QR 分解など）
+faer = { version = "0.24", default-features = false, features = ["std", "linalg"] }

@@ -327,9 +327,17 @@ fn num_text(x: f64, digits: Option<usize>) -> String {
     format!("{}{}", if x < 0.0 { "-" } else { "" }, general_form(x.abs(), digits, &conv))
 }
 
-// 行ごとに要素を 2 つの空白で区切り、列の幅をそろえた文字の行列
+// 行ごとに要素を 2 つの空白で区切り、列の幅をそろえた文字の行列。複素数は「1+2i」の形
 fn rows_text(a: &Array, cell: impl Fn(f64) -> String) -> Array {
-    let cells: Vec<String> = a.data.iter().map(|&x| cell(x)).collect();
+    let cells: Vec<String> = (0..a.numel())
+        .map(|i| {
+            if !a.is_complex() {
+                return cell(a.data[i]);
+            }
+            let im = a.im(i);
+            format!("{}{}{}i", cell(a.data[i]), if im < 0.0 { '-' } else { '+' }, cell(im.abs()))
+        })
+        .collect();
     let width = cells.iter().map(|c| c.chars().count()).max().unwrap_or(0);
     let lines: Vec<String> = (0..a.rows)
         .map(|r| (0..a.cols).map(|c| format!("{:>width$}", cells[c * a.rows + r])).collect::<Vec<_>>().join("  "))
@@ -390,17 +398,24 @@ fn mat2str(_: &mut Interp, args: Vec<Value>, _: usize) -> Result<Vec<Value>> {
         Some(d) => count(d.array()?, "mat2str の桁数")?,
         None => 15,
     };
-    let cell = |x: f64| match a.class {
+    let real_cell = |x: f64| match a.class {
         Class::Logical => if x != 0.0 { "true" } else { "false" }.to_string(),
         _ => fmt_g(x, digits),
+    };
+    let cell_at = |i: usize| {
+        if !a.is_complex() {
+            return real_cell(a.data[i]);
+        }
+        let im = a.im(i);
+        format!("{}{}{}i", real_cell(a.data[i]), if im < 0.0 { '-' } else { '+' }, real_cell(im.abs()))
     };
     let s = if a.class == Class::Char {
         let rows: Vec<String> = (0..a.rows).map(|r| format!("'{}'", a.row_text(r))).collect();
         if rows.len() == 1 { rows[0].clone() } else { format!("[{}]", rows.join(";")) }
     } else if a.is_scalar() {
-        cell(a.data[0])
+        cell_at(0)
     } else {
-        let rows: Vec<String> = (0..a.rows).map(|r| (0..a.cols).map(|c| cell(a.get(r, c))).collect::<Vec<_>>().join(" ")).collect();
+        let rows: Vec<String> = (0..a.rows).map(|r| (0..a.cols).map(|c| cell_at(c * a.rows + r)).collect::<Vec<_>>().join(" ")).collect();
         format!("[{}]", rows.join(";"))
     };
     one(Array::text(&s))

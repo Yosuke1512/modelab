@@ -1,10 +1,10 @@
 // 行列を作る・調べる・並べ替える組み込み関数。
 
-use super::{Builtin, array, arity, count, dim_arg, dims, from_lanes, is_text, lanes, number, one, text};
+use super::{Builtin, array, arity, count, dim_arg, dims, is_text, lane_positions, lanes_c, number, one, text};
 use crate::error::{Result, bail};
 use crate::interp::{Interp, Rng, concat_h, concat_v};
 use crate::ops;
-use crate::value::{Array, Class, Value};
+use crate::value::{Array, C64, Class, Value};
 
 pub(super) const TABLE: &[(&str, Builtin)] = &[
     ("zeros", zeros),
@@ -207,22 +207,21 @@ fn diag(_: &mut Interp, args: Vec<Value>, _: usize) -> Result<Vec<Value>> {
     };
     if a.is_vector() && !a.is_empty() {
         let n = a.numel() + k.unsigned_abs();
-        let mut m = Array::zeros(n, n);
-        for (i, &x) in a.data.iter().enumerate() {
+        let mut values = vec![C64::new(0.0, 0.0); n * n];
+        for i in 0..a.numel() {
             let (r, c) = if k >= 0 { (i, i + k as usize) } else { (i + k.unsigned_abs(), i) };
-            m.data[c * n + r] = x;
+            values[c * n + r] = a.c(i);
         }
-        return one(m);
+        return one(Array::from_complex(n, n, values).with_class(a.class));
     }
-    let mut values = Vec::new();
+    let mut positions = Vec::new();
     let (mut r, mut c) = if k >= 0 { (0, k as usize) } else { (k.unsigned_abs(), 0) };
     while r < a.rows && c < a.cols {
-        values.push(a.get(r, c));
+        positions.push(c * a.rows + r);
         r += 1;
         c += 1;
     }
-    let n = values.len();
-    one(Array::num(n, 1, values))
+    one(a.gather(positions.len(), 1, &positions))
 }
 
 // repmat(A, m, n)、repmat(A, [m n])、repmat(A, n)
@@ -231,13 +230,13 @@ fn repmat(_: &mut Interp, args: Vec<Value>, _: usize) -> Result<Vec<Value>> {
     let a = array(&args, 0)?;
     let (m, n) = dims("repmat", &args[1..])?;
     let (rows, cols) = (a.rows * m, a.cols * n);
-    let mut data = Vec::with_capacity(rows * cols);
+    let mut idx = Vec::with_capacity(rows * cols);
     for c in 0..cols {
         for r in 0..rows {
-            data.push(a.get(r % a.rows, c % a.cols));
+            idx.push((c % a.cols) * a.rows + r % a.rows);
         }
     }
-    one(Array::new(a.class, rows, cols, data))
+    one(a.gather(rows, cols, &idx))
 }
 
 // reshape(A, m, n)、reshape(A, [m n])。どちらか一方は [] にでき、要素の数から決める
@@ -267,21 +266,24 @@ fn reshape(_: &mut Interp, args: Vec<Value>, _: usize) -> Result<Vec<Value>> {
     if rows * cols != n {
         bail!("reshape で要素の数を変えることはできません（{n} 個を {rows}×{cols} に）。");
     }
-    one(Array::new(a.class, rows, cols, a.data.clone()))
+    let mut reshaped = a.clone();
+    reshaped.rows = rows;
+    reshaped.cols = cols;
+    one(reshaped)
 }
 
 fn fliplr(_: &mut Interp, args: Vec<Value>, _: usize) -> Result<Vec<Value>> {
     arity("fliplr", &args, 1, 1)?;
     let a = array(&args, 0)?;
-    let data = (0..a.cols).rev().flat_map(|c| a.data[c * a.rows..(c + 1) * a.rows].to_vec()).collect();
-    one(Array::new(a.class, a.rows, a.cols, data))
+    let idx: Vec<usize> = (0..a.cols).rev().flat_map(|c| c * a.rows..(c + 1) * a.rows).collect();
+    one(a.gather(a.rows, a.cols, &idx))
 }
 
 fn flipud(_: &mut Interp, args: Vec<Value>, _: usize) -> Result<Vec<Value>> {
     arity("flipud", &args, 1, 1)?;
     let a = array(&args, 0)?;
-    let data = (0..a.cols).flat_map(|c| (0..a.rows).rev().map(move |r| (r, c))).map(|(r, c)| a.get(r, c)).collect();
-    one(Array::new(a.class, a.rows, a.cols, data))
+    let idx: Vec<usize> = (0..a.cols).flat_map(|c| (0..a.rows).rev().map(move |r| c * a.rows + r)).collect();
+    one(a.gather(a.rows, a.cols, &idx))
 }
 
 fn circshift(_: &mut Interp, args: Vec<Value>, _: usize) -> Result<Vec<Value>> {
@@ -289,17 +291,14 @@ fn circshift(_: &mut Interp, args: Vec<Value>, _: usize) -> Result<Vec<Value>> {
     let a = array(&args, 0)?;
     let k = number(array(&args, 1)?, "circshift の量")? as isize;
     let dim = dim_arg("circshift", a, args.get(2))?;
-    let shifted = lanes(a, dim)
-        .into_iter()
-        .map(|lane| {
-            let n = lane.len() as isize;
-            if n == 0 {
-                return lane;
-            }
-            (0..n).map(|i| lane[((i - k).rem_euclid(n)) as usize]).collect()
-        })
-        .collect();
-    one(from_lanes(a, dim, shifted, a.class))
+    let mut idx: Vec<usize> = (0..a.numel()).collect();
+    for lane in lane_positions(a, dim) {
+        let n = lane.len() as isize;
+        for (i, &target) in lane.iter().enumerate() {
+            idx[target] = lane[(i as isize - k).rem_euclid(n) as usize];
+        }
+    }
+    one(a.gather(a.rows, a.cols, &idx))
 }
 
 fn arrays(args: &[Value]) -> Result<Vec<Array>> {
@@ -367,9 +366,10 @@ fn find(_: &mut Interp, args: Vec<Value>, nargout: usize) -> Result<Vec<Value>> 
         Some(n) => count(n.array()?, "find の数")?,
         None => usize::MAX,
     };
-    let found: Vec<usize> = a.data.iter().enumerate().filter(|(_, x)| **x != 0.0).map(|(i, _)| i).take(limit).collect();
+    let found: Vec<usize> = (0..a.numel()).filter(|&i| a.data[i] != 0.0 || a.im(i) != 0.0).take(limit).collect();
     let k = found.len();
-    let shape = |values: Vec<f64>| if a.rows == 1 && a.cols != 1 { Array::row(values) } else { Array::num(k, 1, values) };
+    let row = a.rows == 1 && a.cols != 1;
+    let shape = |values: Vec<f64>| if row { Array::row(values) } else { Array::num(k, 1, values) };
     if nargout <= 1 {
         return one(shape(found.iter().map(|&i| (i + 1) as f64).collect()));
     }
@@ -377,7 +377,7 @@ fn find(_: &mut Interp, args: Vec<Value>, nargout: usize) -> Result<Vec<Value>> 
     let cols = shape(found.iter().map(|&i| (i / a.rows.max(1) + 1) as f64).collect());
     let mut out = vec![rows.into(), cols.into()];
     if nargout >= 3 {
-        out.push(shape(found.iter().map(|&i| a.data[i]).collect()).into());
+        out.push(if row { a.gather(1, k, &found) } else { a.gather(k, 1, &found) }.into());
     }
     Ok(out)
 }
@@ -385,21 +385,22 @@ fn find(_: &mut Interp, args: Vec<Value>, nargout: usize) -> Result<Vec<Value>> 
 fn any_all(name: &str, args: &[Value], all: bool) -> Result<Vec<Value>> {
     arity(name, args, 1, 2)?;
     let a = array(args, 0)?;
+    // any は NaN を無視する。all では NaN は 0 でないので真
+    let test = |lane: &[C64]| {
+        if all {
+            lane.iter().all(|z| z.re != 0.0 || z.im != 0.0)
+        } else {
+            lane.iter().any(|z| (z.re != 0.0 && !z.re.is_nan()) || (z.im != 0.0 && !z.im.is_nan()))
+        }
+    };
     if a.is_empty() && args.len() == 1 {
         return one(Array::logical(all));
     }
     if a.is_vector() && args.len() == 1 {
-        let result = if all { a.data.iter().all(|&x| x != 0.0) } else { a.data.iter().any(|&x| x != 0.0 && !x.is_nan()) };
-        return one(Array::logical(result));
+        return one(Array::logical(test(&a.complex_values())));
     }
     let dim = dim_arg(name, a, args.get(1))?;
-    let values: Vec<f64> = lanes(a, dim)
-        .into_iter()
-        .map(|lane| {
-            let b = if all { lane.iter().all(|&x| x != 0.0) } else { lane.iter().any(|&x| x != 0.0 && !x.is_nan()) };
-            if b { 1.0 } else { 0.0 }
-        })
-        .collect();
+    let values: Vec<f64> = lanes_c(a, dim).iter().map(|lane| if test(lane) { 1.0 } else { 0.0 }).collect();
     one(super::from_lane_values(a, dim, values).with_class(Class::Logical))
 }
 
@@ -411,24 +412,20 @@ fn all(_: &mut Interp, args: Vec<Value>, _: usize) -> Result<Vec<Value>> {
     any_all("all", &args, true)
 }
 
-fn cumulative(name: &str, args: &[Value], f: fn(f64, f64) -> f64) -> Result<Vec<Value>> {
+fn cumulative(name: &str, args: &[Value], f: fn(C64, C64) -> C64) -> Result<Vec<Value>> {
     arity(name, args, 1, 2)?;
     let a = array(args, 0)?;
     let dim = dim_arg(name, a, args.get(1))?;
-    let result = lanes(a, dim)
-        .into_iter()
-        .map(|lane| {
-            let mut acc: Option<f64> = None;
-            lane.into_iter()
-                .map(|x| {
-                    let next = acc.map_or(x, |a| f(a, x));
-                    acc = Some(next);
-                    next
-                })
-                .collect()
-        })
-        .collect();
-    one(from_lanes(a, dim, result, Class::Double))
+    let mut values = vec![C64::new(0.0, 0.0); a.numel()];
+    for lane in lane_positions(a, dim) {
+        let mut acc: Option<C64> = None;
+        for p in lane {
+            let next = acc.map_or(a.c(p), |s| f(s, a.c(p)));
+            values[p] = next;
+            acc = Some(next);
+        }
+    }
+    one(Array::from_complex(a.rows, a.cols, values))
 }
 
 fn cumsum(_: &mut Interp, args: Vec<Value>, _: usize) -> Result<Vec<Value>> {
@@ -441,14 +438,20 @@ fn cumprod(_: &mut Interp, args: Vec<Value>, _: usize) -> Result<Vec<Value>> {
 
 // 昇順では NaN を最後に、降順では最初に置く（MATLAB と同じ）。同じ値の順は保つ
 fn sort_order(values: &[f64], descend: bool) -> Vec<usize> {
-    let mut order: Vec<usize> = (0..values.len()).collect();
+    let keys: Vec<(f64, f64)> = values.iter().map(|&x| (x, 0.0)).collect();
+    sort_order_by(&keys, descend)
+}
+
+// 並べ替えの順。キーは (主, 副)。複素数は (絶対値, 偏角) で並べる（MATLAB と同じ）
+fn sort_order_by(keys: &[(f64, f64)], descend: bool) -> Vec<usize> {
+    let mut order: Vec<usize> = (0..keys.len()).collect();
     order.sort_by(|&i, &j| {
-        let (x, y) = (values[i], values[j]);
+        let ((x, x2), (y, y2)) = (keys[i], keys[j]);
         let ordering = match (x.is_nan(), y.is_nan()) {
             (true, true) => std::cmp::Ordering::Equal,
             (true, false) => std::cmp::Ordering::Greater,
             (false, true) => std::cmp::Ordering::Less,
-            _ => x.partial_cmp(&y).expect("NaN は除いてある"),
+            _ => x.partial_cmp(&y).expect("NaN は除いてある").then(x2.partial_cmp(&y2).unwrap_or(std::cmp::Ordering::Equal)),
         };
         if descend { ordering.reverse() } else { ordering }
     });
@@ -473,15 +476,19 @@ fn sort(_: &mut Interp, args: Vec<Value>, nargout: usize) -> Result<Vec<Value>> 
         }
     }
     let dim = dim_arg("sort", a, dim_value)?;
-    let (mut sorted, mut indices) = (Vec::new(), Vec::new());
-    for lane in lanes(a, dim) {
-        let order = sort_order(&lane, descend);
-        sorted.push(order.iter().map(|&i| lane[i]).collect());
-        indices.push(order.iter().map(|&i| (i + 1) as f64).collect());
+    let mut idx: Vec<usize> = (0..a.numel()).collect();
+    let mut indices = vec![0.0; a.numel()];
+    for lane in lane_positions(a, dim) {
+        let keys: Vec<(f64, f64)> =
+            lane.iter().map(|&p| if a.is_complex() { (a.c(p).norm(), a.c(p).arg()) } else { (a.data[p], 0.0) }).collect();
+        for (k, &i) in sort_order_by(&keys, descend).iter().enumerate() {
+            idx[lane[k]] = lane[i];
+            indices[lane[k]] = (i + 1) as f64;
+        }
     }
-    let mut out = vec![from_lanes(a, dim, sorted, a.class).into()];
+    let mut out = vec![a.gather(a.rows, a.cols, &idx).into()];
     if nargout >= 2 {
-        out.push(from_lanes(a, dim, indices, Class::Double).into());
+        out.push(Array::num(a.rows, a.cols, indices).into());
     }
     Ok(out)
 }
@@ -535,7 +542,8 @@ fn convert(name: &str, args: &[Value], class: Class) -> Result<Vec<Value>> {
 }
 
 fn double(_: &mut Interp, args: Vec<Value>, _: usize) -> Result<Vec<Value>> {
-    convert("double", &args, Class::Double)
+    arity("double", &args, 1, 1)?;
+    one(array(&args, 0)?.clone().with_class(Class::Double))
 }
 
 fn logical(_: &mut Interp, args: Vec<Value>, _: usize) -> Result<Vec<Value>> {

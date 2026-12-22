@@ -150,7 +150,7 @@ fn functions() {
     assert_eq!(run("linspace(0, 1, 3)"), "ans =\n\n         0    0.5000    1.0000\n\n");
     assert_eq!(run("mod(-1, 3)"), "ans =\n\n     2\n\n");
     assert_eq!(run("class('a')"), "ans =\n\n    'char'\n\n");
-    assert!(error("sqrt(-1)").contains("複素数"));
+    assert_eq!(run("sqrt(-4)"), "ans =\n\n   0.0000 + 2.0000i\n\n");
     assert!(error("foo(1)").contains("「foo」が定義されていません"));
 }
 

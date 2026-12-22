@@ -1,5 +1,5 @@
 // 添字による読み出し・代入・削除。添字は 1 始まりで、列優先の線形の添字（A(k)）と、
-// 行と列の添字（A(i, j)）がある。
+// 行と列の添字（A(i, j)）がある。複素数の行列では、実部と虚部を同じ位置で扱う。
 
 use std::collections::HashSet;
 
@@ -18,6 +18,9 @@ pub enum Sub {
 pub fn to_sub(a: &Array) -> Result<Sub> {
     if a.class == Class::Char && a.to_text() == ":" {
         return Ok(Sub::All);
+    }
+    if a.is_complex() {
+        bail!("添字に複素数は使えません。");
     }
     if a.class == Class::Logical {
         let idx: Vec<usize> = a.data.iter().enumerate().filter(|(_, x)| **x != 0.0).map(|(i, _)| i).collect();
@@ -76,11 +79,10 @@ pub fn read(a: &Array, subs: &[Sub]) -> Result<Array> {
 fn read_linear(a: &Array, sub: &Sub) -> Result<Array> {
     let n = a.numel();
     let Sub::Pos { idx, rows, cols } = sub else {
-        return Ok(Array::new(a.class, n, 1, a.data.clone()));
+        return Ok(a.gather(n, 1, &(0..n).collect::<Vec<_>>()));
     };
     check_bounds(idx, n, "要素")?;
-    let data: Vec<f64> = idx.iter().map(|&i| a.data[i]).collect();
-    let k = data.len();
+    let k = idx.len();
     // ベクトルをベクトルの添字で読むと、元のベクトルの向きになる
     let index_is_vector = *rows == 1 || *cols == 1;
     let (r, c) = if index_is_vector && a.rows == 1 && a.cols != 1 {
@@ -90,7 +92,7 @@ fn read_linear(a: &Array, sub: &Sub) -> Result<Array> {
     } else {
         (*rows, *cols)
     };
-    Ok(Array::new(a.class, r, c, data))
+    Ok(a.gather(r, c, idx))
 }
 
 fn read_2d(a: &Array, r: &Sub, c: &Sub) -> Result<Array> {
@@ -98,18 +100,13 @@ fn read_2d(a: &Array, r: &Sub, c: &Sub) -> Result<Array> {
     let ci = positions(c, a.cols);
     check_bounds(&ri, a.rows, "行")?;
     check_bounds(&ci, a.cols, "列")?;
-    let mut data = Vec::with_capacity(ri.len() * ci.len());
-    for &j in &ci {
-        for &i in &ri {
-            data.push(a.data[j * a.rows + i]);
-        }
-    }
-    Ok(Array::new(a.class, ri.len(), ci.len(), data))
+    let idx: Vec<usize> = ci.iter().flat_map(|&j| ri.iter().map(move |&i| j * a.rows + i)).collect();
+    Ok(a.gather(ri.len(), ci.len(), &idx))
 }
 
 /// 列を 1 つ取り出す（for v = A の v）
 pub fn column(a: &Array, c: usize) -> Array {
-    Array::new(a.class, a.rows, 1, a.data[c * a.rows..(c + 1) * a.rows].to_vec())
+    a.gather(a.rows, 1, &(c * a.rows..(c + 1) * a.rows).collect::<Vec<_>>())
 }
 
 /// A(subs) = rhs。a はその場で書き換える。エラーのときは a を変えない（確かめてから書き換える）
@@ -131,12 +128,33 @@ pub fn assign(a: &mut Array, defined: bool, subs: &[Sub], rhs: Array) -> Result<
         (Class::Char, _) => Class::Char,
         _ => Class::Double,
     };
-    match subs {
-        [] => bail!("添字のない代入はできません。"),
-        [sub] => assign_linear(a, sub, class, &rhs),
-        [r, c] => assign_2d(a, r, c, class, &rhs),
-        _ => unreachable!(),
+    if rhs.is_complex() && class != Class::Double {
+        bail!("文字や論理値の行列に、複素数は代入できません。");
     }
+    let targets = match subs {
+        [] => bail!("添字のない代入はできません。"),
+        [sub] => prepare_linear(a, sub, &rhs)?,
+        [r, c] => prepare_2d(a, r, c, &rhs)?,
+        _ => unreachable!(),
+    };
+    // ここからは失敗しない
+    if rhs.is_complex() {
+        a.make_complex();
+    }
+    for (k, &i) in targets.iter().enumerate() {
+        let source = if rhs.is_scalar() { 0 } else { k };
+        a.data[i] = rhs.data[source];
+        if let Some(im) = &mut a.imag {
+            im[i] = rhs.im(source);
+        }
+    }
+    a.class = class;
+    // 複素数の行列に実数を入れて虚部がすべて 0 になったら、実数に戻す
+    if a.is_complex() && !rhs.is_complex() {
+        let simplified = std::mem::replace(a, Array::empty()).simplify();
+        *a = simplified;
+    }
+    Ok(())
 }
 
 fn check_count(targets: usize, rhs: &Array) -> Result<()> {
@@ -146,35 +164,30 @@ fn check_count(targets: usize, rhs: &Array) -> Result<()> {
     Ok(())
 }
 
-fn rhs_value(rhs: &Array, k: usize) -> f64 {
-    if rhs.is_scalar() { rhs.data[0] } else { rhs.data[k] }
-}
-
-fn assign_linear(a: &mut Array, sub: &Sub, class: Class, rhs: &Array) -> Result<()> {
+// 必要なら a を広げ、代入する位置（列優先）を返す
+fn prepare_linear(a: &mut Array, sub: &Sub, rhs: &Array) -> Result<Vec<usize>> {
     let idx = positions(sub, a.numel());
     check_count(idx.len(), rhs)?;
     let needed = idx.iter().max().map_or(0, |m| m + 1);
     if needed > a.numel() {
-        if a.is_empty() {
-            *a = Array::new(a.class, 1, needed, vec![0.0; needed]);
-        } else if a.rows == 1 {
-            a.cols = needed;
-            a.data.resize(needed, 0.0);
+        let (rows, cols) = if a.is_empty() || a.rows == 1 {
+            (1, needed)
         } else if a.cols == 1 {
-            a.rows = needed;
-            a.data.resize(needed, 0.0);
+            (needed, 1)
         } else {
             bail!("{} の行列は、線形の添字では広げられません。A(i, j) の形で指定してください。", a.size_text());
+        };
+        a.rows = rows;
+        a.cols = cols;
+        a.data.resize(needed, 0.0);
+        if let Some(im) = &mut a.imag {
+            im.resize(needed, 0.0);
         }
     }
-    for (k, &i) in idx.iter().enumerate() {
-        a.data[i] = rhs_value(rhs, k);
-    }
-    a.class = class;
-    Ok(())
+    Ok(idx)
 }
 
-fn assign_2d(a: &mut Array, r: &Sub, c: &Sub, class: Class, rhs: &Array) -> Result<()> {
+fn prepare_2d(a: &mut Array, r: &Sub, c: &Sub, rhs: &Array) -> Result<Vec<usize>> {
     // 空の変数に「:」で代入するときは、右辺から大きさを決める
     let fresh = a.rows == 0 && a.cols == 0;
     let count_for_all = |other: &Sub, own: usize, from_rhs: usize| -> usize {
@@ -195,21 +208,18 @@ fn assign_2d(a: &mut Array, r: &Sub, c: &Sub, class: Class, rhs: &Array) -> Resu
     let rows = a.rows.max(ri.iter().max().map_or(0, |m| m + 1));
     let cols = a.cols.max(ci.iter().max().map_or(0, |m| m + 1));
     if rows != a.rows || cols != a.cols {
-        let mut data = vec![0.0; rows * cols];
-        for j in 0..a.cols {
-            data[j * rows..j * rows + a.rows].copy_from_slice(&a.data[j * a.rows..(j + 1) * a.rows]);
-        }
-        *a = Array::new(a.class, rows, cols, data);
+        let grow = |old: &[f64]| {
+            let mut data = vec![0.0; rows * cols];
+            for j in 0..a.cols {
+                data[j * rows..j * rows + a.rows].copy_from_slice(&old[j * a.rows..(j + 1) * a.rows]);
+            }
+            data
+        };
+        let data = grow(&a.data);
+        let imag = a.imag.as_deref().map(grow);
+        *a = Array { class: a.class, rows, cols, data, imag };
     }
-    let mut k = 0;
-    for &j in &ci {
-        for &i in &ri {
-            a.data[j * rows + i] = rhs_value(rhs, k);
-            k += 1;
-        }
-    }
-    a.class = class;
-    Ok(())
+    Ok(ci.iter().flat_map(|&j| ri.iter().map(move |&i| j * rows + i)).collect())
 }
 
 fn delete(a: &Array, subs: &[Sub]) -> Result<Array> {
@@ -218,10 +228,10 @@ fn delete(a: &Array, subs: &[Sub]) -> Result<Array> {
         [Sub::Pos { idx, .. }] => {
             check_bounds(idx, a.numel(), "要素")?;
             let removed: HashSet<usize> = idx.iter().copied().collect();
-            let data: Vec<f64> = a.data.iter().enumerate().filter(|(i, _)| !removed.contains(i)).map(|(_, &x)| x).collect();
-            let k = data.len();
+            let keep: Vec<usize> = (0..a.numel()).filter(|i| !removed.contains(i)).collect();
+            let k = keep.len();
             let (rows, cols) = if a.cols == 1 && a.rows != 1 { (k, 1) } else { (1, k) };
-            Ok(Array::new(a.class, rows, cols, data))
+            Ok(a.gather(rows, cols, &keep))
         }
         [r, c] => {
             let ri = positions(r, a.rows);

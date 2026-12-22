@@ -11,6 +11,8 @@ use crate::error::{Error, Result, Span};
 #[derive(Debug, Clone, PartialEq)]
 pub enum Tok {
     Num(f64),
+    // 虚数（2i、1.5j）
+    Imag(f64),
     Ident(String),
     Str(String),
     // コマンド形式の引数（format long の long）
@@ -145,6 +147,7 @@ impl Lexer<'_> {
             self.last(),
             Some(
                 Tok::Num(_)
+                    | Tok::Imag(_)
                     | Tok::Ident(_)
                     | Tok::Str(_)
                     | Tok::RParen
@@ -507,14 +510,15 @@ impl Lexer<'_> {
                 }
             }
         }
-        if matches!(self.peek(), b'i' | b'j') && !is_ident_char(self.at(1)) {
-            let span = Span::new(start, self.pos + 1);
-            return Err(Error::at("複素数はまだ使えません（フェーズ 1 で対応します）。", span));
-        }
         let text = &self.src[start..self.pos];
         let value = text
             .parse::<f64>()
             .map_err(|_| Error::at(format!("数値「{text}」を読めません。"), Span::new(start, self.pos)))?;
+        if matches!(self.peek(), b'i' | b'j') && !is_ident_char(self.at(1)) {
+            self.pos += 1;
+            self.push(Tok::Imag(value), start);
+            return Ok(());
+        }
         self.push(Tok::Num(value), start);
         Ok(())
     }

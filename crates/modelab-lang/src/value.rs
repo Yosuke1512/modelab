@@ -26,26 +26,47 @@ impl Class {
     }
 }
 
+/// 数値・論理値・文字の行列。複素数の行列は、虚部を imag に持つ（虚部がすべて 0 なら None にする）
 #[derive(Debug, Clone, PartialEq)]
 pub struct Array {
     pub class: Class,
     pub rows: usize,
     pub cols: usize,
+    // 実部（文字ならコードポイント）
     pub data: Vec<f64>,
+    // 虚部（複素数のときだけ）
+    pub imag: Option<Vec<f64>>,
 }
+
+pub type C64 = num_complex::Complex<f64>;
 
 impl Array {
     pub fn new(class: Class, rows: usize, cols: usize, data: Vec<f64>) -> Self {
         debug_assert_eq!(rows * cols, data.len());
-        Self { class, rows, cols, data }
+        Self { class, rows, cols, data, imag: None }
     }
 
     pub fn num(rows: usize, cols: usize, data: Vec<f64>) -> Self {
         Self::new(Class::Double, rows, cols, data)
     }
 
+    /// 複素数の行列。虚部がすべて 0 なら実数の行列にする
+    pub fn complex(rows: usize, cols: usize, re: Vec<f64>, im: Vec<f64>) -> Self {
+        debug_assert_eq!(re.len(), im.len());
+        Self { class: Class::Double, rows, cols, data: re, imag: Some(im) }.simplify()
+    }
+
+    pub fn from_complex(rows: usize, cols: usize, values: impl IntoIterator<Item = C64>) -> Self {
+        let (re, im): (Vec<f64>, Vec<f64>) = values.into_iter().map(|z| (z.re, z.im)).unzip();
+        Self::complex(rows, cols, re, im)
+    }
+
     pub fn scalar(v: f64) -> Self {
         Self::num(1, 1, vec![v])
+    }
+
+    pub fn complex_scalar(z: C64) -> Self {
+        Self::complex(1, 1, vec![z.re], vec![z.im])
     }
 
     pub fn logical(b: bool) -> Self {
@@ -94,8 +115,58 @@ impl Array {
         self.rows == self.cols
     }
 
+    pub fn is_complex(&self) -> bool {
+        self.imag.is_some()
+    }
+
     pub fn get(&self, r: usize, c: usize) -> f64 {
         self.data[c * self.rows + r]
+    }
+
+    /// i 番目（列優先）の要素の虚部
+    pub fn im(&self, i: usize) -> f64 {
+        self.imag.as_ref().map_or(0.0, |im| im[i])
+    }
+
+    /// i 番目（列優先）の要素を複素数として
+    pub fn c(&self, i: usize) -> C64 {
+        C64::new(self.data[i], self.im(i))
+    }
+
+    pub fn get_c(&self, r: usize, c: usize) -> C64 {
+        self.c(c * self.rows + r)
+    }
+
+    /// 要素を複素数として並べたもの
+    pub fn complex_values(&self) -> Vec<C64> {
+        (0..self.numel()).map(|i| self.c(i)).collect()
+    }
+
+    /// 虚部がすべて 0 なら、虚部を捨てる
+    pub fn simplify(mut self) -> Self {
+        if self.imag.as_ref().is_some_and(|im| im.iter().all(|&x| x == 0.0)) {
+            self.imag = None;
+        }
+        self
+    }
+
+    /// 虚部を 0 で用意する（複素数を代入する前に）
+    pub fn make_complex(&mut self) {
+        if self.imag.is_none() {
+            self.imag = Some(vec![0.0; self.numel()]);
+        }
+    }
+
+    pub fn real_part(&self) -> Array {
+        Array::new(self.class, self.rows, self.cols, self.data.clone())
+    }
+
+    /// 線形の位置 idx（列優先）の要素を集めて、rows×cols の行列にする（型と虚部は保つ）
+    pub fn gather(&self, rows: usize, cols: usize, idx: &[usize]) -> Array {
+        debug_assert_eq!(rows * cols, idx.len());
+        let data = idx.iter().map(|&i| self.data[i]).collect();
+        let imag = self.imag.as_ref().map(|im| idx.iter().map(|&i| im[i]).collect());
+        Array { class: self.class, rows, cols, data, imag }.simplify()
     }
 
     pub fn size_text(&self) -> String {
@@ -116,14 +187,28 @@ impl Array {
         self
     }
 
-    pub fn transpose(&self) -> Self {
-        let mut data = Vec::with_capacity(self.numel());
+    fn transposed_index(&self) -> Vec<usize> {
+        let mut idx = Vec::with_capacity(self.numel());
         for r in 0..self.rows {
             for c in 0..self.cols {
-                data.push(self.get(r, c));
+                idx.push(c * self.rows + r);
             }
         }
-        Self::new(self.class, self.cols, self.rows, data)
+        idx
+    }
+
+    /// 転置（.'）
+    pub fn transpose(&self) -> Self {
+        self.gather(self.cols, self.rows, &self.transposed_index())
+    }
+
+    /// 共役転置（'）
+    pub fn ctranspose(&self) -> Self {
+        let mut t = self.transpose();
+        if let Some(im) = &mut t.imag {
+            im.iter_mut().for_each(|x| *x = -*x);
+        }
+        t
     }
 }
 

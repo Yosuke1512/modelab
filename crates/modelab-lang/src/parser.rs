@@ -31,7 +31,7 @@ fn describe(tok: &Tok) -> String {
     let symbol = match tok {
         Tok::Eof => return "入力の終わり".into(),
         Tok::Newline => return "改行".into(),
-        Tok::Num(_) => return "数値".into(),
+        Tok::Num(_) | Tok::Imag(_) => return "数値".into(),
         Tok::Str(_) => return "文字列".into(),
         Tok::Ident(name) => return format!("「{name}」"),
         Tok::Keyword(word) => return format!("「{word}」"),
@@ -670,6 +670,7 @@ impl Parser<'_> {
         let span = token.span;
         match token.tok {
             Tok::Num(v) => Ok(Expr::Num(v)),
+            Tok::Imag(v) => Ok(Expr::Imag(v)),
             Tok::Str(s) => Ok(Expr::Str(s)),
             Tok::Ident(name) => Ok(Expr::Ident(name)),
             Tok::End if self.index_depth > 0 => Ok(Expr::End),

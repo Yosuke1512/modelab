@@ -183,7 +183,6 @@ pub(crate) fn call_function(interp: &mut Interp, f: &Value, args: Vec<Value>, na
 }
 
 /// 関数を呼んで、スカラーの数値を 1 つ受け取る（fzero、arrayfun など）
-#[allow(dead_code)] // 段階 2 の fzero などで使う
 pub(crate) fn call_scalar(interp: &mut Interp, f: &Value, args: Vec<Value>, what: &str) -> Result<f64> {
     let values = call_function(interp, f, args, 1)?;
     let Some(value) = values.into_iter().next() else { bail!("{what}の関数が値を返しません。") };
@@ -288,7 +287,9 @@ fn exist(interp: &mut Interp, args: Vec<Value>, _: usize) -> Result<Vec<Value>> 
 
 fn values_equal(a: &Value, b: &Value) -> bool {
     match (a, b) {
-        (Value::Array(x), Value::Array(y)) => x.rows == y.rows && x.cols == y.cols && x.data == y.data,
+        (Value::Array(x), Value::Array(y)) => {
+            x.rows == y.rows && x.cols == y.cols && x.data == y.data && (0..x.numel()).all(|i| x.im(i) == y.im(i))
+        }
         (Value::Func(x), Value::Func(y)) => x.text() == y.text(),
         (Value::Exception(x), Value::Exception(y)) => x == y,
         _ => false,
@@ -310,7 +311,7 @@ fn isnumeric(_: &mut Interp, args: Vec<Value>, _: usize) -> Result<Vec<Value>> {
 }
 
 fn isnumeric_or_logical(_: &mut Interp, args: Vec<Value>, _: usize) -> Result<Vec<Value>> {
-    class_is(&args, "isreal", |v| matches!(v, Value::Array(_)))
+    class_is(&args, "isreal", |v| matches!(v, Value::Array(a) if !a.is_complex()))
 }
 
 fn ischar(_: &mut Interp, args: Vec<Value>, _: usize) -> Result<Vec<Value>> {

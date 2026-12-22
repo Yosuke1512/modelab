@@ -1,18 +1,22 @@
 // 演算子の計算。要素ごとの演算は暗黙の拡張（[1 2 3] + [10; 20] が 2×3 になる）を行う。
+// どちらかが複素数なら複素数で計算し、結果の虚部がすべて 0 なら実数に戻す。
+// 比較の < <= > >= は、MATLAB と同じく実部だけを比べる。
 
 use crate::ast::{BinOp, UnOp};
-use crate::display::fmt_g;
 use crate::error::{Result, bail};
-use crate::value::{Array, Class};
-
-const COMPLEX_LATER: &str = "複素数はフェーズ 1 で対応します";
+use crate::linalg;
+use crate::value::{Array, C64, Class};
 
 pub fn unary(op: UnOp, a: &Array) -> Result<Array> {
     Ok(match op {
-        UnOp::Neg => Array::num(a.rows, a.cols, a.data.iter().map(|x| -x).collect()),
+        UnOp::Neg => {
+            let mut r = Array::num(a.rows, a.cols, a.data.iter().map(|x| -x).collect());
+            r.imag = a.imag.as_ref().map(|im| im.iter().map(|x| -x).collect());
+            r
+        }
         UnOp::Plus => a.clone().with_class(if a.class == Class::Logical { Class::Double } else { a.class }),
         UnOp::Not => {
-            let data = a.data.iter().map(|&x| Ok(bool_to_f64(!truth(x)?))).collect::<Result<_>>()?;
+            let data = (0..a.numel()).map(|i| Ok(bool_to_f64(!truth_c(a.c(i))?))).collect::<Result<_>>()?;
             Array::new(Class::Logical, a.rows, a.cols, data)
         }
     })
@@ -30,16 +34,27 @@ pub fn truth(x: f64) -> Result<bool> {
     Ok(x != 0.0)
 }
 
+/// 複素数の要素を論理値として読む（0 でなければ真）
+pub fn truth_c(z: C64) -> Result<bool> {
+    if z.re.is_nan() || z.im.is_nan() {
+        bail!("NaN は論理値に変換できません。");
+    }
+    Ok(z.re != 0.0 || z.im != 0.0)
+}
+
 /// &&、|| の片側。スカラーでなければエラー
 pub fn scalar_truth(a: &Array, op: BinOp) -> Result<bool> {
     if a.numel() != 1 {
         bail!("「{}」の両辺は、スカラーの論理値にしてください（{} の値があります）。", op.symbol(), a.size_text());
     }
-    truth(a.data[0])
+    truth_c(a.c(0))
 }
 
 /// warnings: 警告（特異な行列など）を入れる
 pub fn binary(op: BinOp, a: &Array, b: &Array, warnings: &mut Vec<String>) -> Result<Array> {
+    if a.is_complex() || b.is_complex() {
+        return complex_binary(op, a, b, warnings);
+    }
     let num = Class::Double;
     match op {
         BinOp::Add => elementwise(op, a, b, num, |x, y| Ok(x + y)),
@@ -47,7 +62,9 @@ pub fn binary(op: BinOp, a: &Array, b: &Array, warnings: &mut Vec<String>) -> Re
         BinOp::ElemMul => elementwise(op, a, b, num, |x, y| Ok(x * y)),
         BinOp::ElemDiv => elementwise(op, a, b, num, |x, y| Ok(x / y)),
         BinOp::ElemLeftDiv => elementwise(op, a, b, num, |x, y| Ok(y / x)),
-        BinOp::ElemPow => elementwise(op, a, b, num, pow),
+        // 負の数の整数でない累乗は複素数になる
+        BinOp::ElemPow if needs_complex_pow(a, b) => complex_binary(op, a, b, warnings),
+        BinOp::ElemPow => elementwise(op, a, b, num, |x, y| Ok(x.powf(y))),
         BinOp::Mul if a.is_scalar() || b.is_scalar() => elementwise(op, a, b, num, |x, y| Ok(x * y)),
         BinOp::Mul => matmul(a, b),
         BinOp::Div if b.is_scalar() => elementwise(op, a, b, num, |x, y| Ok(x / y)),
@@ -67,15 +84,71 @@ pub fn binary(op: BinOp, a: &Array, b: &Array, warnings: &mut Vec<String>) -> Re
     }
 }
 
-fn pow(x: f64, y: f64) -> Result<f64> {
-    if x < 0.0 && y.fract() != 0.0 && y.is_finite() {
-        bail!("負の数の整数でない累乗（{}^{}）は複素数になります。{COMPLEX_LATER}。", fmt_g(x, 5), fmt_g(y, 5));
+fn needs_complex_pow(a: &Array, b: &Array) -> bool {
+    a.data.iter().any(|&x| x < 0.0) && b.data.iter().any(|&y| y.fract() != 0.0 && y.is_finite())
+}
+
+/// 複素数の累乗。整数乗は掛け算で求め、0 の累乗などの端も MATLAB に合わせる
+pub fn cpow(z: C64, w: C64) -> C64 {
+    // 実数で済むときは実数で（0^-1 = Inf なども実数の規則に合わせる）
+    if z.im == 0.0 && w.im == 0.0 && (z.re >= 0.0 || w.re.fract() == 0.0 || !w.re.is_finite()) {
+        return C64::new(z.re.powf(w.re), 0.0);
     }
-    Ok(x.powf(y))
+    if w.im == 0.0 && w.re.fract() == 0.0 && w.re.abs() <= 64.0 && z != C64::new(0.0, 0.0) {
+        return z.powi(w.re as i32);
+    }
+    if z == C64::new(0.0, 0.0) {
+        return if w.re > 0.0 { C64::new(0.0, 0.0) } else { C64::new(f64::INFINITY, 0.0) };
+    }
+    z.powc(w)
+}
+
+fn complex_binary(op: BinOp, a: &Array, b: &Array, warnings: &mut Vec<String>) -> Result<Array> {
+    match op {
+        BinOp::Add => elementwise_c(op, a, b, |x, y| x + y),
+        BinOp::Sub => elementwise_c(op, a, b, |x, y| x - y),
+        BinOp::ElemMul => elementwise_c(op, a, b, |x, y| x * y),
+        BinOp::ElemDiv => elementwise_c(op, a, b, |x, y| x / y),
+        BinOp::ElemLeftDiv => elementwise_c(op, a, b, |x, y| y / x),
+        BinOp::ElemPow => elementwise_c(op, a, b, cpow),
+        BinOp::Mul if a.is_scalar() || b.is_scalar() => elementwise_c(op, a, b, |x, y| x * y),
+        BinOp::Mul => matmul(a, b),
+        BinOp::Div if b.is_scalar() => elementwise_c(op, a, b, |x, y| x / y),
+        BinOp::Div => Ok(left_divide(&b.transpose(), &a.transpose(), "/", warnings)?.transpose()),
+        BinOp::LeftDiv if a.is_scalar() => elementwise_c(op, a, b, |x, y| y / x),
+        BinOp::LeftDiv => left_divide(a, b, "\\", warnings),
+        BinOp::Pow => matrix_power(a, b, warnings),
+        BinOp::Eq => compare_c(op, a, b, |x, y| x == y),
+        BinOp::Ne => compare_c(op, a, b, |x, y| x != y),
+        BinOp::Lt => compare(op, &a.real_part(), &b.real_part(), |x, y| x < y),
+        BinOp::Le => compare(op, &a.real_part(), &b.real_part(), |x, y| x <= y),
+        BinOp::Gt => compare(op, &a.real_part(), &b.real_part(), |x, y| x > y),
+        BinOp::Ge => compare(op, &a.real_part(), &b.real_part(), |x, y| x >= y),
+        BinOp::And | BinOp::Or => {
+            let both = op == BinOp::And;
+            let (Some(rows), Some(cols)) = (expand(a.rows, b.rows), expand(a.cols, b.cols)) else {
+                return Err(size_error(op, a, b));
+            };
+            let mut data = Vec::with_capacity(rows * cols);
+            for c in 0..cols {
+                for r in 0..rows {
+                    let (x, y) = (truth_c(pick_c(a, r, c))?, truth_c(pick_c(b, r, c))?);
+                    data.push(bool_to_f64(if both { x && y } else { x || y }));
+                }
+            }
+            Ok(Array::new(Class::Logical, rows, cols, data))
+        }
+        BinOp::AndAnd | BinOp::OrOr => unreachable!("&& と || は評価器で短絡して計算する"),
+    }
 }
 
 fn compare(op: BinOp, a: &Array, b: &Array, f: impl Fn(f64, f64) -> bool) -> Result<Array> {
     elementwise(op, a, b, Class::Logical, |x, y| Ok(bool_to_f64(f(x, y))))
+}
+
+fn compare_c(op: BinOp, a: &Array, b: &Array, f: impl Fn(C64, C64) -> bool) -> Result<Array> {
+    let r = elementwise_c(op, a, b, |x, y| C64::new(bool_to_f64(f(x, y)), 0.0))?;
+    Ok(r.with_class(Class::Logical))
 }
 
 fn expand(m: usize, n: usize) -> Option<usize> {
@@ -90,6 +163,18 @@ fn expand(m: usize, n: usize) -> Option<usize> {
     }
 }
 
+fn size_error(op: BinOp, a: &Array, b: &Array) -> crate::error::Error {
+    crate::error::Error::new(format!("行列の大きさが合いません: {} と {} の「{}」。", a.size_text(), b.size_text(), op.symbol()))
+}
+
+fn pick(a: &Array, r: usize, c: usize) -> f64 {
+    a.get(if a.rows == 1 { 0 } else { r }, if a.cols == 1 { 0 } else { c })
+}
+
+fn pick_c(a: &Array, r: usize, c: usize) -> C64 {
+    a.get_c(if a.rows == 1 { 0 } else { r }, if a.cols == 1 { 0 } else { c })
+}
+
 /// 要素ごとの演算（暗黙の拡張つき）
 pub fn elementwise(
     op: BinOp,
@@ -99,17 +184,29 @@ pub fn elementwise(
     mut f: impl FnMut(f64, f64) -> Result<f64>,
 ) -> Result<Array> {
     let (Some(rows), Some(cols)) = (expand(a.rows, b.rows), expand(a.cols, b.cols)) else {
-        bail!("行列の大きさが合いません: {} と {} の「{}」。", a.size_text(), b.size_text(), op.symbol());
+        return Err(size_error(op, a, b));
     };
     let mut data = Vec::with_capacity(rows * cols);
     for c in 0..cols {
         for r in 0..rows {
-            let x = a.get(if a.rows == 1 { 0 } else { r }, if a.cols == 1 { 0 } else { c });
-            let y = b.get(if b.rows == 1 { 0 } else { r }, if b.cols == 1 { 0 } else { c });
-            data.push(f(x, y)?);
+            data.push(f(pick(a, r, c), pick(b, r, c))?);
         }
     }
     Ok(Array::new(class, rows, cols, data))
+}
+
+/// 複素数の要素ごとの演算（暗黙の拡張つき）
+pub fn elementwise_c(op: BinOp, a: &Array, b: &Array, f: impl Fn(C64, C64) -> C64) -> Result<Array> {
+    let (Some(rows), Some(cols)) = (expand(a.rows, b.rows), expand(a.cols, b.cols)) else {
+        return Err(size_error(op, a, b));
+    };
+    let mut values = Vec::with_capacity(rows * cols);
+    for c in 0..cols {
+        for r in 0..rows {
+            values.push(f(pick_c(a, r, c), pick_c(b, r, c)));
+        }
+    }
+    Ok(Array::from_complex(rows, cols, values))
 }
 
 pub fn matmul(a: &Array, b: &Array) -> Result<Array> {
@@ -119,6 +216,10 @@ pub fn matmul(a: &Array, b: &Array) -> Result<Array> {
             a.size_text(),
             b.size_text()
         );
+    }
+    if a.is_complex() || b.is_complex() || a.rows * a.cols * b.cols > 64 * 64 * 64 {
+        // 複素数と大きな行列は faer に任せる
+        return Ok(linalg::matmul(a, b));
     }
     let (n, m, p) = (a.rows, a.cols, b.cols);
     let mut data = vec![0.0; n * p];
@@ -134,7 +235,7 @@ pub fn matmul(a: &Array, b: &Array) -> Result<Array> {
     Ok(Array::num(n, p, data))
 }
 
-/// 部分ピボット選択つきの LU 分解。lu には L（対角は 1、省略）と U をまとめて入れる
+/// 部分ピボット選択つきの LU 分解（実数の正方行列）。lu には L（対角は 1、省略）と U をまとめて入れる
 pub struct Lu {
     n: usize,
     lu: Vec<f64>,
@@ -204,11 +305,19 @@ impl Lu {
 pub const SINGULAR_WARNING: &str = "行列が特異なため、結果は正しくない可能性があります。";
 
 fn left_divide(a: &Array, b: &Array, symbol: &str, warnings: &mut Vec<String>) -> Result<Array> {
-    if !a.is_square() {
-        bail!("正方行列でない「{symbol}」（最小二乗解）はまだ使えません（{}）。", a.size_text());
-    }
     if a.rows != b.rows {
         bail!("「{symbol}」の大きさが合いません: {} と {}。", a.size_text(), b.size_text());
+    }
+    if !a.is_square() {
+        // 正方でなければ最小二乗解（MATLAB と同じ）
+        return Ok(linalg::least_squares(a, b));
+    }
+    if a.is_complex() || b.is_complex() {
+        let (x, singular) = linalg::solve(a, b);
+        if singular {
+            warnings.push(SINGULAR_WARNING.into());
+        }
+        return Ok(x);
     }
     let lu = lu(a);
     if lu.singular {
@@ -220,6 +329,14 @@ fn left_divide(a: &Array, b: &Array, symbol: &str, warnings: &mut Vec<String>) -
 pub fn inverse(a: &Array, warnings: &mut Vec<String>) -> Result<Array> {
     if !a.is_square() {
         bail!("逆行列は正方行列にだけ求められます（{}）。", a.size_text());
+    }
+    if a.is_complex() {
+        let (inv, singular) = linalg::inverse(a);
+        if singular {
+            warnings.push(SINGULAR_WARNING.into());
+            return Ok(Array::num(a.rows, a.cols, vec![f64::INFINITY; a.numel()]));
+        }
+        return Ok(inv);
     }
     let lu = lu(a);
     if lu.singular {
@@ -239,15 +356,15 @@ pub fn identity(n: usize) -> Array {
 
 fn matrix_power(a: &Array, b: &Array, warnings: &mut Vec<String>) -> Result<Array> {
     if a.is_scalar() && b.is_scalar() {
-        return Ok(Array::scalar(pow(a.data[0], b.data[0])?));
+        return Ok(Array::complex_scalar(cpow(a.c(0), b.c(0))));
     }
     let usage = "行列の累乗は、正方行列の整数乗だけ使えます。要素ごとの累乗なら「.^」を使います";
-    if !b.is_scalar() || !a.is_square() {
+    if !b.is_scalar() || !a.is_square() || b.is_complex() {
         bail!("{usage}（{} と {}）。", a.size_text(), b.size_text());
     }
     let e = b.data[0];
     if e.fract() != 0.0 || !e.is_finite() {
-        bail!("{usage}（指数 {}）。", fmt_g(e, 5));
+        bail!("{usage}（指数 {}）。", crate::display::fmt_g(e, 5));
     }
     let mut base = if e < 0.0 { inverse(a, warnings)? } else { a.clone().with_class(Class::Double) };
     let mut k = e.abs() as u64;
@@ -319,5 +436,19 @@ mod tests {
         let x = lu(&a).solve(&b);
         assert!((x.data[0] - 1.0).abs() < 1e-12 && (x.data[1] - 2.0).abs() < 1e-12);
         assert!((lu(&a).det() - -2.0).abs() < 1e-12);
+    }
+
+    #[test]
+    fn complex_arithmetic() {
+        let z = Array::complex_scalar(C64::new(1.0, 2.0));
+        let w = Array::complex_scalar(C64::new(3.0, -1.0));
+        let p = binary(BinOp::Mul, &z, &w, &mut Vec::new()).unwrap();
+        assert_eq!(p.c(0), C64::new(5.0, 5.0));
+        // (1+2i) - (1+2i) は実数に戻る
+        let d = binary(BinOp::Sub, &z, &z, &mut Vec::new()).unwrap();
+        assert!(!d.is_complex());
+        // (-8)^(1/3) は複素数
+        let r = binary(BinOp::ElemPow, &Array::scalar(-8.0), &Array::scalar(1.0 / 3.0), &mut Vec::new()).unwrap();
+        assert!((r.c(0) - C64::new(1.0, 3f64.sqrt())).norm() < 1e-12);
     }
 }

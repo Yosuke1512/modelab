@@ -83,6 +83,7 @@ fn body(a: &Array, format: Format, named: bool) -> String {
             let header = if a.is_scalar() { "  logical".to_string() } else { format!("  {} logical array", a.size_text()) };
             format!("{header}{gap}{lines}")
         }
+        Class::Double if a.is_complex() => complex_body(a, format),
         Class::Double => double_body(a, format),
     }
 }
@@ -117,6 +118,48 @@ fn double_body(a: &Array, format: Format) -> String {
         s.push_str(&format!("   1.0e{} *{}", exponent_text(exponent), format.gap()));
     }
     s.push_str(&grid(a, &cells, field));
+    s
+}
+
+// 複素数の行列。実部と虚部を「1.0000 + 2.0000i」の形で書き、列ごとに桁をそろえる
+fn complex_body(a: &Array, format: Format) -> String {
+    let decimals = if format.long { 15 } else { 4 };
+    let imag = a.imag.as_deref().unwrap_or(&[]);
+    let max = a.data.iter().chain(imag).filter(|x| x.is_finite()).fold(0.0_f64, |m, x| m.max(x.abs()));
+    let small_or_large = max > 0.0 && !(1e-3..1e3).contains(&max);
+    // スカラーは指数表記、行列は共通の倍率でくくる
+    let exponent_form = small_or_large && a.is_scalar();
+    let exponent = if small_or_large && !a.is_scalar() { max.log10().floor() as i32 } else { 0 };
+    let scale = 10_f64.powi(exponent);
+    let text = |x: f64| {
+        if !x.is_finite() {
+            int_text(x)
+        } else if exponent_form {
+            exp_text(x, decimals)
+        } else {
+            format!("{:.decimals$}", x / scale)
+        }
+    };
+    let parts: Vec<(String, char, String)> = (0..a.numel())
+        .map(|i| {
+            let (re, im) = (a.data[i], a.im(i));
+            let negative = im < 0.0 || (im == 0.0 && im.is_sign_negative());
+            (text(re), if negative { '-' } else { '+' }, text(im.abs()))
+        })
+        .collect();
+    let re_width = parts.iter().map(|(re, _, _)| re.trim_start_matches('-').len()).max().unwrap_or(1) + 3;
+    let im_width = parts.iter().map(|(_, _, im)| im.len()).max().unwrap_or(1);
+    let mut s = String::new();
+    if exponent != 0 {
+        s.push_str(&format!("   1.0e{} *{}", exponent_text(exponent), format.gap()));
+    }
+    for r in 0..a.rows {
+        for c in 0..a.cols {
+            let (re, sign, im) = &parts[c * a.rows + r];
+            s.push_str(&format!("{re:>re_width$} {sign} {im:>im_width$}i"));
+        }
+        s.push('\n');
+    }
     s
 }
 
@@ -190,15 +233,24 @@ pub fn preview(value: &Value) -> String {
     if a.is_empty() {
         return "[]".into();
     }
+    let cell = |i: usize| {
+        let (re, im) = (a.data[i], a.im(i));
+        if !a.is_complex() {
+            return fmt_g(re, 5);
+        }
+        let sign = if im < 0.0 { '-' } else { '+' };
+        format!("{}{sign}{}i", fmt_g(re, 5), fmt_g(im.abs(), 5))
+    };
     if a.is_scalar() {
-        return fmt_g(a.data[0], 5);
+        return cell(0);
     }
     if a.numel() <= 10 && a.class != Class::Char {
         let rows: Vec<String> =
-            (0..a.rows).map(|r| (0..a.cols).map(|c| fmt_g(a.get(r, c), 5)).collect::<Vec<_>>().join(",")).collect();
+            (0..a.rows).map(|r| (0..a.cols).map(|c| cell(c * a.rows + r)).collect::<Vec<_>>().join(",")).collect();
         return format!("[{}]", rows.join(";"));
     }
-    format!("{} {}", a.size_text(), a.class.name())
+    let complex = if a.is_complex() { "（複素数）" } else { "" };
+    format!("{} {}{complex}", a.size_text(), a.class.name())
 }
 
 #[cfg(test)]

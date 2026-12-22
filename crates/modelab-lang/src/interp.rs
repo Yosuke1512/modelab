@@ -11,7 +11,7 @@ use std::time::{Instant, SystemTime};
 
 use serde::Serialize;
 
-use crate::ast::{AnonFn, BinOp, Block, Expr, Function, LValue, Program, Statement, Stmt};
+use crate::ast::{AnonFn, BinOp, Block, Expr, Function, LValue, PostOp, Program, Statement, Stmt};
 use crate::builtins::{self, Builtin};
 use crate::display::{self, Format};
 use crate::error::{Error, Location, Result, Span, bail};
@@ -517,8 +517,8 @@ impl Interp {
         if a.is_empty() {
             return Ok(false);
         }
-        for &x in &a.data {
-            if !ops::truth(x)? {
+        for i in 0..a.numel() {
+            if !ops::truth_c(a.c(i))? {
                 return Ok(false);
             }
         }
@@ -585,6 +585,7 @@ impl Interp {
     pub(crate) fn eval_expr(&mut self, expr: &Expr) -> Result<Value> {
         Ok(match expr {
             Expr::Num(v) => Array::scalar(*v).into(),
+            Expr::Imag(v) => Array::complex_scalar(crate::value::C64::new(0.0, *v)).into(),
             Expr::Str(s) => Array::text(s).into(),
             Expr::Ident(name) => match self.var(name) {
                 Some(v) => v.clone(),
@@ -620,7 +621,8 @@ impl Interp {
                 }
                 result.into()
             }
-            Expr::Postfix(_, a) => self.eval_expr(a)?.array()?.transpose().into(),
+            Expr::Postfix(PostOp::Transpose, a) => self.eval_expr(a)?.array()?.transpose().into(),
+            Expr::Postfix(PostOp::CTranspose, a) => self.eval_expr(a)?.array()?.ctranspose().into(),
             Expr::Range(start, step, stop) => {
                 let start = self.range_operand(start)?;
                 let step = match step {
@@ -807,7 +809,13 @@ impl Interp {
                 self.run_script(source)?;
                 Ok(Vec::new())
             }
-            Some(Target::Builtin(builtin)) => builtin(self, args, nargout),
+            Some(Target::Builtin(builtin)) => {
+                // 複素数に対応していない組み込み関数に、複素数を渡さない（虚部を黙って捨てないように）
+                if !builtins::accepts_complex(name) && args.iter().any(|v| matches!(v, Value::Array(a) if a.is_complex())) {
+                    bail!("「{name}」は複素数に対応していません。real や imag で実部と虚部に分けてから渡してください。");
+                }
+                builtin(self, args, nargout)
+            }
             None => bail!("変数または関数「{name}」が定義されていません。"),
         }
     }
@@ -940,7 +948,7 @@ fn free_names(expr: &Expr, out: &mut BTreeSet<String>) {
             args.iter().for_each(|e| free_names(e, out));
         }
         Expr::AnonFn(def) => free_names(&def.body, out),
-        Expr::Num(_) | Expr::Str(_) | Expr::Colon | Expr::End | Expr::Tilde | Expr::FuncRef(_) => {}
+        Expr::Num(_) | Expr::Imag(_) | Expr::Str(_) | Expr::Colon | Expr::End | Expr::Tilde | Expr::FuncRef(_) => {}
     }
 }
 
@@ -976,8 +984,10 @@ pub(crate) fn concat_h(items: Vec<Array>) -> Result<Array> {
         bail!("横に並べる行列の行の数が合いません（{} と {}）。", first.size_text(), bad.size_text());
     }
     let cols = items.iter().map(|a| a.cols).sum();
+    let complex = items.iter().any(Array::is_complex);
+    let imag = complex.then(|| items.iter().flat_map(|a| a.imag.clone().unwrap_or_else(|| vec![0.0; a.numel()])).collect());
     let data = items.into_iter().flat_map(|a| a.data).collect();
-    Ok(Array::new(class, rows, cols, data))
+    Ok(Array { class, rows, cols, data, imag })
 }
 
 pub(crate) fn concat_v(items: Vec<Array>) -> Result<Array> {
@@ -992,13 +1002,22 @@ pub(crate) fn concat_v(items: Vec<Array>) -> Result<Array> {
         bail!("縦に並べる行列の列の数が合いません（{} と {}）。", first.size_text(), bad.size_text());
     }
     let rows: usize = items.iter().map(|a| a.rows).sum();
+    let complex = items.iter().any(Array::is_complex);
     let mut data = Vec::with_capacity(rows * cols);
+    let mut imag = complex.then(|| Vec::with_capacity(rows * cols));
     for c in 0..cols {
         for a in &items {
-            data.extend_from_slice(&a.data[c * a.rows..(c + 1) * a.rows]);
+            let range = c * a.rows..(c + 1) * a.rows;
+            data.extend_from_slice(&a.data[range.clone()]);
+            if let Some(im) = &mut imag {
+                match &a.imag {
+                    Some(source) => im.extend_from_slice(&source[range]),
+                    None => im.extend(std::iter::repeat_n(0.0, a.rows)),
+                }
+            }
         }
     }
-    Ok(Array::new(class, rows, cols, data))
+    Ok(Array { class, rows, cols, data, imag })
 }
 
 /// 乱数（splitmix64 と Box–Muller）。結果は MATLAB とは一致しない

@@ -33,3 +33,12 @@ fn phase1_examples() {
     assert_eq!(error.location.as_ref().unwrap().line, 4);
     assert_eq!(error.stack.iter().map(|l| l.line).collect::<Vec<_>>(), [3, 1]);
 }
+
+#[test]
+fn phase1_numerics_example() {
+    let mut interp = examples("phase1");
+    assert_eq!(
+        run(&mut interp, "numerics"),
+        "|z| = 5、偏角 = 0.9273 rad\nA の固有値: -2, -1\n特性多項式の係数: [1 3 2]\ns^2 + 2s + 5 = 0 の根: -1 ± 2i\nt^3 - 2t - 5 = 0 の根: 2.094551\nexp(-t^2) の 0〜Inf の積分: 0.886227（√π/2 = 0.886227）\n"
+    );
+}

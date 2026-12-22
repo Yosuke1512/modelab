@@ -8,6 +8,8 @@ mod files;
 mod graphics;
 mod linalg;
 mod matrix;
+mod numeric;
+mod poly;
 mod reduce;
 pub(crate) mod strings;
 
@@ -17,7 +19,7 @@ use std::sync::OnceLock;
 use crate::display::fmt_g;
 use crate::error::{Result, bail};
 use crate::interp::Interp;
-use crate::value::{Array, Class, Value};
+use crate::value::{Array, C64, Class, Value};
 
 /// 組み込み関数。引数と、求める出力の数（nargout）を受け取る
 pub(crate) type Builtin = fn(&mut Interp, Vec<Value>, usize) -> Result<Vec<Value>>;
@@ -29,6 +31,8 @@ const TABLES: &[&[(&str, Builtin)]] = &[
     elementary::TABLE,
     reduce::TABLE,
     linalg::TABLE,
+    poly::TABLE,
+    numeric::TABLE,
     strings::TABLE,
     graphics::TABLE,
 ];
@@ -40,6 +44,30 @@ fn table() -> &'static HashMap<&'static str, Builtin> {
 
 pub(crate) fn lookup(name: &str) -> Option<Builtin> {
     table().get(name).copied()
+}
+
+// 複素数を正しく扱える組み込み関数。ほかの関数に複素数を渡すとエラーにする（虚部を黙って捨てないように）
+const ACCEPTS_COMPLEX: &[&str] = &[
+    // 表示・型・大きさ
+    "disp", "display", "class", "isa", "isequal", "isnumeric", "isfloat", "isreal", "ischar", "islogical", "isempty",
+    "isscalar", "isvector", "isrow", "iscolumn", "ismatrix", "size", "numel", "length", "ndims", "feval", "num2str",
+    "mat2str",
+    // 行列の操作
+    "reshape", "repmat", "fliplr", "flipud", "circshift", "cat", "horzcat", "vertcat", "diag", "transpose", "find", "any",
+    "all", "double", "sort", "cumsum", "cumprod",
+    // 初等関数
+    "real", "imag", "conj", "angle", "complex", "abs", "sqrt", "exp", "log", "log10", "log2", "sin", "cos", "tan", "sinh",
+    "cosh", "tanh", "asin", "acos", "atan", "power", "floor", "ceil", "round", "fix", "sign", "isnan", "isinf", "isfinite",
+    // 集計
+    "sum", "prod", "mean", "max", "min",
+    // 線形代数
+    "inv", "det", "trace", "kron", "eig", "svd", "rank", "norm", "null", "pinv", "lu", "qr", "chol", "expm",
+    // 多項式
+    "roots", "poly", "polyval", "conv", "deconv", "polyder", "polyint",
+];
+
+pub(crate) fn accepts_complex(name: &str) -> bool {
+    ACCEPTS_COMPLEX.contains(&name)
 }
 
 /// 組み込み関数の名前（補完に使う）
@@ -158,14 +186,24 @@ pub(crate) fn from_lane_values(a: &Array, dim: usize, values: Vec<f64>) -> Array
     if dim == 1 { Array::num(1, a.cols, values) } else { Array::num(a.rows, 1, values) }
 }
 
-/// lanes の各列（各行）を同じ長さの列（行）に変えたものを、元の形に戻す
-pub(crate) fn from_lanes(a: &Array, dim: usize, lanes: Vec<Vec<f64>>, class: Class) -> Array {
-    let mut data = vec![0.0; a.numel()];
-    for (k, lane) in lanes.into_iter().enumerate() {
-        for (i, x) in lane.into_iter().enumerate() {
-            let (r, c) = if dim == 1 { (i, k) } else { (k, i) };
-            data[c * a.rows + r] = x;
-        }
+/// lanes の複素数版
+pub(crate) fn lanes_c(a: &Array, dim: usize) -> Vec<Vec<C64>> {
+    if dim == 1 {
+        (0..a.cols).map(|c| (0..a.rows).map(|r| a.get_c(r, c)).collect()).collect()
+    } else {
+        (0..a.rows).map(|r| (0..a.cols).map(|c| a.get_c(r, c)).collect()).collect()
     }
-    Array::new(class, a.rows, a.cols, data)
+}
+
+pub(crate) fn from_lane_values_c(a: &Array, dim: usize, values: Vec<C64>) -> Array {
+    if dim == 1 { Array::from_complex(1, a.cols, values) } else { Array::from_complex(a.rows, 1, values) }
+}
+
+/// lanes で集めた位置（列優先の線形の位置）を、元の形に並べ直した位置にする
+pub(crate) fn lane_positions(a: &Array, dim: usize) -> Vec<Vec<usize>> {
+    if dim == 1 {
+        (0..a.cols).map(|c| (0..a.rows).map(|r| c * a.rows + r).collect()).collect()
+    } else {
+        (0..a.rows).map(|r| (0..a.cols).map(|c| c * a.rows + r).collect()).collect()
+    }
 }

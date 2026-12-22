@@ -246,7 +246,7 @@ fn textbook_script() {
     assert_eq!(interp.figure(1).unwrap().title, "Fibonacci");
 }
 
-// 性能の目安（仕様書 13.1: for k = 1:1e6 の足し算と代入で 1 秒以内）。
+// 性能の目安（仕様書 13.1: for k = 1:1e6 の足し算と代入で 1 秒以内、1000×1000 の行列の積で 0.2 秒以内）。
 // cargo test --release -p modelab-lang --test language -- --ignored --nocapture で測る
 #[test]
 #[ignore]
@@ -258,6 +258,11 @@ fn loop_performance() {
     let start = std::time::Instant::now();
     run_in(&mut interp, "v = zeros(1, 1e5); for k = 1:1e5, v(k) = sin(k) * 2; end");
     let indexed = start.elapsed();
-    println!("1e6 回の足し算: {simple:?}、1e5 回の添字への代入と関数の呼び出し: {indexed:?}");
+    run_in(&mut interp, "A = rand(1000); B = rand(1000);");
+    let start = std::time::Instant::now();
+    run_in(&mut interp, "C = A * B;");
+    let product = start.elapsed();
+    println!("1e6 回の足し算: {simple:?}、1e5 回の添字への代入と関数の呼び出し: {indexed:?}、1000×1000 の行列の積: {product:?}");
     assert!(simple.as_secs_f64() < 1.0);
+    assert!(product.as_secs_f64() < 0.2);
 }
