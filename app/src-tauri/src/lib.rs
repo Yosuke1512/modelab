@@ -23,6 +23,11 @@ async fn eval(code: String, engine: State<'_, Engine>, app: AppHandle) -> Result
 }
 
 #[tauri::command]
+fn interrupt(engine: State<'_, Engine>) {
+    engine.interrupt();
+}
+
+#[tauri::command]
 async fn variables(engine: State<'_, Engine>) -> Result<Vec<VarInfo>, String> {
     engine.variables().await
 }
@@ -72,7 +77,7 @@ pub fn run() {
                 window.state::<Engine>().close_figure(id);
             }
         })
-        .invoke_handler(tauri::generate_handler![eval, variables, get_figure])
+        .invoke_handler(tauri::generate_handler![eval, interrupt, variables, get_figure])
         .run(tauri::generate_context!())
         .expect("modelab を起動できません");
 }

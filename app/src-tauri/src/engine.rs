@@ -4,7 +4,8 @@
 use std::collections::HashMap;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::Mutex;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::Arc;
 use std::sync::mpsc;
 use std::thread;
 
@@ -49,6 +50,8 @@ enum Job {
 
 pub struct Engine {
     jobs: mpsc::Sender<Job>,
+    // 実行中の処理を止める合図（キューを通さずに立てる）
+    interrupt: Arc<AtomicBool>,
     // 図のウィンドウが開いたときに読む、最新の図
     figures: Mutex<HashMap<u32, FigureView>>,
     revision: AtomicU64,
@@ -59,10 +62,15 @@ const STOPPED: &str = "インタプリタのスレッドが止まっています
 impl Engine {
     pub fn spawn() -> Self {
         let (jobs, queue) = mpsc::channel::<Job>();
+        let mut interp = Interp::new();
+        let interrupt = interp.interrupt_flag();
+        // 起動したときの現在のフォルダはホームフォルダ
+        if let Some(home) = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE")) {
+            let _ = interp.set_cwd(home);
+        }
         thread::Builder::new()
             .name("interpreter".into())
             .spawn(move || {
-                let mut interp = Interp::new();
                 for job in queue {
                     match job {
                         Job::Eval { code, reply } => {
@@ -76,7 +84,7 @@ impl Engine {
                 }
             })
             .expect("インタプリタのスレッドを起動できません");
-        Self { jobs, figures: Mutex::new(HashMap::new()), revision: AtomicU64::new(0) }
+        Self { jobs, interrupt, figures: Mutex::new(HashMap::new()), revision: AtomicU64::new(0) }
     }
 
     pub async fn eval(&self, code: String) -> Result<Evaluated, String> {
@@ -89,6 +97,11 @@ impl Engine {
         let (reply, result) = oneshot::channel();
         self.jobs.send(Job::Variables { reply }).map_err(|_| STOPPED.to_string())?;
         result.await.map_err(|_| STOPPED.to_string())
+    }
+
+    /// 実行中の処理を止める（Ctrl+C）
+    pub fn interrupt(&self) {
+        self.interrupt.store(true, Ordering::Relaxed);
     }
 
     /// 図のウィンドウを閉じたので、インタプリタからも図を消す

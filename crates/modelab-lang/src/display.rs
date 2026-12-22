@@ -18,8 +18,16 @@ impl Format {
 
 /// 「x = …」の形の表示
 pub fn named(name: &str, value: &Value, format: Format) -> String {
-    let mut s = format!("{name} ={}", format.gap());
-    s.push_str(&body(value.array(), format, true));
+    let gap = format.gap();
+    let mut s = format!("{name} ={gap}");
+    match value {
+        Value::Array(a) => s.push_str(&body(a, format, true)),
+        Value::Func(f) => s.push_str(&format!("  function_handle with value:{gap}    {}\n", f.text())),
+        Value::Exception(e) => s.push_str(&format!(
+            "  MException with properties:{gap}    identifier: '{}'\n       message: '{}'\n",
+            e.identifier, e.message
+        )),
+    }
     if !format.compact {
         s.push('\n');
     }
@@ -28,7 +36,11 @@ pub fn named(name: &str, value: &Value, format: Format) -> String {
 
 /// disp の表示（名前を付けない）
 pub fn disp(value: &Value, format: Format) -> String {
-    body(value.array(), format, false)
+    match value {
+        Value::Array(a) => body(a, format, false),
+        Value::Func(f) => format!("{}\n", f.text()),
+        Value::Exception(e) => format!("{}\n", e.message),
+    }
 }
 
 fn body(a: &Array, format: Format, named: bool) -> String {
@@ -77,10 +89,11 @@ fn body(a: &Array, format: Format, named: bool) -> String {
 
 fn double_body(a: &Array, format: Format) -> String {
     let finite: Vec<f64> = a.data.iter().copied().filter(|x| x.is_finite()).collect();
-    if finite.iter().all(|x| x.fract() == 0.0 && x.abs() < 1e15) {
+    // 整数だけなら小数点なしで書く。3 桁までは 6 文字、4 桁以上は 12 文字の幅（MATLAB と同じ）。10 億以上は指数表記
+    if finite.iter().all(|x| x.fract() == 0.0 && x.abs() < 1e9) {
         let cells: Vec<String> = a.data.iter().map(|&x| int_text(x)).collect();
-        let width = cells.iter().map(|c| c.len()).max().unwrap_or(1);
-        return grid(a, &cells, (width + 2).max(6));
+        let digits = cells.iter().map(|c| c.trim_start_matches('-').len()).max().unwrap_or(1);
+        return grid(a, &cells, if digits <= 3 { 6 } else { 12 });
     }
     let decimals = if format.long { 15 } else { 4 };
     let field = if format.long { 20 } else { 10 };
@@ -165,7 +178,12 @@ pub fn fmt_g(x: f64, sig: usize) -> String {
 }
 
 /// 変数ブラウザの「値」の列
-pub fn preview(a: &Array) -> String {
+pub fn preview(value: &Value) -> String {
+    let a = match value {
+        Value::Array(a) => a,
+        Value::Func(f) => return f.text(),
+        Value::Exception(e) => return e.message.clone(),
+    };
     if a.class == Class::Char && a.rows <= 1 {
         return format!("'{}'", if a.rows == 1 { a.row_text(0) } else { String::new() });
     }

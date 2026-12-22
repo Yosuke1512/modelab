@@ -2,7 +2,7 @@
 // ↑ ↓ で履歴をたどる。途中まで打ってから ↑ を押すと、その文字で始まる行だけをたどる。履歴はアプリを閉じても残す。
 
 import { useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
-import { evaluate, type EvalReply, type VarInfo } from "../backend";
+import { evaluate, interrupt, type ErrorLocation, type EvalError, type EvalReply, type VarInfo } from "../backend";
 
 type Entry = { id: number; kind: "input" | "text" | "warning" | "error"; text: string };
 
@@ -32,10 +32,23 @@ function saveHistory(history: string[]) {
   }
 }
 
-// span（バイト位置）が何行目か。複数行の入力のときだけ使う
-function lineOf(code: string, byteOffset: number): number {
-  const before = new TextDecoder().decode(new TextEncoder().encode(code).slice(0, byteOffset));
-  return before.split("\n").length;
+// 「inner.m 3 行目（関数 inner）」の形。コンソールの入力なら、複数行のときだけ行を書く
+function describeLocation(location: ErrorLocation, multiline: boolean): string | undefined {
+  const where = location.file ? `${location.file.split(/[\\/]/).pop()} ${location.line} 行目` : multiline ? `入力の ${location.line} 行目` : undefined;
+  if (!where) return undefined;
+  return location.function ? `${where}（関数 ${location.function}）` : where;
+}
+
+export function errorText(error: EvalError, code: string): string {
+  const lines = [`エラー: ${error.message}`];
+  const multiline = code.includes("\n");
+  const where = error.location && describeLocation(error.location, multiline);
+  if (where) lines.push(`  場所: ${where}`);
+  for (const caller of error.stack) {
+    const at = describeLocation(caller, multiline);
+    if (at) lines.push(`  呼び出し元: ${at}`);
+  }
+  return lines.join("\n") + "\n";
 }
 
 export function Console({ onVariables }: Props) {
@@ -58,10 +71,7 @@ export function Console({ onVariables }: Props) {
 
   const replyEntries = (code: string, reply: EvalReply): Entry[] => {
     const items = reply.output.map((o) => entry(o.kind, o.text));
-    if (reply.error) {
-      const where = reply.error.span && code.includes("\n") ? `（${lineOf(code, reply.error.span.start)} 行目）` : "";
-      items.push(entry("error", `エラー: ${reply.error.message}${where}\n`));
-    }
+    if (reply.error) items.push(entry("error", errorText(reply.error, code)));
     return items;
   };
 
@@ -108,6 +118,12 @@ export function Console({ onVariables }: Props) {
     // IME の変換中の Enter は、変換の確定に使う
     if (event.nativeEvent.isComposing) return;
     const target = event.currentTarget;
+    // 実行中の Ctrl+C は中断（文字を選んでいるときはコピー）
+    if (busy && event.key === "c" && event.ctrlKey && target.selectionStart === target.selectionEnd) {
+      event.preventDefault();
+      void interrupt();
+      return;
+    }
     if (event.key === "Enter" && !event.shiftKey) {
       event.preventDefault();
       if (!busy) void run(input);
@@ -136,7 +152,14 @@ export function Console({ onVariables }: Props) {
     <div className="ml-console">
       <div className="ml-panel-header">
         <span>コンソール</span>
-        {busy && <span className="ml-busy">実行中…</span>}
+        {busy && (
+          <>
+            <span className="ml-busy">実行中…</span>
+            <button type="button" className="ml-stop" onClick={() => void interrupt()} title="実行中の処理を止める（Ctrl+C）">
+              停止
+            </button>
+          </>
+        )}
       </div>
       <div className="ml-console-log" ref={logRef} onMouseUp={focusInput}>
         {entries.map((e) => (

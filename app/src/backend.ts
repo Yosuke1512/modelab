@@ -3,8 +3,10 @@
 import { invoke } from "@tauri-apps/api/core";
 
 export type OutputItem = { kind: "text" | "warning"; text: string };
-// span はソースの中のバイト位置
-export type EvalError = { message: string; span: { start: number; end: number } | null };
+// エラーが起きた場所。file がなければコンソールの入力。行と列は 1 から
+export type ErrorLocation = { file: string | null; function: string | null; line: number; column: number };
+// stack は呼び出しの経路（内側から外側へ）
+export type EvalError = { message: string; identifier: string; location: ErrorLocation | null; stack: ErrorLocation[] };
 export type VarInfo = { name: string; class: string; size: string; value: string };
 export type EvalReply = { output: OutputItem[]; error: EvalError | null; clearConsole: boolean; variables: VarInfo[] };
 
@@ -17,5 +19,6 @@ export type Figure = { id: number; title: string; xlabel: string; ylabel: string
 export type FigureView = Figure & { revision: number };
 
 export const evaluate = (code: string) => invoke<EvalReply>("eval", { code });
+export const interrupt = () => invoke<void>("interrupt");
 export const listVariables = () => invoke<VarInfo[]>("variables");
 export const getFigure = (id: number) => invoke<FigureView | null>("get_figure", { id });

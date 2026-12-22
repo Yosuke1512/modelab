@@ -15,25 +15,96 @@ impl Span {
     }
 }
 
+/// エラーが起きた場所（file がなければコンソールの入力）。行と列は 1 から数える
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Location {
+    pub file: Option<String>,
+    // 関数の中なら、その関数の名前
+    pub function: Option<String>,
+    pub line: usize,
+    pub column: usize,
+}
+
+impl Location {
+    pub fn new(file: Option<String>, function: Option<String>, text: &str, at: usize) -> Self {
+        let before = &text[..at.min(text.len())];
+        let line = before.matches('\n').count() + 1;
+        let column = before.rsplit('\n').next().map_or(0, |s| s.chars().count()) + 1;
+        Self { file, function, line, column }
+    }
+}
+
+/// エラー。中身は Box に入れて、Result を小さく保つ（式を評価するたびに Result を返すので）
 #[derive(Debug, Clone, PartialEq, Serialize)]
-pub struct Error {
+#[serde(transparent)]
+pub struct Error(Box<ErrorInfo>);
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ErrorInfo {
     pub message: String,
+    // error('modelab:id', …) の識別子
+    pub identifier: String,
+    // 場所のソースの中の位置
     pub span: Option<Span>,
+    pub location: Option<Location>,
+    // 呼び出しの経路（内側から外側へ）
+    pub stack: Vec<Location>,
+    // Ctrl+C での中断（try では受けない）
+    #[serde(skip)]
+    pub interrupted: bool,
+    // 場所を付けたときの呼び出しの深さ（呼び出し元で経路を足すのに使う）
+    #[serde(skip)]
+    pub(crate) depth: Option<usize>,
+}
+
+impl std::ops::Deref for Error {
+    type Target = ErrorInfo;
+
+    fn deref(&self) -> &ErrorInfo {
+        &self.0
+    }
+}
+
+impl std::ops::DerefMut for Error {
+    fn deref_mut(&mut self) -> &mut ErrorInfo {
+        &mut self.0
+    }
 }
 
 impl Error {
     pub fn new(message: impl Into<String>) -> Self {
-        Self { message: message.into(), span: None }
+        Self(Box::new(ErrorInfo {
+            message: message.into(),
+            identifier: String::new(),
+            span: None,
+            location: None,
+            stack: Vec::new(),
+            interrupted: false,
+            depth: None,
+        }))
     }
 
     pub fn at(message: impl Into<String>, span: Span) -> Self {
-        Self { message: message.into(), span: Some(span) }
+        let mut error = Self::new(message);
+        error.span = Some(span);
+        error
     }
 
-    /// 位置がまだなければ付ける（実行時のエラーに、文の位置を付ける）
-    pub fn or_span(mut self, span: Span) -> Self {
-        self.span.get_or_insert(span);
+    pub fn with_identifier(mut self, identifier: impl Into<String>) -> Self {
+        self.identifier = identifier.into();
         self
+    }
+
+    pub fn interrupted() -> Self {
+        let mut error = Self::new("中断しました。");
+        error.interrupted = true;
+        error
+    }
+
+    pub fn into_info(self) -> ErrorInfo {
+        *self.0
     }
 }
 

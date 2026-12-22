@@ -107,34 +107,34 @@ fn read_2d(a: &Array, r: &Sub, c: &Sub) -> Result<Array> {
     Ok(Array::new(a.class, ri.len(), ci.len(), data))
 }
 
-/// A(subs) = rhs。current は代入前の値（なければ未定義の変数）
-pub fn assign(current: Option<Array>, subs: &[Sub], rhs: Array) -> Result<Array> {
+/// 列を 1 つ取り出す（for v = A の v）
+pub fn column(a: &Array, c: usize) -> Array {
+    Array::new(a.class, a.rows, 1, a.data[c * a.rows..(c + 1) * a.rows].to_vec())
+}
+
+/// A(subs) = rhs。a はその場で書き換える。エラーのときは a を変えない（確かめてから書き換える）
+/// defined: 代入前から変数があったか（なければ a は空で、型は右辺に合わせる）
+pub fn assign(a: &mut Array, defined: bool, subs: &[Sub], rhs: Array) -> Result<()> {
     let subs = normalize(subs)?;
     let deleting = rhs.class == Class::Double && rhs.rows == 0 && rhs.cols == 0;
-    let Some(a) = current else {
-        if deleting {
+    if deleting {
+        if !defined {
             bail!("未定義の変数からは要素を削除できません。");
         }
-        let empty = Array::new(rhs.class, 0, 0, Vec::new());
-        return store(empty, subs, rhs.class, rhs);
-    };
-    if deleting {
-        return delete(a, subs);
+        *a = delete(a, subs)?;
+        return Ok(());
     }
     // 文字の行列に数値を入れると文字のまま。論理値の行列に数値を入れると数値になる
     let class = match (a.class, rhs.class) {
+        _ if !defined => rhs.class,
         (x, y) if x == y => x,
         (Class::Char, _) => Class::Char,
         _ => Class::Double,
     };
-    store(a, subs, class, rhs)
-}
-
-fn store(a: Array, subs: &[Sub], class: Class, rhs: Array) -> Result<Array> {
     match subs {
         [] => bail!("添字のない代入はできません。"),
-        [sub] => assign_linear(a, sub, class, rhs),
-        [r, c] => assign_2d(a, r, c, class, rhs),
+        [sub] => assign_linear(a, sub, class, &rhs),
+        [r, c] => assign_2d(a, r, c, class, &rhs),
         _ => unreachable!(),
     }
 }
@@ -150,13 +150,13 @@ fn rhs_value(rhs: &Array, k: usize) -> f64 {
     if rhs.is_scalar() { rhs.data[0] } else { rhs.data[k] }
 }
 
-fn assign_linear(mut a: Array, sub: &Sub, class: Class, rhs: Array) -> Result<Array> {
+fn assign_linear(a: &mut Array, sub: &Sub, class: Class, rhs: &Array) -> Result<()> {
     let idx = positions(sub, a.numel());
-    check_count(idx.len(), &rhs)?;
+    check_count(idx.len(), rhs)?;
     let needed = idx.iter().max().map_or(0, |m| m + 1);
     if needed > a.numel() {
         if a.is_empty() {
-            a = Array::new(a.class, 1, needed, vec![0.0; needed]);
+            *a = Array::new(a.class, 1, needed, vec![0.0; needed]);
         } else if a.rows == 1 {
             a.cols = needed;
             a.data.resize(needed, 0.0);
@@ -168,14 +168,14 @@ fn assign_linear(mut a: Array, sub: &Sub, class: Class, rhs: Array) -> Result<Ar
         }
     }
     for (k, &i) in idx.iter().enumerate() {
-        a.data[i] = rhs_value(&rhs, k);
+        a.data[i] = rhs_value(rhs, k);
     }
     a.class = class;
-    Ok(a)
+    Ok(())
 }
 
-fn assign_2d(a: Array, r: &Sub, c: &Sub, class: Class, rhs: Array) -> Result<Array> {
-    // 未定義・空の変数に「:」で代入するときは、右辺から大きさを決める
+fn assign_2d(a: &mut Array, r: &Sub, c: &Sub, class: Class, rhs: &Array) -> Result<()> {
+    // 空の変数に「:」で代入するときは、右辺から大きさを決める
     let fresh = a.rows == 0 && a.cols == 0;
     let count_for_all = |other: &Sub, own: usize, from_rhs: usize| -> usize {
         if !fresh {
@@ -191,26 +191,28 @@ fn assign_2d(a: Array, r: &Sub, c: &Sub, class: Class, rhs: Array) -> Result<Arr
     };
     let ri = positions(r, count_for_all(c, a.rows, rhs.rows));
     let ci = positions(c, count_for_all(r, a.cols, rhs.cols));
-    check_count(ri.len() * ci.len(), &rhs)?;
+    check_count(ri.len() * ci.len(), rhs)?;
     let rows = a.rows.max(ri.iter().max().map_or(0, |m| m + 1));
     let cols = a.cols.max(ci.iter().max().map_or(0, |m| m + 1));
-    let mut data = vec![0.0; rows * cols];
-    for j in 0..a.cols {
-        for i in 0..a.rows {
-            data[j * rows + i] = a.data[j * a.rows + i];
+    if rows != a.rows || cols != a.cols {
+        let mut data = vec![0.0; rows * cols];
+        for j in 0..a.cols {
+            data[j * rows..j * rows + a.rows].copy_from_slice(&a.data[j * a.rows..(j + 1) * a.rows]);
         }
+        *a = Array::new(a.class, rows, cols, data);
     }
     let mut k = 0;
     for &j in &ci {
         for &i in &ri {
-            data[j * rows + i] = rhs_value(&rhs, k);
+            a.data[j * rows + i] = rhs_value(rhs, k);
             k += 1;
         }
     }
-    Ok(Array::new(class, rows, cols, data))
+    a.class = class;
+    Ok(())
 }
 
-fn delete(a: Array, subs: &[Sub]) -> Result<Array> {
+fn delete(a: &Array, subs: &[Sub]) -> Result<Array> {
     match subs {
         [Sub::All] => Ok(Array::new(a.class, 0, 0, Vec::new())),
         [Sub::Pos { idx, .. }] => {
@@ -231,11 +233,11 @@ fn delete(a: Array, subs: &[Sub]) -> Result<Array> {
             if all_cols {
                 let removed: HashSet<usize> = ri.into_iter().collect();
                 let keep: Vec<usize> = (0..a.rows).filter(|i| !removed.contains(i)).collect();
-                read_2d(&a, &Sub::Pos { rows: keep.len(), cols: 1, idx: keep }, &Sub::All)
+                read_2d(a, &Sub::Pos { rows: keep.len(), cols: 1, idx: keep }, &Sub::All)
             } else if all_rows {
                 let removed: HashSet<usize> = ci.into_iter().collect();
                 let keep: Vec<usize> = (0..a.cols).filter(|j| !removed.contains(j)).collect();
-                read_2d(&a, &Sub::All, &Sub::Pos { rows: 1, cols: keep.len(), idx: keep })
+                read_2d(a, &Sub::All, &Sub::Pos { rows: 1, cols: keep.len(), idx: keep })
             } else {
                 bail!("削除するときは、行か列の全体を「:」で指定してください（A(2, :) = [] など）。");
             }

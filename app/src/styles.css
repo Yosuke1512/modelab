@@ -140,6 +140,22 @@
   font-weight: 500;
 }
 
+.ml-stop {
+  margin-left: auto;
+  padding: 2px 10px;
+  border: 1px solid var(--lc-border-strong);
+  border-radius: var(--lc-radius-sm);
+  background: var(--lc-surface);
+  color: var(--lc-danger);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.ml-stop:hover {
+  background: var(--lc-danger-soft);
+}
+
 /* ==== 変数ブラウザ ==== */
 
 .ml-table-scroll {

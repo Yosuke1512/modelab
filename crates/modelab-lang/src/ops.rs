@@ -264,26 +264,40 @@ fn matrix_power(a: &Array, b: &Array, warnings: &mut Vec<String>) -> Result<Arra
     Ok(result)
 }
 
-/// start:step:stop
+/// start:step:stop の要素の数と値。for k = 1:n で、行列を作らずに数えるのにも使う
+pub struct RangeSpec {
+    start: f64,
+    step: f64,
+    stop: f64,
+    tol: f64,
+    pub len: usize,
+}
+
+impl RangeSpec {
+    pub fn new(start: f64, step: f64, stop: f64) -> Self {
+        let empty = Self { start, step, stop, tol: 0.0, len: 0 };
+        if !(start.is_finite() && step.is_finite() && stop.is_finite()) || step == 0.0 {
+            return empty;
+        }
+        if (step > 0.0 && start > stop) || (step < 0.0 && start < stop) {
+            return empty;
+        }
+        let q = (stop - start) / step;
+        let tol = 4.0 * f64::EPSILON * q.abs().max(1.0);
+        let len = (q + tol).floor() as usize + 1;
+        Self { start, step, stop, tol, len }
+    }
+
+    pub fn value(&self, k: usize) -> f64 {
+        let x = self.start + k as f64 * self.step;
+        // 0:0.1:1 の終わりがちょうど 1 になるように
+        if k + 1 == self.len && (x - self.stop).abs() <= self.tol * self.step.abs() { self.stop } else { x }
+    }
+}
+
 pub fn range(start: f64, step: f64, stop: f64) -> Array {
-    let empty = Array::num(1, 0, Vec::new());
-    if !(start.is_finite() && step.is_finite() && stop.is_finite()) || step == 0.0 {
-        return empty;
-    }
-    if (step > 0.0 && start > stop) || (step < 0.0 && start < stop) {
-        return empty;
-    }
-    let q = (stop - start) / step;
-    let tol = 4.0 * f64::EPSILON * q.abs().max(1.0);
-    let n = (q + tol).floor() as usize + 1;
-    let mut data: Vec<f64> = (0..n).map(|k| start + k as f64 * step).collect();
-    // 0:0.1:1 の終わりがちょうど 1 になるように
-    if let Some(last) = data.last_mut()
-        && (*last - stop).abs() <= tol * step.abs()
-    {
-        *last = stop;
-    }
-    Array::row(data)
+    let spec = RangeSpec::new(start, step, stop);
+    Array::row((0..spec.len).map(|k| spec.value(k)).collect())
 }
 
 #[cfg(test)]

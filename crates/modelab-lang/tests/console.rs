@@ -18,7 +18,7 @@ fn run(src: &str) -> String {
 }
 
 fn error(src: &str) -> String {
-    Interp::new().eval(src).error.unwrap_or_else(|| panic!("{src} はエラーにならない")).message
+    Interp::new().eval(src).error.unwrap_or_else(|| panic!("{src} はエラーにならない")).message.clone()
 }
 
 #[test]
@@ -195,7 +195,7 @@ fn parse_errors_run_nothing() {
     assert!(outcome.output.is_empty());
     assert!(outcome.error.unwrap().message.contains("閉じていません"));
     assert!(interp.variable("a").is_none());
-    assert!(error("for k = 1:3").contains("フェーズ 1"));
+    assert!(error("for k = 1:3").contains("「for」に対応する「end」がありません"));
 }
 
 #[test]

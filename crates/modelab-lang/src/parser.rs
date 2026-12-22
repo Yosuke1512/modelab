@@ -1,22 +1,30 @@
 // 構文解析。演算子の優先順位は MATLAB と同じ。低い順に
 //   ||  &&  |  &  比較（< <= > >= == ~=）  :  + -  * / \ .* ./ .\  単項（+ - ~）  ^ .^ と転置
 // 単項のマイナスは ^ より低い（-2^2 は -4）。^ は左結合（2^3^2 は 64）。
+//
+// 1 つの入力は、文の並びと関数の定義（function … end）からなる。関数の end は省略できる
+// （次の function か入力の終わりまでが本体）。
 
-use crate::ast::{BinOp, Expr, LValue, PostOp, Statement, Stmt, UnOp};
+use std::sync::Arc;
+
+use crate::ast::{AnonFn, BinOp, Block, Expr, Function, LValue, PostOp, Program, Statement, Stmt, UnOp};
 use crate::error::{Error, Result, Span};
 use crate::lexer::{Tok, Token, tokenize};
 
 /// is_variable: その名前が変数かどうか（コマンド形式の判定に使う）
-pub fn parse(src: &str, is_variable: &dyn Fn(&str) -> bool) -> Result<Vec<Statement>> {
+pub fn parse(src: &str, is_variable: &dyn Fn(&str) -> bool) -> Result<Program> {
     let toks = tokenize(src, is_variable)?;
-    Parser { toks, pos: 0, index_depth: 0 }.program()
+    Parser { src, toks, pos: 0, index_depth: 0, loop_depth: 0 }.program()
 }
 
-struct Parser {
+struct Parser<'a> {
+    src: &'a str,
     toks: Vec<Token>,
     pos: usize,
     // 添字（かっこ）の中にいる深さ。end を使えるか
     index_depth: usize,
+    // ループの中にいる深さ。break と continue を使えるか
+    loop_depth: usize,
 }
 
 fn describe(tok: &Tok) -> String {
@@ -59,6 +67,7 @@ fn describe(tok: &Tok) -> String {
         Tok::RBracket => "]",
         Tok::LBrace => "{",
         Tok::RBrace => "}",
+        Tok::Dot => ".",
         Tok::Comma => ",",
         Tok::Semicolon => ";",
         Tok::Colon => ":",
@@ -75,7 +84,11 @@ fn bad_target(span: Span) -> Error {
     Error::at("代入の左辺には、変数の名前か、変数の添字を書いてください。", span)
 }
 
-impl Parser {
+fn is_keyword(tok: &Tok, word: &str) -> bool {
+    matches!(tok, Tok::Keyword(k) if k == word)
+}
+
+impl Parser<'_> {
     fn peek(&self) -> &Tok {
         &self.toks[self.pos].tok
     }
@@ -86,6 +99,10 @@ impl Parser {
 
     fn span(&self) -> Span {
         self.toks[self.pos].span
+    }
+
+    fn prev_end(&self) -> usize {
+        self.toks[self.pos.saturating_sub(1)].span.end
     }
 
     fn advance(&mut self) -> Token {
@@ -109,39 +126,315 @@ impl Parser {
         Error::at(format!("{expected}が必要なところに{}があります。", describe(self.peek())), self.span())
     }
 
-    fn program(mut self) -> Result<Vec<Statement>> {
-        let mut statements = Vec::new();
-        loop {
-            while matches!(self.peek(), Tok::Newline | Tok::Semicolon | Tok::Comma) {
+    fn ident(&mut self, what: &str) -> Result<String> {
+        match self.peek().clone() {
+            Tok::Ident(name) => {
                 self.advance();
+                Ok(name)
             }
-            if *self.peek() == Tok::Eof {
-                return Ok(statements);
-            }
-            let start = self.span().start;
-            let stmt = self.statement()?;
-            let end = self.toks[self.pos.saturating_sub(1)].span.end;
-            let display = match self.peek() {
-                Tok::Semicolon => {
-                    self.advance();
-                    false
-                }
-                Tok::Comma | Tok::Newline => {
-                    self.advance();
-                    true
-                }
-                Tok::Eof => true,
-                _ => return Err(self.unexpected("文の区切り（改行、「;」、「,」）")),
-            };
-            statements.push(Statement { stmt, span: Span::new(start, end), display });
+            _ => Err(self.unexpected(what)),
         }
     }
 
-    fn statement(&mut self) -> Result<Stmt> {
-        if let Tok::Keyword(word) = self.peek() {
-            let message = format!("「{word}」はまだ使えません（制御構文はフェーズ 1 で対応します）。");
-            return Err(Error::at(message, self.span()));
+    fn skip_separators(&mut self) {
+        while matches!(self.peek(), Tok::Newline | Tok::Semicolon | Tok::Comma) {
+            self.advance();
         }
+    }
+
+    fn program(mut self) -> Result<Program> {
+        let mut program = Program::default();
+        self.skip_separators();
+        program.function_file = is_keyword(self.peek(), "function");
+        loop {
+            self.skip_separators();
+            match self.peek() {
+                Tok::Eof => return Ok(program),
+                tok if is_keyword(tok, "function") => program.functions.push(Arc::new(self.function()?)),
+                _ => program.statements.push(self.statement()?),
+            }
+        }
+    }
+
+    // 次が終わりの印（"end" か、terminators にあるキーワード）か
+    fn at_terminator(&self, terminators: &[&str]) -> bool {
+        match self.peek() {
+            Tok::End => terminators.contains(&"end"),
+            Tok::Keyword(k) => terminators.contains(&k.as_str()),
+            _ => false,
+        }
+    }
+
+    // 終わりの印か入力の終わりまでの文を読む（終わりの印は読まない）
+    fn block(&mut self, terminators: &[&str]) -> Result<Block> {
+        let mut block = Vec::new();
+        loop {
+            self.skip_separators();
+            if self.at_terminator(terminators) || *self.peek() == Tok::Eof {
+                return Ok(block);
+            }
+            if is_keyword(self.peek(), "function") {
+                return Err(Error::at("関数の定義は、制御構文の中には書けません。", self.span()));
+            }
+            block.push(self.statement()?);
+        }
+    }
+
+    fn expect_end(&mut self, opener: &str, open: Span) -> Result<()> {
+        if self.eat(&Tok::End) {
+            return Ok(());
+        }
+        if *self.peek() == Tok::Eof {
+            return Err(Error::at(format!("「{opener}」に対応する「end」がありません。"), open));
+        }
+        Err(self.unexpected("「end」"))
+    }
+
+    fn statement(&mut self) -> Result<Statement> {
+        let start = self.span().start;
+        let stmt = match self.peek().clone() {
+            Tok::Keyword(word) => self.keyword_statement(&word)?,
+            Tok::End => return Err(Error::at("対応するブロックのない「end」があります。", self.span())),
+            _ => self.simple_statement()?,
+        };
+        let span = Span::new(start, self.prev_end());
+        let display = match self.peek() {
+            Tok::Semicolon => {
+                self.advance();
+                false
+            }
+            Tok::Comma | Tok::Newline => {
+                self.advance();
+                true
+            }
+            Tok::Eof | Tok::End | Tok::Keyword(_) => true,
+            _ => return Err(self.unexpected("文の区切り（改行、「;」、「,」）")),
+        };
+        Ok(Statement { stmt, span, display })
+    }
+
+    fn keyword_statement(&mut self, word: &str) -> Result<Stmt> {
+        let open = self.span();
+        match word {
+            "if" => self.if_statement(open),
+            "for" => self.for_statement(open),
+            "while" => {
+                self.advance();
+                let cond = self.expr()?;
+                self.loop_depth += 1;
+                let body = self.block(&["end"]);
+                self.loop_depth -= 1;
+                let body = body?;
+                self.expect_end("while", open)?;
+                Ok(Stmt::While { cond, body })
+            }
+            "switch" => self.switch_statement(open),
+            "try" => self.try_statement(open),
+            "break" | "continue" => {
+                if self.loop_depth == 0 {
+                    return Err(Error::at(format!("「{word}」は for か while の中でだけ使えます。"), open));
+                }
+                self.advance();
+                Ok(if word == "break" { Stmt::Break } else { Stmt::Continue })
+            }
+            "return" => {
+                self.advance();
+                Ok(Stmt::Return)
+            }
+            "global" | "persistent" | "parfor" | "spmd" | "classdef" => {
+                Err(Error::at(format!("「{word}」はまだ使えません。"), open))
+            }
+            "function" => Err(Error::at("関数の定義は、ファイルの最上位に書いてください。", open)),
+            _ => {
+                let opener = match word {
+                    "elseif" | "else" => "if",
+                    "case" | "otherwise" => "switch",
+                    _ => "try",
+                };
+                Err(Error::at(format!("対応する「{opener}」のない「{word}」があります。"), open))
+            }
+        }
+    }
+
+    fn if_statement(&mut self, open: Span) -> Result<Stmt> {
+        self.advance();
+        let mut branches = Vec::new();
+        let cond = self.expr()?;
+        branches.push((cond, self.block(&["elseif", "else", "end"])?));
+        let mut otherwise = None;
+        loop {
+            if is_keyword(self.peek(), "elseif") {
+                self.advance();
+                let cond = self.expr()?;
+                branches.push((cond, self.block(&["elseif", "else", "end"])?));
+            } else if is_keyword(self.peek(), "else") {
+                self.advance();
+                otherwise = Some(self.block(&["end"])?);
+                self.expect_end("if", open)?;
+                break;
+            } else {
+                self.expect_end("if", open)?;
+                break;
+            }
+        }
+        Ok(Stmt::If { branches, otherwise })
+    }
+
+    fn for_statement(&mut self, open: Span) -> Result<Stmt> {
+        self.advance();
+        // for (k = 1:n) の形
+        let paren = *self.peek() == Tok::LParen && matches!(self.peek_at(1), Tok::Ident(_)) && *self.peek_at(2) == Tok::Assign;
+        if paren {
+            self.advance();
+        }
+        let var = self.ident("ループの変数の名前")?;
+        if !self.eat(&Tok::Assign) {
+            return Err(self.unexpected("「=」"));
+        }
+        let iter = self.expr()?;
+        if paren && !self.eat(&Tok::RParen) {
+            return Err(self.unexpected("「)」"));
+        }
+        self.loop_depth += 1;
+        let body = self.block(&["end"]);
+        self.loop_depth -= 1;
+        let body = body?;
+        self.expect_end("for", open)?;
+        Ok(Stmt::For { var, iter, body })
+    }
+
+    fn switch_statement(&mut self, open: Span) -> Result<Stmt> {
+        self.advance();
+        let subject = self.expr()?;
+        let mut cases = Vec::new();
+        let mut otherwise = None;
+        loop {
+            self.skip_separators();
+            if is_keyword(self.peek(), "case") {
+                self.advance();
+                let values = if *self.peek() == Tok::LBrace { self.case_list()? } else { vec![self.expr()?] };
+                cases.push((values, self.block(&["case", "otherwise", "end"])?));
+            } else if is_keyword(self.peek(), "otherwise") {
+                self.advance();
+                otherwise = Some(self.block(&["case", "otherwise", "end"])?);
+            } else if *self.peek() == Tok::Eof || *self.peek() == Tok::End {
+                self.expect_end("switch", open)?;
+                return Ok(Stmt::Switch { subject, cases, otherwise });
+            } else {
+                return Err(self.unexpected("「case」か「otherwise」"));
+            }
+        }
+    }
+
+    // case {2, 3} の候補
+    fn case_list(&mut self) -> Result<Vec<Expr>> {
+        self.advance();
+        let mut values = Vec::new();
+        loop {
+            match self.peek() {
+                Tok::Comma | Tok::Semicolon => {
+                    self.advance();
+                }
+                Tok::RBrace => {
+                    self.advance();
+                    return Ok(values);
+                }
+                _ => values.push(self.expr()?),
+            }
+        }
+    }
+
+    fn try_statement(&mut self, open: Span) -> Result<Stmt> {
+        self.advance();
+        let body = self.block(&["catch", "end"])?;
+        let mut var = None;
+        let mut catch = Vec::new();
+        if is_keyword(self.peek(), "catch") {
+            self.advance();
+            // catch err の err（同じ行で、後ろに何もないとき）
+            if let Tok::Ident(name) = self.peek().clone()
+                && matches!(self.peek_at(1), Tok::Newline | Tok::Semicolon | Tok::Comma | Tok::Eof)
+            {
+                self.advance();
+                var = Some(name);
+            }
+            catch = self.block(&["end"])?;
+        }
+        self.expect_end("try", open)?;
+        Ok(Stmt::Try { body, var, catch })
+    }
+
+    fn function(&mut self) -> Result<Function> {
+        let open = self.span();
+        self.advance();
+        let mut outputs = Vec::new();
+        if *self.peek() == Tok::LBracket {
+            self.advance();
+            loop {
+                match self.peek().clone() {
+                    Tok::Ident(name) => {
+                        self.advance();
+                        outputs.push(name);
+                    }
+                    Tok::Comma => {
+                        self.advance();
+                    }
+                    Tok::RBracket => {
+                        self.advance();
+                        break;
+                    }
+                    _ => return Err(self.unexpected("出力の名前")),
+                }
+            }
+            if !self.eat(&Tok::Assign) {
+                return Err(self.unexpected("「=」"));
+            }
+        } else if matches!(self.peek(), Tok::Ident(_)) && *self.peek_at(1) == Tok::Assign {
+            outputs.push(self.ident("出力の名前")?);
+            self.advance();
+        }
+        let name = self.ident("関数の名前")?;
+        let mut params = Vec::new();
+        if self.eat(&Tok::LParen) {
+            loop {
+                match self.peek().clone() {
+                    Tok::Ident(param) => {
+                        self.advance();
+                        params.push(param);
+                    }
+                    Tok::Tilde => {
+                        self.advance();
+                        params.push("~".into());
+                    }
+                    Tok::Comma => {
+                        self.advance();
+                    }
+                    Tok::RParen => {
+                        self.advance();
+                        break;
+                    }
+                    _ => return Err(self.unexpected("引数の名前")),
+                }
+            }
+        }
+        // 本体は end か、次の function か、入力の終わりまで
+        let mut body = Vec::new();
+        loop {
+            self.skip_separators();
+            match self.peek() {
+                Tok::End => {
+                    self.advance();
+                    break;
+                }
+                Tok::Eof => break,
+                tok if is_keyword(tok, "function") => break,
+                _ => body.push(self.statement()?),
+            }
+        }
+        Ok(Function { name, params, outputs, body, span: open })
+    }
+
+    fn simple_statement(&mut self) -> Result<Stmt> {
         if let (Tok::Ident(name), Tok::CommandArgs(args)) = (self.peek().clone(), self.peek_at(1).clone()) {
             self.advance();
             self.advance();
@@ -336,6 +629,11 @@ impl Parser {
                     self.advance();
                     expr = Expr::Postfix(PostOp::Transpose, Box::new(expr));
                 }
+                Tok::Dot => {
+                    self.advance();
+                    let field = self.ident("フィールドの名前")?;
+                    expr = Expr::Field(Box::new(expr), field);
+                }
                 _ => return Ok(expr),
             }
         }
@@ -385,9 +683,48 @@ impl Parser {
             }
             Tok::LBracket => self.matrix(),
             Tok::LBrace => Err(Error::at("セル配列（{ }）は使えません。", span)),
-            Tok::At => Err(Error::at("関数ハンドル（@）はまだ使えません（フェーズ 1 で対応します）。", span)),
+            Tok::At => self.function_handle(span),
             tok => Err(Error::at(format!("式が必要なところに{}があります。", describe(&tok)), span)),
         }
+    }
+
+    // @ は読んだところから。@name か @(x, y) 式
+    fn function_handle(&mut self, at: Span) -> Result<Expr> {
+        if let Tok::Ident(name) = self.peek().clone() {
+            self.advance();
+            return Ok(Expr::FuncRef(name));
+        }
+        if !self.eat(&Tok::LParen) {
+            return Err(self.unexpected("関数の名前か「(」"));
+        }
+        let mut params = Vec::new();
+        loop {
+            match self.peek().clone() {
+                Tok::Ident(name) => {
+                    self.advance();
+                    params.push(name);
+                }
+                Tok::Tilde => {
+                    self.advance();
+                    params.push("~".into());
+                }
+                Tok::Comma => {
+                    self.advance();
+                }
+                Tok::RParen => {
+                    self.advance();
+                    break;
+                }
+                _ => return Err(self.unexpected("引数の名前")),
+            }
+        }
+        // 本体の中の end は、本体の添字の中でだけ使える
+        let saved = std::mem::take(&mut self.index_depth);
+        let body = self.expr();
+        self.index_depth = saved;
+        let body = body?;
+        let text = self.src[at.start..self.prev_end()].to_string();
+        Ok(Expr::AnonFn(Arc::new(AnonFn { params, body, text })))
     }
 
     // 「[」は読んだところから
@@ -425,8 +762,12 @@ impl Parser {
 mod tests {
     use super::*;
 
+    fn statements(src: &str) -> Block {
+        parse(src, &|_| true).unwrap().statements
+    }
+
     fn expr(src: &str) -> Expr {
-        match parse(src, &|_| true).unwrap().remove(0).stmt {
+        match statements(src).remove(0).stmt {
             Stmt::Expr(e) => e,
             other => panic!("式ではない: {other:?}"),
         }
@@ -456,14 +797,13 @@ mod tests {
 
     #[test]
     fn statements_and_display() {
-        let program = parse("a = 1; b = 2\nc", &|_| true).unwrap();
-        let display: Vec<bool> = program.iter().map(|s| s.display).collect();
+        let display: Vec<bool> = statements("a = 1; b = 2\nc").iter().map(|s| s.display).collect();
         assert_eq!(display, [false, true, true]);
     }
 
     #[test]
     fn multi_assign() {
-        let program = parse("[r, ~] = size(A)", &|_| true).unwrap();
+        let program = statements("[r, ~] = size(A)");
         assert!(matches!(&program[0].stmt, Stmt::MultiAssign(names, _) if *names == [Some("r".to_string()), None]));
     }
 
@@ -471,5 +811,50 @@ mod tests {
     fn end_only_in_index() {
         assert!(parse("A(end)", &|_| true).is_ok());
         assert!(parse("end + 1", &|_| true).is_err());
+    }
+
+    #[test]
+    fn blocks() {
+        let program = statements("if x > 0\n y = 1;\nelseif x < 0, y = -1;\nelse\n y = 0;\nend");
+        assert!(matches!(&program[0].stmt, Stmt::If { branches, otherwise: Some(_) } if branches.len() == 2));
+        let program = statements("for k = 1:3, s = s + k; end");
+        assert!(matches!(&program[0].stmt, Stmt::For { var, body, .. } if var == "k" && body.len() == 1));
+        let program = statements("switch x\n case {1, 2}\n a = 1;\n otherwise\n a = 2;\nend");
+        assert!(matches!(&program[0].stmt, Stmt::Switch { cases, otherwise: Some(_), .. } if cases[0].0.len() == 2));
+        let program = statements("try\n error('x')\ncatch err\n disp(err.message)\nend");
+        assert!(matches!(&program[0].stmt, Stmt::Try { var: Some(v), .. } if v == "err"));
+    }
+
+    #[test]
+    fn block_errors() {
+        assert!(parse("if x\n y = 1", &|_| true).unwrap_err().message.contains("「if」に対応する「end」"));
+        assert!(parse("break", &|_| true).unwrap_err().message.contains("for か while"));
+        assert!(parse("else", &|_| true).unwrap_err().message.contains("「if」のない"));
+    }
+
+    #[test]
+    fn functions_with_and_without_end() {
+        let program = parse("function y = f(x)\n y = g(x) + 1;\nend\nfunction z = g(x)\n z = 2*x;\nend\n", &|_| false).unwrap();
+        assert!(program.function_file);
+        assert_eq!(program.functions.len(), 2);
+        assert_eq!((program.functions[0].params.clone(), program.functions[0].outputs.clone()), (vec!["x".to_string()], vec!["y".to_string()]));
+        let program = parse("function [a, b] = h(~, x)\n a = x;\n b = 2;\nfunction k\n disp(1)\n", &|_| false).unwrap();
+        assert_eq!(program.functions[0].outputs, ["a", "b"]);
+        assert_eq!(program.functions[0].params, ["~", "x"]);
+        assert_eq!(program.functions[1].name, "k");
+        // スクリプトの末尾のローカル関数
+        let program = parse("x = sq(3)\nfunction y = sq(x)\n y = x^2;\nend", &|_| false).unwrap();
+        assert!(!program.function_file);
+        assert_eq!((program.statements.len(), program.functions.len()), (1, 1));
+    }
+
+    #[test]
+    fn anonymous_functions() {
+        let Expr::AnonFn(f) = expr("@(x, y) x.^2 + y") else { panic!() };
+        assert_eq!(f.params, ["x", "y"]);
+        assert_eq!(f.text, "@(x, y) x.^2 + y");
+        assert_eq!(expr("@sin"), Expr::FuncRef("sin".into()));
+        let Expr::AnonFn(f) = expr("@(v) v(end)") else { panic!() };
+        assert!(matches!(f.body, Expr::Apply(..)));
     }
 }

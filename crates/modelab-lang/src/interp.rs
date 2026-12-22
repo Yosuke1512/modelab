@@ -1,18 +1,31 @@
-// 評価器。ワークスペース（変数）と図を持ち、入力を文ごとに実行する。
+// 評価器。ワークスペース（変数）と関数の呼び出しの枠、図を持ち、文を実行する。
+//
+// 名前は、変数 → 今のコードのローカル関数 → 現在のフォルダの .m ファイル → 検索パスの .m ファイル
+// → 組み込み関数 の順に探す（仕様書 5.6）。ファイルは読んだものを覚えておき、入力のたびに更新日時を確かめる。
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::{Instant, SystemTime};
 
 use serde::Serialize;
 
-use crate::ast::{BinOp, Expr, LValue, Statement, Stmt};
-use crate::builtins;
+use crate::ast::{AnonFn, BinOp, Block, Expr, Function, LValue, Program, Statement, Stmt};
+use crate::builtins::{self, Builtin};
 use crate::display::{self, Format};
-use crate::error::{Error, Result, bail};
+use crate::error::{Error, Location, Result, Span, bail};
 use crate::figure::{Figure, FigureEvent, Figures};
 use crate::index::{self, Sub};
-use crate::ops;
+use crate::ops::{self, RangeSpec};
 use crate::parser::parse;
-use crate::value::{Array, Class, Value};
+use crate::value::{Array, Exception, FuncHandle, Source, Value};
+
+// 関数の呼び出しの深さの上限（再帰が止まらないとき。MATLAB の既定と同じ）
+const MAX_DEPTH: usize = 500;
+// 関数を呼ぶとき、スタックの残りがこれより少なければ、STACK_GROWTH だけ広げる
+const STACK_RED_ZONE: usize = 256 * 1024;
+const STACK_GROWTH: usize = 4 * 1024 * 1024;
 
 /// コンソールに出すもの
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -44,9 +57,46 @@ pub struct VarInfo {
     pub value: String,
 }
 
-#[derive(Debug, Default)]
-pub struct Interp {
+enum Flow {
+    Normal,
+    Break,
+    Continue,
+    Return,
+}
+
+// 関数の呼び出しの枠。基本のワークスペースは frames[0]
+struct Frame {
     vars: BTreeMap<String, Value>,
+    // 実行しているコードの出どころ（エラーの場所と、ローカル関数を探すのに使う）
+    source: Arc<Source>,
+    function: Option<String>,
+    nargin: usize,
+    nargout: usize,
+}
+
+// 名前を呼んだときの行き先
+enum Target {
+    User(Arc<Function>, Arc<Source>),
+    Script(Arc<Source>),
+    Builtin(Builtin),
+}
+
+#[derive(Default)]
+struct FileCache {
+    // 入力のたびに増やす。同じ入力の間は、ファイルの更新日時を確かめ直さない
+    generation: u64,
+    entries: HashMap<PathBuf, CachedFile>,
+}
+
+struct CachedFile {
+    checked: u64,
+    modified: Option<SystemTime>,
+    // None はファイルがない
+    source: Option<Arc<Source>>,
+}
+
+pub struct Interp {
+    frames: Vec<Frame>,
     pub(crate) format: Format,
     pub(crate) figures: Figures,
     pub(crate) rng: Rng,
@@ -55,15 +105,94 @@ pub struct Interp {
     pub(crate) figure_events: Vec<FigureEvent>,
     // 添字の中の end の値（入れ子の添字ごと）
     end_stack: Vec<usize>,
+    pub(crate) cwd: PathBuf,
+    pub(crate) search_path: Vec<PathBuf>,
+    files: FileCache,
+    cancel: Arc<AtomicBool>,
+    pub(crate) tic: Option<Instant>,
+    pub(crate) last_error: Option<Error>,
+    // 関数とスクリプトの呼び出しの深さ（エラーに呼び出しの経路を付けるのに使う）
+    depth: usize,
+}
+
+impl Default for Interp {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+fn make_source(file: Option<PathBuf>, text: String, program: Program) -> Source {
+    Source {
+        file,
+        text,
+        statements: program.statements,
+        functions: program.functions,
+        function_file: program.function_file,
+    }
+}
+
+fn local_function(source: &Arc<Source>, name: &str) -> Option<Target> {
+    source.functions.iter().find(|f| f.name == name).map(|f| Target::User(f.clone(), source.clone()))
 }
 
 impl Interp {
     pub fn new() -> Self {
-        Self::default()
+        let base = Frame {
+            vars: BTreeMap::new(),
+            source: Arc::new(make_source(None, String::new(), Program::default())),
+            function: None,
+            nargin: 0,
+            nargout: 0,
+        };
+        Self {
+            frames: vec![base],
+            format: Format::default(),
+            figures: Figures::default(),
+            rng: Rng::default(),
+            out: Vec::new(),
+            clear_console: false,
+            figure_events: Vec::new(),
+            end_stack: Vec::new(),
+            cwd: std::env::current_dir().unwrap_or_else(|_| PathBuf::from(".")),
+            search_path: Vec::new(),
+            files: FileCache::default(),
+            cancel: Arc::new(AtomicBool::new(false)),
+            tic: None,
+            last_error: None,
+            depth: 0,
+        }
+    }
+
+    /// 実行を止める合図。ほかのスレッドから true にすると、実行中の処理を中断する
+    pub fn interrupt_flag(&self) -> Arc<AtomicBool> {
+        self.cancel.clone()
+    }
+
+    pub fn cwd(&self) -> &Path {
+        &self.cwd
+    }
+
+    pub fn set_cwd(&mut self, dir: impl Into<PathBuf>) -> Result<()> {
+        let dir = dir.into();
+        if !dir.is_dir() {
+            bail!("フォルダ「{}」がありません。", dir.display());
+        }
+        self.cwd = dir;
+        Ok(())
     }
 
     pub fn eval(&mut self, src: &str) -> EvalOutcome {
-        let result = self.run(src);
+        self.cancel.store(false, Ordering::Relaxed);
+        self.files.generation += 1;
+        self.frames.truncate(1);
+        self.depth = 0;
+        self.end_stack.clear();
+        let result = self.run_input(src);
+        if let Err(error) = &result
+            && !error.interrupted
+        {
+            self.last_error = Some(error.clone());
+        }
         let mut figures: BTreeMap<u32, FigureEvent> = BTreeMap::new();
         for event in std::mem::take(&mut self.figure_events) {
             figures.insert(event.id(), event);
@@ -76,29 +205,34 @@ impl Interp {
         }
     }
 
-    fn run(&mut self, src: &str) -> Result<()> {
+    fn run_input(&mut self, src: &str) -> Result<()> {
         let program = {
-            let vars = &self.vars;
-            parse(src, &|name| vars.contains_key(name))?
+            let vars = &self.frames[0].vars;
+            parse(src, &|name| vars.contains_key(name))
         };
-        for statement in &program {
-            self.exec(statement).map_err(|e| e.or_span(statement.span))?;
-        }
+        let program = program.map_err(|e| self.locate_parse_error(e, None, src))?;
+        let source = Arc::new(make_source(None, src.to_string(), program));
+        self.frames[0].source = source.clone();
+        self.exec_block(&source.statements)?;
         Ok(())
     }
 
+    /// 基本のワークスペースの変数
     pub fn variables(&self) -> Vec<VarInfo> {
-        self.vars
+        self.frames[0]
+            .vars
             .iter()
-            .map(|(name, v)| {
-                let a = v.array();
-                VarInfo { name: name.clone(), class: v.class_name().into(), size: a.size_text(), value: display::preview(a) }
+            .map(|(name, v)| VarInfo {
+                name: name.clone(),
+                class: v.class_name().into(),
+                size: v.size_text(),
+                value: display::preview(v),
             })
             .collect()
     }
 
     pub fn variable(&self, name: &str) -> Option<&Value> {
-        self.vars.get(name)
+        self.frames[0].vars.get(name)
     }
 
     pub fn figure(&self, id: u32) -> Option<&Figure> {
@@ -109,6 +243,55 @@ impl Interp {
     pub fn close_figure(&mut self, id: u32) {
         self.figures.close(id);
     }
+
+    // ==== 変数（今の枠） ====
+
+    fn frame(&self) -> &Frame {
+        self.frames.last().expect("基本の枠はいつもある")
+    }
+
+    fn frame_mut(&mut self) -> &mut Frame {
+        self.frames.last_mut().expect("基本の枠はいつもある")
+    }
+
+    pub(crate) fn var(&self, name: &str) -> Option<&Value> {
+        self.frame().vars.get(name)
+    }
+
+    fn has_var(&self, name: &str) -> bool {
+        self.frame().vars.contains_key(name)
+    }
+
+    pub(crate) fn set_var(&mut self, name: &str, value: Value) {
+        self.frame_mut().vars.insert(name.to_string(), value);
+    }
+
+    pub(crate) fn clear_vars(&mut self, names: &[String]) {
+        let vars = &mut self.frame_mut().vars;
+        if names.is_empty() {
+            vars.clear();
+        }
+        for name in names {
+            vars.remove(name);
+        }
+    }
+
+    /// clear functions: 読んだファイルを忘れる（次に呼ぶときに読み直す）
+    pub(crate) fn forget_files(&mut self) {
+        self.files.entries.clear();
+    }
+
+    pub(crate) fn var_list(&self) -> Vec<(String, Value)> {
+        self.frame().vars.iter().map(|(k, v)| (k.clone(), v.clone())).collect()
+    }
+
+    /// 今の関数の nargin・nargout（基本のワークスペースでは None）
+    pub(crate) fn arg_counts(&self) -> Option<(usize, usize)> {
+        let frame = self.frame();
+        frame.function.as_ref().map(|_| (frame.nargin, frame.nargout))
+    }
+
+    // ==== 出力 ====
 
     pub(crate) fn print(&mut self, text: impl Into<String>) {
         let text = text.into();
@@ -126,22 +309,59 @@ impl Interp {
         self.out.clear();
     }
 
-    pub(crate) fn clear_vars(&mut self, names: &[String]) {
-        if names.is_empty() {
-            self.vars.clear();
-        }
-        for name in names {
-            self.vars.remove(name);
-        }
-    }
-
-    pub(crate) fn var_names(&self) -> Vec<String> {
-        self.vars.keys().cloned().collect()
-    }
-
     fn show(&mut self, name: &str, value: &Value) {
         let text = display::named(name, value, self.format);
         self.print(text);
+    }
+
+    pub(crate) fn check_interrupt(&self) -> Result<()> {
+        if self.cancel.load(Ordering::Relaxed) { Err(Error::interrupted()) } else { Ok(()) }
+    }
+
+    // ==== エラーの場所 ====
+
+    fn locate(&self, mut error: Error, span: Span) -> Error {
+        let frame = self.frame();
+        let file = frame.source.file.as_ref().map(|p| p.display().to_string());
+        let location = Location::new(file, frame.function.clone(), &frame.source.text, span.start);
+        match error.depth {
+            None => {
+                error.span.get_or_insert(span);
+                error.location = Some(location);
+                error.depth = Some(self.depth);
+            }
+            // 呼び出した関数の中で起きたエラー。呼び出した場所を経路に足す
+            Some(depth) if self.depth < depth => {
+                error.stack.push(location);
+                error.depth = Some(self.depth);
+            }
+            Some(_) => {}
+        }
+        error
+    }
+
+    fn locate_parse_error(&self, mut error: Error, file: Option<&Path>, text: &str) -> Error {
+        let at = error.span.map_or(0, |s| s.start);
+        error.location = Some(Location::new(file.map(|p| p.display().to_string()), None, text, at));
+        // ファイルの構文の誤りは、呼び出した場所も経路に足す
+        error.depth = Some(if file.is_some() { self.depth + 1 } else { self.depth });
+        error
+    }
+
+    // ==== 文 ====
+
+    fn exec_block(&mut self, block: &[Statement]) -> Result<Flow> {
+        for st in block {
+            if let Err(e) = self.check_interrupt() {
+                return Err(self.locate(e, st.span));
+            }
+            match self.exec(st) {
+                Ok(Flow::Normal) => {}
+                Ok(flow) => return Ok(flow),
+                Err(e) => return Err(self.locate(e, st.span)),
+            }
+        }
+        Ok(Flow::Normal)
     }
 
     fn set_result(&mut self, values: Vec<Value>, display: bool) {
@@ -149,15 +369,22 @@ impl Interp {
             if display {
                 self.show("ans", &v);
             }
-            self.vars.insert("ans".into(), v);
+            self.set_var("ans", v);
         }
     }
 
-    fn exec(&mut self, st: &Statement) -> Result<()> {
+    fn assign(&mut self, name: &str, value: Value, display: bool) {
+        if display {
+            self.show(name, &value);
+        }
+        self.set_var(name, value);
+    }
+
+    fn exec(&mut self, st: &Statement) -> Result<Flow> {
         match &st.stmt {
-            Stmt::Expr(Expr::Ident(name)) if self.vars.contains_key(name) => {
+            Stmt::Expr(Expr::Ident(name)) if self.has_var(name) => {
                 if st.display {
-                    let value = self.vars[name].clone();
+                    let value = self.frame().vars[name].clone();
                     self.show(name, &value);
                 }
             }
@@ -174,14 +401,7 @@ impl Interp {
                 let value = self.eval_expr(rhs)?;
                 self.assign(name, value, st.display);
             }
-            Stmt::Assign(LValue::Index(name, args), rhs) => {
-                let rhs = self.eval_expr(rhs)?.into_array();
-                let current = self.vars.get(name).map(|v| v.array().clone());
-                let size = current.as_ref().map_or((0, 0), |a| (a.rows, a.cols));
-                let subs = self.subscripts(args, size)?;
-                let value = index::assign(current, &subs, rhs)?;
-                self.assign(name, value.into(), st.display);
-            }
+            Stmt::Assign(LValue::Index(name, args), rhs) => self.assign_index(name, args, rhs, st.display)?,
             Stmt::MultiAssign(names, rhs) => {
                 let values = self.eval_nargout(rhs, names.len())?;
                 if values.len() < names.len() {
@@ -193,26 +413,160 @@ impl Interp {
                     }
                 }
             }
+            Stmt::If { branches, otherwise } => {
+                for (cond, body) in branches {
+                    if self.condition(cond)? {
+                        return self.exec_block(body);
+                    }
+                }
+                if let Some(body) = otherwise {
+                    return self.exec_block(body);
+                }
+            }
+            Stmt::For { var, iter, body } => return self.exec_for(var, iter, body),
+            Stmt::While { cond, body } => {
+                while self.condition(cond)? {
+                    self.check_interrupt()?;
+                    match self.exec_block(body)? {
+                        Flow::Break => break,
+                        Flow::Return => return Ok(Flow::Return),
+                        Flow::Normal | Flow::Continue => {}
+                    }
+                }
+            }
+            Stmt::Switch { subject, cases, otherwise } => {
+                let subject = self.eval_expr(subject)?;
+                for (values, body) in cases {
+                    for value in values {
+                        let value = self.eval_expr(value)?;
+                        if switch_matches(&subject, &value) {
+                            return self.exec_block(body);
+                        }
+                    }
+                }
+                if let Some(body) = otherwise {
+                    return self.exec_block(body);
+                }
+            }
+            Stmt::Try { body, var, catch } => match self.exec_block(body) {
+                Ok(flow) => return Ok(flow),
+                Err(e) if e.interrupted => return Err(e),
+                Err(e) => {
+                    if let Some(var) = var {
+                        let exception = Exception { identifier: e.identifier.clone(), message: e.message.clone() };
+                        self.set_var(var, Value::Exception(Arc::new(exception)));
+                    }
+                    self.last_error = Some(e);
+                    return self.exec_block(catch);
+                }
+            },
+            Stmt::Break => return Ok(Flow::Break),
+            Stmt::Continue => return Ok(Flow::Continue),
+            Stmt::Return => return Ok(Flow::Return),
+        }
+        Ok(Flow::Normal)
+    }
+
+    fn exec_for(&mut self, var: &str, iter: &Expr, body: &Block) -> Result<Flow> {
+        // 範囲（1:n）は、行列を作らずに 1 つずつ数える
+        if let Expr::Range(start, step, stop) = iter {
+            let start = self.range_operand(start)?;
+            let step = match step {
+                Some(step) => self.range_operand(step)?,
+                None => Some(1.0),
+            };
+            let stop = self.range_operand(stop)?;
+            let (Some(start), Some(step), Some(stop)) = (start, step, stop) else { return Ok(Flow::Normal) };
+            let range = RangeSpec::new(start, step, stop);
+            for k in 0..range.len {
+                self.check_interrupt()?;
+                self.set_var(var, Array::scalar(range.value(k)).into());
+                match self.exec_block(body)? {
+                    Flow::Break => break,
+                    Flow::Return => return Ok(Flow::Return),
+                    Flow::Normal | Flow::Continue => {}
+                }
+            }
+            return Ok(Flow::Normal);
+        }
+        // 行列なら列ごとに 1 回
+        let value = self.eval_expr(iter)?;
+        let Value::Array(a) = &value else {
+            self.set_var(var, value.clone());
+            return Ok(match self.exec_block(body)? {
+                Flow::Return => Flow::Return,
+                _ => Flow::Normal,
+            });
+        };
+        for c in 0..a.cols {
+            self.check_interrupt()?;
+            self.set_var(var, index::column(a, c).into());
+            match self.exec_block(body)? {
+                Flow::Break => break,
+                Flow::Return => return Ok(Flow::Return),
+                Flow::Normal | Flow::Continue => {}
+            }
+        }
+        Ok(Flow::Normal)
+    }
+
+    // if と while の条件。空なら偽、すべての要素が 0 でなければ真
+    fn condition(&mut self, expr: &Expr) -> Result<bool> {
+        let value = self.eval_expr(expr)?;
+        let a = value.array()?;
+        if a.is_empty() {
+            return Ok(false);
+        }
+        for &x in &a.data {
+            if !ops::truth(x)? {
+                return Ok(false);
+            }
+        }
+        Ok(true)
+    }
+
+    fn assign_index(&mut self, name: &str, args: &[Expr], rhs: &Expr, display: bool) -> Result<()> {
+        let rhs = self.eval_expr(rhs)?.into_array()?;
+        let size = match self.var(name) {
+            Some(Value::Array(a)) => (a.rows, a.cols),
+            Some(other) => bail!("{} には添字で代入できません。", other.class_name()),
+            None => (0, 0),
+        };
+        let subs = self.subscripts(args, size)?;
+        let vars = &mut self.frame_mut().vars;
+        if let Some(Value::Array(current)) = vars.get_mut(name) {
+            // ほかから参照されていなければ、その場で書き換える
+            index::assign(Arc::make_mut(current), true, &subs, rhs)?;
+        } else {
+            let mut fresh = Array::new(rhs.class, 0, 0, Vec::new());
+            index::assign(&mut fresh, false, &subs, rhs)?;
+            vars.insert(name.to_string(), fresh.into());
+        }
+        if display {
+            let value = self.frame().vars[name].clone();
+            self.show(name, &value);
         }
         Ok(())
     }
 
-    fn assign(&mut self, name: &str, value: Value, display: bool) {
-        if display {
-            self.show(name, &value);
-        }
-        self.vars.insert(name.to_string(), value);
-    }
+    // ==== 式 ====
 
     // 関数の呼び出しなら、出力を nargout 個求める（0 なら、返す値があれば 1 個）
     fn eval_nargout(&mut self, expr: &Expr, nargout: usize) -> Result<Vec<Value>> {
         match expr {
-            Expr::Ident(name) if !self.vars.contains_key(name) => self.call(name, Vec::new(), nargout),
+            Expr::Ident(name) if !self.has_var(name) => self.call(name, Vec::new(), nargout),
             Expr::Apply(base, args) => match &**base {
-                Expr::Ident(name) if !self.vars.contains_key(name) => {
-                    let args = self.eval_args(args)?;
-                    self.call(name, args, nargout)
-                }
+                Expr::Ident(name) => match self.var(name).cloned() {
+                    None => {
+                        let args = self.eval_args(args)?;
+                        self.call(name, args, nargout)
+                    }
+                    Some(Value::Func(f)) => {
+                        let args = self.eval_args(args)?;
+                        self.call_handle(&f, args, nargout)
+                    }
+                    Some(_) => Ok(vec![self.eval_expr(expr)?]),
+                },
                 _ => Ok(vec![self.eval_expr(expr)?]),
             },
             _ => Ok(vec![self.eval_expr(expr)?]),
@@ -228,25 +582,11 @@ impl Interp {
             .collect()
     }
 
-    fn call(&mut self, name: &str, args: Vec<Value>, nargout: usize) -> Result<Vec<Value>> {
-        match builtins::call(self, name, args, nargout) {
-            Some(result) => result,
-            None => bail!("変数または関数「{name}」が定義されていません。"),
-        }
-    }
-
-    fn call_single(&mut self, name: &str, args: Vec<Value>) -> Result<Value> {
-        match self.call(name, args, 1)?.into_iter().next() {
-            Some(v) => Ok(v),
-            None => bail!("関数「{name}」は値を返しません。"),
-        }
-    }
-
-    fn eval_expr(&mut self, expr: &Expr) -> Result<Value> {
+    pub(crate) fn eval_expr(&mut self, expr: &Expr) -> Result<Value> {
         Ok(match expr {
             Expr::Num(v) => Array::scalar(*v).into(),
             Expr::Str(s) => Array::text(s).into(),
-            Expr::Ident(name) => match self.vars.get(name) {
+            Expr::Ident(name) => match self.var(name) {
                 Some(v) => v.clone(),
                 None => return self.call_single(name, Vec::new()),
             },
@@ -257,30 +597,30 @@ impl Interp {
             },
             Expr::Tilde => bail!("「~」は、受けない出力の印として、代入の左辺でだけ使えます。"),
             Expr::Unary(op, a) => {
-                let a = self.eval_expr(a)?.into_array();
-                ops::unary(*op, &a)?.into()
+                let a = self.eval_expr(a)?;
+                ops::unary(*op, a.array()?)?.into()
             }
             Expr::Binary(op @ (BinOp::AndAnd | BinOp::OrOr), a, b) => {
-                let lhs = ops::scalar_truth(self.eval_expr(a)?.array(), *op)?;
+                let lhs = ops::scalar_truth(self.eval_expr(a)?.array()?, *op)?;
                 // 左辺だけで決まれば、右辺は評価しない
                 let result = match (op, lhs) {
                     (BinOp::AndAnd, false) => false,
                     (BinOp::OrOr, true) => true,
-                    _ => ops::scalar_truth(self.eval_expr(b)?.array(), *op)?,
+                    _ => ops::scalar_truth(self.eval_expr(b)?.array()?, *op)?,
                 };
                 Array::logical(result).into()
             }
             Expr::Binary(op, a, b) => {
-                let a = self.eval_expr(a)?.into_array();
-                let b = self.eval_expr(b)?.into_array();
+                let a = self.eval_expr(a)?;
+                let b = self.eval_expr(b)?;
                 let mut warnings = Vec::new();
-                let result = ops::binary(*op, &a, &b, &mut warnings)?;
+                let result = ops::binary(*op, a.array()?, b.array()?, &mut warnings)?;
                 for w in warnings {
                     self.warn(w);
                 }
                 result.into()
             }
-            Expr::Postfix(_, a) => self.eval_expr(a)?.into_array().transpose().into(),
+            Expr::Postfix(_, a) => self.eval_expr(a)?.array()?.transpose().into(),
             Expr::Range(start, step, stop) => {
                 let start = self.range_operand(start)?;
                 let step = match step {
@@ -296,24 +636,63 @@ impl Interp {
             Expr::Matrix(rows) => self.matrix(rows)?.into(),
             Expr::Apply(base, args) => {
                 let Expr::Ident(name) = &**base else { bail!("添字は変数の名前の後ろにだけ付けられます。") };
-                match self.vars.get(name) {
-                    Some(v) => {
-                        let a = v.array().clone();
+                match self.var(name).cloned() {
+                    Some(Value::Array(a)) => {
                         let subs = self.subscripts(args, (a.rows, a.cols))?;
                         index::read(&a, &subs)?.into()
                     }
+                    Some(Value::Func(f)) => {
+                        let args = self.eval_args(args)?;
+                        let values = self.call_handle(&f, args, 1)?;
+                        match values.into_iter().next() {
+                            Some(v) => v,
+                            None => bail!("関数ハンドル {} は値を返しません。", f.text()),
+                        }
+                    }
+                    Some(Value::Exception(_)) => bail!("エラーの情報には添字を付けられません。"),
                     None => {
                         let args = self.eval_args(args)?;
                         return self.call_single(name, args);
                     }
                 }
             }
+            Expr::Field(base, field) => {
+                let value = self.eval_expr(base)?;
+                match (&value, field.as_str()) {
+                    (Value::Exception(e), "message") => Array::text(&e.message).into(),
+                    (Value::Exception(e), "identifier") => Array::text(&e.identifier).into(),
+                    (Value::Exception(_), other) => {
+                        bail!("エラーの情報には「{other}」はありません（message と identifier を読めます）。")
+                    }
+                    _ => bail!("構造体は使えません（.{field}）。"),
+                }
+            }
+            Expr::AnonFn(def) => {
+                let captured = self.capture(def);
+                let source = self.frame().source.clone();
+                Value::Func(Arc::new(FuncHandle::Anonymous { def: def.clone(), captured, source }))
+            }
+            Expr::FuncRef(name) => {
+                let source = Some(self.frame().source.clone());
+                Value::Func(Arc::new(FuncHandle::Named { name: name.clone(), source }))
+            }
         })
+    }
+
+    // 無名関数の本体で使う変数のうち、今あるものの値を写しておく
+    fn capture(&self, def: &AnonFn) -> BTreeMap<String, Value> {
+        let mut names = BTreeSet::new();
+        free_names(&def.body, &mut names);
+        names
+            .into_iter()
+            .filter(|name| !def.params.contains(name))
+            .filter_map(|name| self.var(&name).map(|v| (name, v.clone())))
+            .collect()
     }
 
     // 範囲の両端と刻み。空なら None（結果は空の範囲）。行列なら先頭の要素を使う（MATLAB と同じ）
     fn range_operand(&mut self, expr: &Expr) -> Result<Option<f64>> {
-        Ok(self.eval_expr(expr)?.array().data.first().copied())
+        Ok(self.eval_expr(expr)?.array()?.data.first().copied())
     }
 
     fn subscripts(&mut self, args: &[Expr], (rows, cols): (usize, usize)) -> Result<Vec<Sub>> {
@@ -333,7 +712,7 @@ impl Interp {
             self.end_stack.push(end);
             let value = self.eval_expr(arg);
             self.end_stack.pop();
-            subs.push(index::to_sub(value?.array())?);
+            subs.push(index::to_sub(value?.array()?)?);
         }
         Ok(subs)
     }
@@ -341,15 +720,244 @@ impl Interp {
     fn matrix(&mut self, rows: &[Vec<Expr>]) -> Result<Array> {
         let mut stacked = Vec::with_capacity(rows.len());
         for row in rows {
-            let items = row.iter().map(|e| Ok(self.eval_expr(e)?.into_array())).collect::<Result<Vec<_>>>()?;
+            let mut items = Vec::with_capacity(row.len());
+            for element in row {
+                let value = self.eval_expr(element)?;
+                if !matches!(value, Value::Array(_)) {
+                    bail!("{} は行列に並べられません。", value.class_name());
+                }
+                items.push(value.into_array()?);
+            }
             stacked.push(concat_h(items)?);
         }
         concat_v(stacked)
     }
+
+    // ==== 呼び出し ====
+
+    fn resolve(&mut self, name: &str) -> Result<Option<Target>> {
+        let source = self.frame().source.clone();
+        if let Some(target) = local_function(&source, name) {
+            return Ok(Some(target));
+        }
+        let dirs: Vec<PathBuf> = std::iter::once(self.cwd.clone()).chain(self.search_path.iter().cloned()).collect();
+        for dir in dirs {
+            if let Some(source) = self.load_file(&dir.join(format!("{name}.m")))? {
+                return Ok(Some(if source.function_file {
+                    Target::User(source.functions[0].clone(), source)
+                } else {
+                    Target::Script(source)
+                }));
+            }
+        }
+        Ok(builtins::lookup(name).map(Target::Builtin))
+    }
+
+    /// 名前の種類（exist の結果）: 1 変数、2 ファイル、5 組み込み関数、0 なし
+    pub(crate) fn exists(&mut self, name: &str) -> Result<u8> {
+        if self.has_var(name) {
+            return Ok(1);
+        }
+        Ok(match self.resolve(name)? {
+            Some(Target::User(..) | Target::Script(_)) => 2,
+            Some(Target::Builtin(_)) => 5,
+            None => 0,
+        })
+    }
+
+    fn load_file(&mut self, path: &Path) -> Result<Option<Arc<Source>>> {
+        let generation = self.files.generation;
+        if let Some(entry) = self.files.entries.get(path)
+            && entry.checked == generation
+        {
+            return Ok(entry.source.clone());
+        }
+        let meta = std::fs::metadata(path).ok().filter(|m| m.is_file());
+        let modified = meta.as_ref().and_then(|m| m.modified().ok());
+        if let Some(entry) = self.files.entries.get_mut(path)
+            && entry.modified == modified
+            && entry.source.is_some() == meta.is_some()
+        {
+            entry.checked = generation;
+            return Ok(entry.source.clone());
+        }
+        let source = match meta {
+            Some(_) => Some(Arc::new(self.read_source(path)?)),
+            None => None,
+        };
+        let entry = CachedFile { checked: generation, modified, source: source.clone() };
+        self.files.entries.insert(path.to_path_buf(), entry);
+        Ok(source)
+    }
+
+    fn read_source(&self, path: &Path) -> Result<Source> {
+        let bytes = std::fs::read(path).map_err(|e| Error::new(format!("ファイル「{}」を読めません: {e}", path.display())))?;
+        let text = String::from_utf8_lossy(bytes.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(&bytes)).into_owned();
+        let program = parse(&text, &|_| false).map_err(|e| self.locate_parse_error(e, Some(path), &text))?;
+        Ok(make_source(Some(path.to_path_buf()), text, program))
+    }
+
+    pub(crate) fn call(&mut self, name: &str, args: Vec<Value>, nargout: usize) -> Result<Vec<Value>> {
+        match self.resolve(name)? {
+            Some(Target::User(function, source)) => self.call_user(&function, source, args, nargout),
+            Some(Target::Script(source)) => {
+                if !args.is_empty() || nargout > 0 {
+                    bail!("「{name}」はスクリプトなので、引数や戻り値は使えません。");
+                }
+                self.run_script(source)?;
+                Ok(Vec::new())
+            }
+            Some(Target::Builtin(builtin)) => builtin(self, args, nargout),
+            None => bail!("変数または関数「{name}」が定義されていません。"),
+        }
+    }
+
+    fn call_single(&mut self, name: &str, args: Vec<Value>) -> Result<Value> {
+        match self.call(name, args, 1)?.into_iter().next() {
+            Some(v) => Ok(v),
+            None => bail!("関数「{name}」は値を返しません。"),
+        }
+    }
+
+    pub(crate) fn call_handle(&mut self, f: &FuncHandle, args: Vec<Value>, nargout: usize) -> Result<Vec<Value>> {
+        match f {
+            FuncHandle::Named { name, source } => {
+                if let Some(source) = source
+                    && let Some(Target::User(function, source)) = local_function(source, name)
+                {
+                    return self.call_user(&function, source, args, nargout);
+                }
+                self.call(name, args, nargout)
+            }
+            FuncHandle::Anonymous { def, captured, source } => {
+                if args.len() > def.params.len() {
+                    bail!("無名関数 {} の引数が多すぎます（{} 個まで）。", def.text, def.params.len());
+                }
+                let mut vars = captured.clone();
+                for (param, value) in def.params.iter().zip(args) {
+                    if param != "~" {
+                        vars.insert(param.clone(), value);
+                    }
+                }
+                let frame = Frame { vars, source: source.clone(), function: Some(def.text.clone()), nargin: 0, nargout };
+                self.enter(frame)?;
+                let result = stacker::maybe_grow(STACK_RED_ZONE, STACK_GROWTH, || self.eval_nargout(&def.body, nargout));
+                self.leave();
+                result
+            }
+        }
+    }
+
+    fn enter(&mut self, frame: Frame) -> Result<()> {
+        if self.frames.len() > MAX_DEPTH {
+            bail!("関数の呼び出しが深すぎます（{MAX_DEPTH} 段まで）。再帰が止まっていないかもしれません。");
+        }
+        self.frames.push(frame);
+        self.depth += 1;
+        Ok(())
+    }
+
+    fn leave(&mut self) -> Frame {
+        self.depth -= 1;
+        self.frames.pop().expect("enter した枠がある")
+    }
+
+    fn call_user(&mut self, f: &Function, source: Arc<Source>, args: Vec<Value>, nargout: usize) -> Result<Vec<Value>> {
+        if args.len() > f.params.len() {
+            bail!("「{}」の引数が多すぎます（{} 個まで）。", f.name, f.params.len());
+        }
+        if nargout > f.outputs.len() {
+            bail!("「{}」の出力が多すぎます（{} 個まで）。", f.name, f.outputs.len());
+        }
+        let nargin = args.len();
+        let mut vars = BTreeMap::new();
+        for (param, value) in f.params.iter().zip(args) {
+            if param != "~" {
+                vars.insert(param.clone(), value);
+            }
+        }
+        self.enter(Frame { vars, source, function: Some(f.name.clone()), nargin, nargout })?;
+        let result = stacker::maybe_grow(STACK_RED_ZONE, STACK_GROWTH, || self.exec_block(&f.body));
+        let frame = self.leave();
+        result?;
+        let mut outputs = Vec::new();
+        for (k, name) in f.outputs.iter().take(nargout.max(1)).enumerate() {
+            match frame.vars.get(name) {
+                Some(v) => outputs.push(v.clone()),
+                None if k < nargout => bail!("「{}」の出力「{name}」に値が設定されていません。", f.name),
+                None => break,
+            }
+        }
+        Ok(outputs)
+    }
+
+    fn run_script(&mut self, source: Arc<Source>) -> Result<()> {
+        let saved = std::mem::replace(&mut self.frame_mut().source, source.clone());
+        self.depth += 1;
+        let result = stacker::maybe_grow(STACK_RED_ZONE, STACK_GROWTH, || self.exec_block(&source.statements));
+        self.depth -= 1;
+        self.frame_mut().source = saved;
+        result.map(|_| ())
+    }
+
+    /// run('file.m')。スクリプトならそのまま実行し、関数ファイルなら引数なしで呼ぶ
+    pub(crate) fn run_file(&mut self, path: &Path) -> Result<()> {
+        let path = if path.is_absolute() { path.to_path_buf() } else { self.cwd.join(path) };
+        let path = if path.extension().is_none() { path.with_extension("m") } else { path };
+        let Some(source) = self.load_file(&path)? else {
+            bail!("ファイル「{}」がありません。", path.display());
+        };
+        if source.function_file {
+            let function = source.functions[0].clone();
+            self.call_user(&function, source, Vec::new(), 0)?;
+            return Ok(());
+        }
+        self.run_script(source)
+    }
+}
+
+// 無名関数の本体に出てくる名前
+fn free_names(expr: &Expr, out: &mut BTreeSet<String>) {
+    match expr {
+        Expr::Ident(name) => {
+            out.insert(name.clone());
+        }
+        Expr::Unary(_, a) | Expr::Postfix(_, a) | Expr::Field(a, _) => free_names(a, out),
+        Expr::Binary(_, a, b) => {
+            free_names(a, out);
+            free_names(b, out);
+        }
+        Expr::Range(a, step, b) => {
+            free_names(a, out);
+            if let Some(step) = step {
+                free_names(step, out);
+            }
+            free_names(b, out);
+        }
+        Expr::Matrix(rows) => rows.iter().flatten().for_each(|e| free_names(e, out)),
+        Expr::Apply(base, args) => {
+            free_names(base, out);
+            args.iter().for_each(|e| free_names(e, out));
+        }
+        Expr::AnonFn(def) => free_names(&def.body, out),
+        Expr::Num(_) | Expr::Str(_) | Expr::Colon | Expr::End | Expr::Tilde | Expr::FuncRef(_) => {}
+    }
+}
+
+// switch の case に合うか。文字は文字列として、数値はスカラーとして比べる
+fn switch_matches(subject: &Value, value: &Value) -> bool {
+    let (Value::Array(s), Value::Array(v)) = (subject, value) else { return false };
+    use crate::value::Class::Char;
+    match (s.class == Char, v.class == Char) {
+        (true, true) => s.to_text() == v.to_text(),
+        (false, false) => s.is_scalar() && v.is_scalar() && s.data[0] == v.data[0],
+        _ => false,
+    }
 }
 
 // 連結の結果の型。文字が混ざれば文字、すべて論理値なら論理値、ほかは数値
-fn concat_class(items: &[Array]) -> Class {
+fn concat_class(items: &[Array]) -> crate::value::Class {
+    use crate::value::Class;
     if items.iter().any(|a| a.class == Class::Char) {
         Class::Char
     } else if !items.is_empty() && items.iter().all(|a| a.class == Class::Logical) {
@@ -359,7 +967,7 @@ fn concat_class(items: &[Array]) -> Class {
     }
 }
 
-fn concat_h(items: Vec<Array>) -> Result<Array> {
+pub(crate) fn concat_h(items: Vec<Array>) -> Result<Array> {
     let class = concat_class(&items);
     let items: Vec<Array> = items.into_iter().filter(|a| !a.is_empty()).collect();
     let Some(first) = items.first() else { return Ok(Array::empty()) };
@@ -372,7 +980,7 @@ fn concat_h(items: Vec<Array>) -> Result<Array> {
     Ok(Array::new(class, rows, cols, data))
 }
 
-fn concat_v(items: Vec<Array>) -> Result<Array> {
+pub(crate) fn concat_v(items: Vec<Array>) -> Result<Array> {
     let class = concat_class(&items);
     let items: Vec<Array> = items.into_iter().filter(|a| !a.is_empty()).collect();
     let Some(first) = items.first() else { return Ok(Array::empty()) };
@@ -393,24 +1001,43 @@ fn concat_v(items: Vec<Array>) -> Result<Array> {
     Ok(Array::new(class, rows, cols, data))
 }
 
-/// 乱数（splitmix64）。rand の結果は MATLAB とは一致しない
+/// 乱数（splitmix64 と Box–Muller）。結果は MATLAB とは一致しない
 #[derive(Debug)]
-pub struct Rng(u64);
+pub struct Rng {
+    state: u64,
+    spare: Option<f64>,
+}
 
 impl Default for Rng {
     fn default() -> Self {
-        Self(0x853C_49E6_748F_EA9B)
+        Self::new(0)
     }
 }
 
 impl Rng {
+    pub fn new(seed: u64) -> Self {
+        Self { state: seed ^ 0x853C_49E6_748F_EA9B, spare: None }
+    }
+
+    /// (0, 1) の一様乱数
     pub fn uniform(&mut self) -> f64 {
-        self.0 = self.0.wrapping_add(0x9E37_79B9_7F4A_7C15);
-        let mut z = self.0;
+        self.state = self.state.wrapping_add(0x9E37_79B9_7F4A_7C15);
+        let mut z = self.state;
         z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
         z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
         z ^= z >> 31;
-        // (0, 1) の一様乱数
         ((z >> 11) as f64 + 0.5) / (1_u64 << 53) as f64
+    }
+
+    /// 標準正規分布の乱数
+    pub fn normal(&mut self) -> f64 {
+        if let Some(x) = self.spare.take() {
+            return x;
+        }
+        let (u, v) = (self.uniform(), self.uniform());
+        let r = (-2.0 * u.ln()).sqrt();
+        let theta = 2.0 * std::f64::consts::PI * v;
+        self.spare = Some(r * theta.sin());
+        r * theta.cos()
     }
 }

@@ -1,0 +1,141 @@
+// フォルダとファイルの組み込み関数（現在のフォルダ、検索パス、スクリプトの実行）。
+
+use std::path::{Path, PathBuf};
+
+use super::{Builtin, arity, none, one, text, texts};
+use crate::error::{Result, bail};
+use crate::interp::Interp;
+use crate::value::{Array, Value};
+
+pub(super) const TABLE: &[(&str, Builtin)] = &[
+    ("cd", cd),
+    ("pwd", pwd),
+    ("ls", ls),
+    ("dir", ls),
+    ("addpath", addpath),
+    ("rmpath", rmpath),
+    ("path", path),
+    ("run", run),
+];
+
+/// 現在のフォルダから見たパス（~ はホームフォルダ）
+pub(crate) fn resolve_path(interp: &Interp, path: &str) -> PathBuf {
+    let path = match path.strip_prefix("~") {
+        Some(rest) if rest.is_empty() || rest.starts_with(['/', '\\']) => {
+            let home = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE")).map(PathBuf::from);
+            match home {
+                Some(home) => home.join(rest.trim_start_matches(['/', '\\'])),
+                None => PathBuf::from(path),
+            }
+        }
+        _ => PathBuf::from(path),
+    };
+    if path.is_absolute() { path } else { interp.cwd.join(path) }
+}
+
+// 「..」や「.」を取り除いたパス（フォルダがあれば実際のパス）
+fn normalize(path: &Path) -> PathBuf {
+    path.canonicalize().map(strip_verbatim).unwrap_or_else(|_| path.to_path_buf())
+}
+
+// Windows の canonicalize が付ける「\\?\」を外す
+fn strip_verbatim(path: PathBuf) -> PathBuf {
+    match path.to_str().and_then(|s| s.strip_prefix(r"\\?\")) {
+        Some(rest) => PathBuf::from(rest),
+        None => path,
+    }
+}
+
+fn cd(interp: &mut Interp, args: Vec<Value>, nargout: usize) -> Result<Vec<Value>> {
+    arity("cd", &args, 0, 1)?;
+    if let Some(arg) = args.first() {
+        let dir = normalize(&resolve_path(interp, &text(arg, "cd のフォルダ")?));
+        interp.set_cwd(dir)?;
+    } else if nargout == 0 {
+        let cwd = interp.cwd.display().to_string();
+        interp.print(format!("{cwd}\n"));
+        return none();
+    }
+    if nargout > 0 {
+        return one(Array::text(&interp.cwd.display().to_string()));
+    }
+    none()
+}
+
+fn pwd(interp: &mut Interp, args: Vec<Value>, _: usize) -> Result<Vec<Value>> {
+    arity("pwd", &args, 0, 0)?;
+    // MATLAB と同じく、戻り値を受けなくても ans に入れて表示する
+    one(Array::text(&interp.cwd.display().to_string()))
+}
+
+fn ls(interp: &mut Interp, args: Vec<Value>, _: usize) -> Result<Vec<Value>> {
+    arity("ls", &args, 0, 1)?;
+    let dir = match args.first() {
+        Some(arg) => resolve_path(interp, &text(arg, "ls のフォルダ")?),
+        None => interp.cwd.clone(),
+    };
+    let entries = std::fs::read_dir(&dir).or_else(|e| bail!("フォルダ「{}」を読めません: {e}", dir.display()))?;
+    let mut names: Vec<String> = entries
+        .filter_map(|entry| entry.ok())
+        .map(|entry| {
+            let name = entry.file_name().to_string_lossy().into_owned();
+            if entry.file_type().is_ok_and(|t| t.is_dir()) { format!("{name}/") } else { name }
+        })
+        .filter(|name| !name.starts_with('.'))
+        .collect();
+    names.sort_by_key(|n| n.to_lowercase());
+    if !names.is_empty() {
+        interp.print(format!("{}\n\n", names.join("  ")));
+    }
+    none()
+}
+
+fn addpath(interp: &mut Interp, args: Vec<Value>, _: usize) -> Result<Vec<Value>> {
+    arity("addpath", &args, 1, usize::MAX)?;
+    for dir in texts("addpath", &args)? {
+        if dir == "-end" || dir == "-begin" {
+            continue;
+        }
+        let dir = normalize(&resolve_path(interp, &dir));
+        if !dir.is_dir() {
+            interp.warn(format!("フォルダ「{}」がありません。", dir.display()));
+            continue;
+        }
+        interp.search_path.retain(|p| p != &dir);
+        interp.search_path.insert(0, dir);
+    }
+    none()
+}
+
+fn rmpath(interp: &mut Interp, args: Vec<Value>, _: usize) -> Result<Vec<Value>> {
+    arity("rmpath", &args, 1, usize::MAX)?;
+    for dir in texts("rmpath", &args)? {
+        let dir = normalize(&resolve_path(interp, &dir));
+        interp.search_path.retain(|p| p != &dir);
+    }
+    none()
+}
+
+fn path(interp: &mut Interp, args: Vec<Value>, nargout: usize) -> Result<Vec<Value>> {
+    arity("path", &args, 0, 0)?;
+    let dirs: Vec<String> = interp.search_path.iter().map(|p| p.display().to_string()).collect();
+    if nargout > 0 {
+        let separator = if cfg!(windows) { ";" } else { ":" };
+        return one(Array::text(&dirs.join(separator)));
+    }
+    let mut s = String::from("検索パス（現在のフォルダの次に探す）:\n\n");
+    for dir in &dirs {
+        s.push_str(&format!("  {dir}\n"));
+    }
+    s.push('\n');
+    interp.print(s);
+    none()
+}
+
+fn run(interp: &mut Interp, args: Vec<Value>, _: usize) -> Result<Vec<Value>> {
+    arity("run", &args, 1, 1)?;
+    let file = text(&args[0], "run のファイル")?;
+    let path = resolve_path(interp, &file);
+    interp.run_file(&path)?;
+    none()
+}

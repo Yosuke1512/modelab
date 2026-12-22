@@ -1,5 +1,7 @@
 // 構文木
 
+use std::sync::Arc;
+
 use crate::error::Span;
 
 #[derive(Debug, Clone, PartialEq)]
@@ -22,6 +24,20 @@ pub enum Expr {
     Matrix(Vec<Vec<Expr>>),
     // f(x) か A(i, j)。どちらかは実行時に、名前が変数かどうかで決める
     Apply(Box<Expr>, Vec<Expr>),
+    // err.message（エラーの情報のフィールドだけを読める）
+    Field(Box<Expr>, String),
+    // @(x) x.^2
+    AnonFn(Arc<AnonFn>),
+    // @sin
+    FuncRef(String),
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct AnonFn {
+    pub params: Vec<String>,
+    pub body: Expr,
+    // 表示用の、書いたとおりの文字（@(x) x.^2）
+    pub text: String,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -86,7 +102,7 @@ impl BinOp {
 pub enum PostOp {
     // .'
     Transpose,
-    // '（実数だけなので、今は .' と同じ）
+    // '（共役転置）
     CTranspose,
 }
 
@@ -96,6 +112,8 @@ pub enum LValue {
     Index(String, Vec<Expr>),
 }
 
+pub type Block = Vec<Statement>;
+
 #[derive(Debug, Clone, PartialEq)]
 pub enum Stmt {
     Expr(Expr),
@@ -104,6 +122,15 @@ pub enum Stmt {
     MultiAssign(Vec<Option<String>>, Expr),
     // format long の形
     Command(String, Vec<String>),
+    If { branches: Vec<(Expr, Block)>, otherwise: Option<Block> },
+    For { var: String, iter: Expr, body: Block },
+    While { cond: Expr, body: Block },
+    // case {2, 3} のように、1 つの case に候補を並べられる
+    Switch { subject: Expr, cases: Vec<(Vec<Expr>, Block)>, otherwise: Option<Block> },
+    Try { body: Block, var: Option<String>, catch: Block },
+    Break,
+    Continue,
+    Return,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -112,4 +139,24 @@ pub struct Statement {
     pub span: Span,
     // 結果を表示するか（「;」で終わっていなければ表示する）
     pub display: bool,
+}
+
+/// function [y1, y2] = name(x1, x2) … end
+#[derive(Debug, Clone, PartialEq)]
+pub struct Function {
+    pub name: String,
+    // 「~」は受けない引数
+    pub params: Vec<String>,
+    pub outputs: Vec<String>,
+    pub body: Block,
+    pub span: Span,
+}
+
+/// 1 つの入力（コンソールの入力か、ファイル）を読んだもの
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct Program {
+    pub statements: Block,
+    pub functions: Vec<Arc<Function>>,
+    // 先頭が function で始まる（関数ファイル）
+    pub function_file: bool,
 }

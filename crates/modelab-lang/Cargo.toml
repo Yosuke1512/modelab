@@ -7,3 +7,5 @@ publish.workspace = true
 
 [dependencies]
 serde = { version = "1", features = ["derive"] }
+# 関数の再帰が深いときに、スタックを広げる
+stacker = "0.1"

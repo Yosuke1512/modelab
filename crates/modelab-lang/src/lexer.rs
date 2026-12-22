@@ -48,6 +48,8 @@ pub enum Tok {
     RBracket,
     LBrace,
     RBrace,
+    // err.message の「.」
+    Dot,
     Comma,
     Semicolon,
     Colon,
@@ -89,6 +91,7 @@ pub fn tokenize(src: &str, is_variable: &dyn Fn(&str) -> bool) -> Result<Vec<Tok
         groups: Vec::new(),
         is_variable,
         assigned: HashSet::new(),
+        function_header: false,
     };
     lexer.run()
 }
@@ -101,8 +104,10 @@ struct Lexer<'a> {
     // 開いているかっこの種類と位置
     groups: Vec<(u8, usize)>,
     is_variable: &'a dyn Fn(&str) -> bool,
-    // この入力の中で代入した名前（後ろの行でコマンド形式と取り違えないように）
+    // この入力の中で代入した名前と、関数の引数・for の変数の名前（後ろの行でコマンド形式と取り違えないように）
     assigned: HashSet<String>,
+    // function の行を読んでいる（引数と出力の名前を assigned に入れる）
+    function_header: bool,
 }
 
 impl Lexer<'_> {
@@ -362,6 +367,7 @@ impl Lexer<'_> {
             if self.in_matrix() {
                 self.push(Tok::Semicolon, start);
             } else if self.groups.is_empty() {
+                self.function_header = false;
                 self.push(Tok::Newline, start);
             }
             return Ok(());
@@ -374,9 +380,13 @@ impl Lexer<'_> {
             let tok = if word == "end" {
                 Tok::End
             } else if KEYWORDS.contains(&word.as_str()) {
+                if word == "function" {
+                    self.function_header = true;
+                }
                 Tok::Keyword(word)
             } else {
-                if self.at_statement_start() && self.followed_by_assign(end) {
+                let after_keyword = matches!(self.last(), Some(Tok::Keyword(k)) if k == "for" || k == "catch");
+                if self.function_header || after_keyword || (self.at_statement_start() && self.followed_by_assign(end)) {
                     self.assigned.insert(word.clone());
                 }
                 Tok::Ident(word)
@@ -406,8 +416,9 @@ impl Lexer<'_> {
             (b'.', b'\\') => (Tok::DotBackslash, 2),
             (b'.', b'^') => (Tok::DotCaret, 2),
             (b'.', b'\'') => (Tok::DotQuote, 2),
+            (b'.', _) if self.prev_ends_value() && n.is_ascii_alphabetic() => (Tok::Dot, 1),
             (b'.', _) => {
-                return Err(Error::at("構造体のフィールド（.）は使えません。", Span::new(start, start + 1)));
+                return Err(Error::at("「.」の使い方が正しくありません。", Span::new(start, start + 1)));
             }
             (b'=', b'=') => (Tok::EqEq, 2),
             (b'~', b'=') => (Tok::NotEq, 2),
