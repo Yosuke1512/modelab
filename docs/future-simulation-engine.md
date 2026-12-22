@@ -5,7 +5,7 @@
 
 ブロック線図を描いて、連続時間・離散時間・ハイブリッドのシステムを時間領域でシミュレーションする Windows デスクトップアプリ。Simulink や Xcos のブロック線図シミュレータに相当する部分を作る。
 
-- 名称（ModelLab）とファイルの拡張子（`.mlab`）は仮のもの。「15. 未決事項」を参照
+- ファイルの拡張子（`.mlab`）は仮のもの。「15. 未決事項」を参照
 - 2026-12-23 時点のドラフト。決まった事項と提案を分けて書く。提案には「（提案）」を付ける
 
 ## 0. 決定事項
@@ -90,21 +90,21 @@ Tauri アプリ
 Rust ライブラリ（GUI 非依存）
   model → expr → engine（compile / solver / blocks / sim） → io
       ↑                         ↑
-  コマンドライン（modellab）   Python パッケージ（PyO3）
+  コマンドライン（modelab）   Python パッケージ（PyO3）
 ```
 
 ### 3.3 ディレクトリ構成（提案）
 
 ```
-model-lab/
+modelab/
   docs/              # 仕様書、設計メモ
   crates/
-    mlab-model/      # モデルのデータ構造、JSON の読み書き、ファイル形式の版の移行
-    mlab-expr/       # 式言語（パーサー、評価器、行列演算）
-    mlab-engine/     # コンパイル、ソルバー、ブロックの実装、実行ループ、ログ
-    mlab-io/         # CSV、MAT（v5）
-    mlab-cli/        # コマンドライン
-    mlab-py/         # Python バインディング（PyO3 + maturin）
+    modelab-model/   # モデルのデータ構造、JSON の読み書き、ファイル形式の版の移行
+    modelab-expr/    # 式言語（パーサー、評価器、行列演算）
+    modelab-engine/  # コンパイル、ソルバー、ブロックの実装、実行ループ、ログ
+    modelab-io/      # CSV、MAT（v5）
+    modelab-cli/     # コマンドライン
+    modelab-py/      # Python バインディング（PyO3 + maturin）
   app/
     src/             # 画面（React + TypeScript）
     src-tauri/       # Tauri（Rust）
@@ -364,7 +364,7 @@ loop-canvas の操作を基本にし、Simulink を使ったことのある人�
 
 ```json
 {
-  "format": "modellab-model",
+  "format": "modelab-model",
   "version": 1,
   "name": "pid_loop",
   "settings": {
@@ -427,10 +427,10 @@ loop-canvas の操作を基本にし、Simulink を使ったことのある人�
 
 ### 11.1 Python API（v1.0）
 
-`pip install modellab` で入れる。Rust のライブラリを直接呼ぶので、アプリを起動しなくても動き、GUI と同じ結果になる。
+`pip install modelab` で入れる。Rust のライブラリを直接呼ぶので、アプリを起動しなくても動き、GUI と同じ結果になる。
 
 ```python
-import modellab as ml
+import modelab as ml
 
 m = ml.load("pid_loop.mlab")
 res = m.simulate(stop_time=10, params={"Kp": 2.0})
@@ -449,8 +449,8 @@ runs = m.sweep({"Kp": [1, 2, 4, 8]}, stop_time=10)
 ### 11.2 コマンドライン（v1.0）
 
 ```
-modellab run pid_loop.mlab --stop 10 --set Kp=2 --out result.mat
-modellab check pid_loop.mlab          # コンパイルだけを行い、診断を出す
+modelab run pid_loop.mlab --stop 10 --set Kp=2 --out result.mat
+modelab check pid_loop.mlab          # コンパイルだけを行い、診断を出す
 ```
 
 ## 12. 非機能要件
@@ -539,7 +539,7 @@ modellab check pid_loop.mlab          # コンパイルだけを行い、診断�
 
 | # | 項目 | 選択肢 | 提案 |
 |---|---|---|---|
-| 1 | 名称・拡張子 | — | 仮に ModelLab / `.mlab` |
+| 1 | 拡張子 | — | 仮に `.mlab` |
 | 2 | ライセンス | 公開しない / OSS（MIT・Apache-2.0、GPL） | 授業で配るなら OSS（MIT と Apache-2.0 のデュアル）。使えるライブラリにも影響する |
 | 3 | キャンバスの実装 | React Flow（loop-canvas の資産） / 自前の SVG / JointJS | React Flow。ブロックの回転と、信号線からの分岐ができるかをフェーズ 0 で確かめる |
 | 4 | 式言語の文法 | MATLAB の一部 / Scilab の一部 / 独自 | MATLAB の一部 |
