@@ -3,8 +3,11 @@
 export type Point = { x: number; y: number };
 export type Side = "left" | "right" | "top" | "bottom";
 
+// version 2 は loop-canvas の形式（version 1）に、サンプル時間 ts を足したもの。version 1 の図も読み込んで version 2 にする
 export type Diagram = {
-  version: 1;
+  version: 2;
+  // サンプル時間。なければ連続時間の図（ブロックの式の変数は s。離散時間の図では z）
+  ts?: number;
   nodes: DiagramNode[];
   wires: Wire[];
   // 文字パラメータ（K, T など）の数値。ボード線図で使う。ないものは 1 とみなす

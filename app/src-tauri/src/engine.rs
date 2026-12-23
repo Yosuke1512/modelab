@@ -23,6 +23,8 @@ pub struct EvalReply {
     pub clear_console: bool,
     pub variables: Vec<VarInfo>,
     pub cwd: String,
+    // open・edit で開くファイル
+    pub open: Vec<String>,
 }
 
 /// 画面に送る図。revision は更新のたびに増える（古いデータで上書きしないように）
@@ -302,6 +304,7 @@ fn evaluate(interp: &mut Interp, code: &str) -> Evaluated {
                 clear_console: false,
                 variables: interp.variables(),
                 cwd: interp.cwd().display().to_string(),
+                open: Vec::new(),
             };
             return Evaluated { reply, figures: Vec::new() };
         }
@@ -321,6 +324,7 @@ fn evaluate(interp: &mut Interp, code: &str) -> Evaluated {
         clear_console: outcome.clear_console,
         variables: interp.variables(),
         cwd: interp.cwd().display().to_string(),
+        open: outcome.open.iter().map(|p| p.display().to_string()).collect(),
     };
     Evaluated { reply, figures }
 }

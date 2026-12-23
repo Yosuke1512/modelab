@@ -17,6 +17,18 @@ describe("serializeDiagram / parseDiagram", () => {
     expect(() => parseDiagram(JSON.stringify(broken))).toThrow("parameters");
   });
 
+  it("loop-canvas の図（version 1）は version 2 として読み、サンプル時間も保存・読込する", () => {
+    expect(parseDiagram(JSON.stringify({ ...sampleDiagram, version: 1 }))).toEqual(sampleDiagram);
+    const discrete = { ...sampleDiagram, ts: 0.1 };
+    expect(parseDiagram(serializeDiagram(discrete))).toEqual(discrete);
+  });
+
+  it("キーの順を固定して書く（ノードの中のキーの順が違っても、同じ文字になる）", () => {
+    const shuffled = { ...sampleDiagram, nodes: sampleDiagram.nodes.map((n) => Object.fromEntries(Object.entries(n).reverse()) as typeof n) };
+    expect(serializeDiagram(shuffled)).toBe(serializeDiagram(sampleDiagram));
+    expect(serializeDiagram({ ...sampleDiagram, ts: 0.5 }).split("\n").slice(0, 3)).toEqual(["{", '  "version": 2,', '  "ts": 0.5,']);
+  });
+
   it("JSON でなければエラーにする", () => {
     expect(() => parseDiagram("not json")).toThrow("JSON ではありません");
   });
@@ -24,7 +36,8 @@ describe("serializeDiagram / parseDiagram", () => {
   it("形式が違えば、どこが不正かを示してエラーにする", () => {
     const broken = { ...sampleDiagram, nodes: [{ id: "x", kind: "unknown", position: { x: 0, y: 0 } }] };
     expect(() => parseDiagram(JSON.stringify(broken))).toThrow("nodes[0]");
-    expect(() => parseDiagram(JSON.stringify({ version: 2, nodes: [], wires: [] }))).toThrow("ファイル全体");
+    expect(() => parseDiagram(JSON.stringify({ version: 3, nodes: [], wires: [] }))).toThrow("ファイル全体");
+    expect(() => parseDiagram(JSON.stringify({ version: 2, ts: -1, nodes: [], wires: [] }))).toThrow("ts");
   });
 
   it("存在しないノードや、向きの合わないポートを参照する信号線はエラーにする", () => {

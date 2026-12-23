@@ -282,6 +282,25 @@
   pointer-events: none;
 }
 
+/* 文書がないとき・図を読み込んでいるとき・読み込めなかったときの文 */
+.ml-doc-message {
+  margin: auto;
+  padding: 24px;
+  max-width: 520px;
+  color: #666;
+  text-align: center;
+  line-height: 1.6;
+}
+
+.ml-doc-error {
+  color: #b00020;
+  white-space: pre-wrap;
+}
+
+.ml-doc-pane[data-active="false"] .ml-doc-message {
+  visibility: hidden;
+}
+
 /* ==== スクリプトエディタ ==== */
 
 .ml-editor {

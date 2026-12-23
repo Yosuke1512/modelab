@@ -3,8 +3,50 @@
 import { portDirection } from "./ports";
 import { SIDES, type Diagram, type DiagramNode, type Wire } from "./types";
 
+// キーの順を固定して書く（git で差分を読めるように。仕様書 12 章）。省いてよい値（式のないブロックの expr など）は書かない
+function nodeJson(node: DiagramNode): Record<string, unknown> {
+  const position = { x: node.position.x, y: node.position.y };
+  switch (node.kind) {
+    case "input":
+    case "output":
+      return { id: node.id, kind: node.kind, label: node.label, position };
+    case "block":
+      return {
+        id: node.id,
+        kind: node.kind,
+        symbol: node.symbol,
+        ...(node.expr !== undefined ? { expr: node.expr } : {}),
+        ...(node.ref !== undefined ? { ref: node.ref } : {}),
+        flipped: node.flipped,
+        position,
+      };
+    case "sum":
+      return { id: node.id, kind: node.kind, inputs: node.inputs.map((i) => ({ side: i.side, sign: i.sign })), outputSide: node.outputSide, position };
+    case "branch":
+      return { id: node.id, kind: node.kind, position };
+  }
+}
+
+function wireJson(wire: Wire): Record<string, unknown> {
+  return {
+    id: wire.id,
+    from: { nodeId: wire.from.nodeId, port: wire.from.port },
+    to: { nodeId: wire.to.nodeId, port: wire.to.port },
+    ...(wire.label !== undefined ? { label: wire.label } : {}),
+    ...(wire.waypoints ? { waypoints: wire.waypoints.map((p) => ({ x: p.x, y: p.y })) } : {}),
+  };
+}
+
 export function serializeDiagram(diagram: Diagram): string {
-  return `${JSON.stringify(diagram, null, 2)}\n`;
+  const parameters = diagram.parameters && Object.fromEntries(Object.entries(diagram.parameters).sort(([a], [b]) => a.localeCompare(b, "en")));
+  const json = {
+    version: 2,
+    ...(diagram.ts !== undefined ? { ts: diagram.ts } : {}),
+    nodes: diagram.nodes.map(nodeJson),
+    wires: diagram.wires.map(wireJson),
+    ...(parameters ? { parameters } : {}),
+  };
+  return `${JSON.stringify(json, null, 2)}\n`;
 }
 
 type Obj = Record<string, unknown>;
@@ -71,9 +113,11 @@ export function parseDiagram(text: string): Diagram {
   } catch {
     throw new Error("図のファイルとして読み込めません（JSON ではありません）");
   }
-  if (!isObj(json) || json.version !== 1 || !Array.isArray(json.nodes) || !Array.isArray(json.wires)) {
+  if (!isObj(json) || (json.version !== 1 && json.version !== 2) || !Array.isArray(json.nodes) || !Array.isArray(json.wires)) {
     fail("ファイル全体");
   }
+  const ts = json.ts;
+  if (ts !== undefined && !(typeof ts === "number" && Number.isFinite(ts) && ts > 0)) fail("ts（サンプル時間は正の数）");
 
   const parameters = json.parameters;
   if (
@@ -96,5 +140,11 @@ export function parseDiagram(text: string): Diagram {
     if (!to || portDirection(to, wire.to.port) !== "in") fail(`wires[${i}].to`);
   });
 
-  return { version: 1, nodes, wires, ...(parameters ? { parameters: parameters as Record<string, number> } : {}) };
+  return {
+    version: 2,
+    ...(ts !== undefined ? { ts: ts as number } : {}),
+    nodes,
+    wires,
+    ...(parameters ? { parameters: parameters as Record<string, number> } : {}),
+  };
 }

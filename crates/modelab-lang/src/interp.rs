@@ -63,6 +63,8 @@ pub struct EvalOutcome {
     pub clear_console: bool,
     // 変わった図（図ごとに最後の出来事だけ）
     pub figures: Vec<FigureEvent>,
+    // open・edit で開くよう頼まれたファイル（画面が文書のタブで開く）
+    pub open: Vec<PathBuf>,
 }
 
 /// 変数ブラウザの 1 行
@@ -121,6 +123,7 @@ pub struct Interp {
     out: Vec<Output>,
     pub(crate) clear_console: bool,
     pub(crate) figure_events: Vec<FigureEvent>,
+    pub(crate) open_requests: Vec<PathBuf>,
     // 添字の中の end の値（入れ子の添字ごと）
     end_stack: Vec<usize>,
     pub(crate) cwd: PathBuf,
@@ -176,6 +179,7 @@ impl Interp {
             out: Vec::new(),
             clear_console: false,
             figure_events: Vec::new(),
+            open_requests: Vec::new(),
             end_stack: Vec::new(),
             cwd: std::env::current_dir().unwrap_or_else(|_| PathBuf::from(".")),
             search_path: Vec::new(),
@@ -297,6 +301,7 @@ impl Interp {
             error: result.err(),
             clear_console: std::mem::take(&mut self.clear_console),
             figures: figures.into_values().collect(),
+            open: std::mem::take(&mut self.open_requests),
         }
     }
 

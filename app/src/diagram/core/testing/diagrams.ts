@@ -22,7 +22,7 @@ export const sum = (id: string, signs: string): DiagramNode => ({
 // 例: "r>s.in0", "s>g"。末尾に "#ラベル" を付けるとラベルになる（例: "s>g#E(s)"）
 export function diagramOf(nodes: DiagramNode[], wires: string[]): Diagram {
   return {
-    version: 1,
+    version: 2,
     nodes,
     wires: wires.map((spec, i) => {
       const [route, label] = spec.split("#");

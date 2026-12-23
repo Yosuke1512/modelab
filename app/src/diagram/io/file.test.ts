@@ -1,22 +1,28 @@
 import { describe, expect, it } from "vitest";
-import { baseName, withJsonExtension } from "./file";
+import { baseName, isDiagramPath, withDiagramExtension } from "./file";
 
-describe("withJsonExtension", () => {
-  it("拡張子がなければ .json を付ける", () => {
-    expect(withJsonExtension("feedback")).toBe("feedback.json");
-    expect(withJsonExtension(" feedback.JSON ")).toBe("feedback.JSON");
+describe("withDiagramExtension", () => {
+  it("拡張子がなければ .mld を付ける", () => {
+    expect(withDiagramExtension("feedback")).toBe("feedback.mld");
+    expect(withDiagramExtension(" feedback.MLD ")).toBe("feedback.MLD");
   });
 
   it("空なら undefined", () => {
-    expect(withJsonExtension("  ")).toBeUndefined();
+    expect(withDiagramExtension("  ")).toBeUndefined();
   });
 });
 
-describe("baseName", () => {
+describe("baseName / isDiagramPath", () => {
   it("拡張子を除く", () => {
-    expect(baseName("feedback.json")).toBe("feedback");
+    expect(baseName("feedback.mld")).toBe("feedback");
     expect(baseName("v1.2.json")).toBe("v1.2");
-    expect(baseName(".json")).toBe("diagram");
+    expect(baseName(".mld")).toBe("diagram");
+  });
+
+  it("図のファイル（.mld と loop-canvas の .json）か", () => {
+    expect(isDiagramPath("/a/loop.mld")).toBe(true);
+    expect(isDiagramPath("C:\\a\\loop.JSON")).toBe(true);
+    expect(isDiagramPath("/a/run.m")).toBe(false);
   });
 });
 

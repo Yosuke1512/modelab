@@ -12,6 +12,8 @@ type Props = {
   refreshToken: number;
   onChangeDir: (path: string) => void;
   onOpenFile: (path: string) => void;
+  // 空の図のファイルを作って開く
+  onCreateDiagram: (path: string) => Promise<void>;
   // コンソールでコマンドを実行する（MAT の読み込みなど）
   onRun: (code: string) => void;
 };
@@ -34,13 +36,14 @@ function kindOf(entry: DirEntry): string {
   if (ext === "m") return "script";
   if (ext === "mat") return "data";
   if (ext === "csv" || ext === "txt") return "text";
-  if (ext === "mld") return "diagram";
+  // loop-canvas の図（.json）も、図として開く
+  if (ext === "mld" || ext === "json") return "diagram";
   return "file";
 }
 
 const ICONS: Record<string, string> = { folder: "📁", script: "📄", data: "🗃", text: "🗒", diagram: "🔷", file: "・" };
 
-export function FolderPanel({ cwd, refreshToken, onChangeDir, onOpenFile, onRun }: Props) {
+export function FolderPanel({ cwd, refreshToken, onChangeDir, onOpenFile, onCreateDiagram, onRun }: Props) {
   const [entries, setEntries] = useState<DirEntry[]>([]);
   const [error, setError] = useState<string>();
   const [selected, setSelected] = useState<string>();
@@ -78,6 +81,18 @@ export function FolderPanel({ cwd, refreshToken, onChangeDir, onOpenFile, onRun 
       await createFile(joinPath(cwd, file));
       reload();
       if (file.endsWith(".m")) onOpenFile(joinPath(cwd, file));
+    } catch (e) {
+      report(e);
+    }
+  };
+
+  const newDiagram = async () => {
+    const name = window.prompt("新しい図の名前", "untitled.mld");
+    if (!name) return;
+    const file = /\.mld$/i.test(name) ? name : `${name}.mld`;
+    try {
+      await onCreateDiagram(joinPath(cwd, file));
+      reload();
     } catch (e) {
       report(e);
     }
@@ -121,7 +136,7 @@ export function FolderPanel({ cwd, refreshToken, onChangeDir, onOpenFile, onRun 
   const open = (entry: DirEntry) => {
     if (entry.isDir) onChangeDir(entry.path);
     else if (kindOf(entry) === "data") load(entry);
-    else if (kindOf(entry) === "script" || kindOf(entry) === "text") onOpenFile(entry.path);
+    else if (["script", "text", "diagram"].includes(kindOf(entry))) onOpenFile(entry.path);
   };
 
   const showMenu = (event: MouseEvent, entry?: DirEntry) => {
@@ -129,6 +144,7 @@ export function FolderPanel({ cwd, refreshToken, onChangeDir, onOpenFile, onRun 
     event.stopPropagation();
     const common: MenuItem[] = [
       { label: "新しいスクリプト", onSelect: () => void newFile() },
+      { label: "新しい図", onSelect: () => void newDiagram() },
       { label: "新しいフォルダ", onSelect: () => void newFolder() },
       { label: "読み直す", onSelect: reload },
     ];
@@ -137,7 +153,7 @@ export function FolderPanel({ cwd, refreshToken, onChangeDir, onOpenFile, onRun 
       ? [
           kind === "data"
             ? { label: "読み込む（load）", onSelect: () => load(entry) }
-            : { label: entry.isDir ? "開く（このフォルダへ移動）" : "開く", onSelect: () => open(entry), disabled: !entry.isDir && !["script", "text"].includes(kind ?? "") },
+            : { label: entry.isDir ? "開く（このフォルダへ移動）" : "開く", onSelect: () => open(entry), disabled: !entry.isDir && !["script", "text", "diagram"].includes(kind ?? "") },
           ...(kind === "text" ? [{ label: "変数に読み込む（readmatrix）", onSelect: () => readTable(entry) }] : []),
           { label: "名前の変更", onSelect: () => void rename(entry) },
           { label: "ごみ箱に入れる", onSelect: () => void remove(entry), danger: true },

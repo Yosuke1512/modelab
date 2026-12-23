@@ -16,6 +16,8 @@ export type EvalReply = {
   clearConsole: boolean;
   variables: VarInfo[];
   cwd: string;
+  // open・edit で開くファイル
+  open: string[];
 };
 // 実行中に送られる出力のかたまり。seq は 0 から順に増える
 export type OutputChunk = { seq: number; items: OutputItem[] };

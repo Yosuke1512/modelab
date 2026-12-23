@@ -3,7 +3,6 @@
 // ブロックの中身を設計した子の図のファイル（親の図と同じフォルダにある）を開くのに使う。
 // フォルダを選ぶときに読み書きの許可をもらうので、中のファイルは確認なしに読み書きできる。
 
-import { withJsonExtension } from "./file";
 
 // File System Access API のフォルダを選ぶダイアログ（TypeScript の DOM 型にはまだ含まれていない）
 type DirectoryPicker = (options: { id?: string; mode?: "read" | "readwrite" }) => Promise<FileSystemDirectoryHandle>;
@@ -60,6 +59,13 @@ export function folderNameInFolder(text: string): string | undefined {
   const name = text.trim();
   if (!name || /[\\/]/.test(name) || name.startsWith(".")) return undefined;
   return name;
+}
+
+// ".json" で終わるようにする。空なら undefined（loop-canvas の作業フォルダの形。段階 5 のサブシステムで .mld に作り直す）
+function withJsonExtension(name: string): string | undefined {
+  const trimmed = name.trim();
+  if (!trimmed) return undefined;
+  return /\.json$/i.test(trimmed) ? trimmed : `${trimmed}.json`;
 }
 
 // フォルダの中の図のファイル名として使える形にする（.json を付ける。そのフォルダのファイルだけを扱う）。使えなければ undefined

@@ -3,7 +3,7 @@ import { addNode } from "./edit";
 import { createNode, nextId } from "./factory";
 import type { Diagram } from "./types";
 
-const empty: Diagram = { version: 1, nodes: [], wires: [] };
+const empty: Diagram = { version: 2, nodes: [], wires: [] };
 const origin = { x: 0, y: 0 };
 
 describe("nextId", () => {

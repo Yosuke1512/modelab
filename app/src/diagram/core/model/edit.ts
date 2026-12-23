@@ -87,7 +87,7 @@ export const parameterOf = (diagram: Diagram, name: string): number =>
 // 要素と信号線が編集されておらず、パラメータの値も同じか
 export function isSameDiagram(a: Diagram, b: Diagram): boolean {
   if (a === b) return true;
-  if (a.nodes !== b.nodes || a.wires !== b.wires) return false;
+  if (a.nodes !== b.nodes || a.wires !== b.wires || a.ts !== b.ts) return false;
   const names = [...Object.keys(a.parameters ?? {}), ...Object.keys(b.parameters ?? {})];
   return names.every((name) => parameterOf(a, name) === parameterOf(b, name));
 }

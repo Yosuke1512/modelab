@@ -2,7 +2,7 @@ import type { Diagram } from "./types";
 
 // 動作確認用のフィードバック系: Y/R = G/(1+GH)
 export const sampleDiagram: Diagram = {
-  version: 1,
+  version: 2,
   nodes: [
     { id: "r", kind: "input", label: "R(s)", position: { x: 0, y: 0 } },
     {

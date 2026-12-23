@@ -144,3 +144,26 @@ fn writes_mat_for_scipy() {
     let fixture = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/scipy_v5.mat");
     run(&mut interp, &format!("load('{}', 's'); S = s; save modelab_v5.mat S -append", fixture.display()));
 }
+
+#[test]
+fn open_and_edit() {
+    let dir = temp_dir();
+    std::fs::write(dir.join("loop.mld"), "{}").unwrap();
+    std::fs::write(dir.join("run.m"), "x = 1;").unwrap();
+    std::fs::write(dir.join("data.csv"), "1,2").unwrap();
+    let mut interp = interp_in(&dir);
+    // 開くファイルは、実行の結果で画面に渡す（拡張子を省くと .m、.mld の順に探す）
+    let outcome = interp.eval("open loop.mld; open('run'); open loop");
+    assert!(outcome.error.is_none(), "{:?}", outcome.error);
+    let names: Vec<String> = outcome.open.iter().map(|p| p.file_name().unwrap().to_string_lossy().into_owned()).collect();
+    assert_eq!(names, ["loop.mld", "run.m", "loop.mld"]);
+    assert!(outcome.open.iter().all(|p| p.is_absolute()));
+    assert!(interp.eval("x = 1;").open.is_empty());
+    assert!(interp.eval("open none.mld").error.unwrap().message.contains("ありません"));
+    assert!(interp.eval("open data.csv").error.unwrap().message.contains("スクリプト（.m）と図（.mld）"));
+    // edit はなければ空のファイルを作る
+    let outcome = interp.eval("edit newscript");
+    assert!(outcome.error.is_none());
+    assert_eq!(std::fs::read_to_string(dir.join("newscript.m")).unwrap(), "");
+    assert_eq!(outcome.open.len(), 1);
+}

@@ -1,7 +1,7 @@
 // 画面上端のヘッダに並べる操作（ファイル、編集、要素の追加、画像の書き出し）。
 // スマホの画面（compact）では 1 行に収まるよう、元に戻す・やり直す以外は「追加」と「その他」のメニューにまとめる。
 
-import type { ComponentType } from "react";
+import { useEffect, useState, type ComponentType } from "react";
 import type { NodeKind } from "../../core/model/types";
 import {
   IconBlock,
@@ -50,7 +50,64 @@ type Props = {
   onSave: () => void;
   onSaveAs: () => void;
   onExport: (format: "svg" | "png") => void;
+  // 図のサンプル時間（なければ連続時間の図）と、その変更
+  ts?: number;
+  onChangeTs?: (ts: number | undefined) => void;
 };
+
+// 離散時間にしたときの、初めのサンプル時間
+const DEFAULT_TS = 0.1;
+
+// サンプル時間の入力欄。Enter か、欄から離れたときに確定する（正の数でなければ元に戻す）
+function SampleTimeInput({ value, onCommit }: { value: number; onCommit: (ts: number) => void }) {
+  const [text, setText] = useState(String(value));
+  useEffect(() => setText(String(value)), [value]);
+  const commit = () => {
+    const ts = Number(text);
+    if (text.trim() !== "" && Number.isFinite(ts) && ts > 0) {
+      if (ts !== value) onCommit(ts);
+    } else {
+      setText(String(value));
+    }
+  };
+  return (
+    <input
+      className="lc-ts-input"
+      aria-label="サンプル時間 Ts [s]"
+      title="サンプル時間 Ts [s]"
+      value={text}
+      onChange={(e) => setText(e.target.value)}
+      onBlur={commit}
+      onKeyDown={(e) => {
+        if (e.key === "Enter") commit();
+        if (e.key === "Escape") setText(String(value));
+      }}
+    />
+  );
+}
+
+// 連続時間（s）か離散時間（z）か
+function TimeDomain({ ts, onChange }: { ts?: number; onChange: (ts: number | undefined) => void }) {
+  return (
+    <div className="lc-toolbar-group" role="group" aria-label="時間">
+      <select
+        value={ts === undefined ? "s" : "z"}
+        aria-label="連続時間か離散時間か"
+        title="ブロックの式の変数（連続時間は s、離散時間は z）"
+        onChange={(e) => onChange(e.target.value === "s" ? undefined : DEFAULT_TS)}
+      >
+        <option value="s">連続時間 (s)</option>
+        <option value="z">離散時間 (z)</option>
+      </select>
+      {ts !== undefined && (
+        <label className="lc-ts">
+          Ts
+          <SampleTimeInput value={ts} onCommit={onChange} />
+        </label>
+      )}
+    </div>
+  );
+}
 
 export function Toolbar({
   canUndo,
@@ -66,6 +123,8 @@ export function Toolbar({
   onSave,
   onSaveAs,
   onExport,
+  ts,
+  onChangeTs,
 }: Props) {
   const fileItems: MenuItem[] = [
     ...(onOpen ? [{ label: "開く", icon: IconFolder, onSelect: onOpen }] : []),
@@ -83,7 +142,6 @@ export function Toolbar({
   const title = (
     <div className="lc-toolbar-title">
       <LogoMark />
-      {!compact && <span className="lc-app-name">loop-canvas</span>}
       <span className="lc-file-name" title="「上書き保存」の保存先">
         <span className="lc-file-name-text">{fileName}</span>
         {dirty && <span className="lc-file-dirty" role="img" aria-label="未保存の変更あり" title="保存していない変更があります" />}
@@ -152,6 +210,8 @@ export function Toolbar({
       <div className="lc-toolbar-group" role="group" aria-label="編集">
         {history}
       </div>
+
+      {onChangeTs && <TimeDomain ts={ts} onChange={onChangeTs} />}
 
       <div className="lc-toolbar-group" role="group" aria-label="要素の追加">
         <span className="lc-toolbar-label">追加</span>

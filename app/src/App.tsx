@@ -1,14 +1,13 @@
 // メインウィンドウ。左に現在のフォルダ、中央の上に文書（ブロック線図・スクリプト・行列エディタ）のタブ、
 // 中央の下にコンソール、右に変数ブラウザを並べる（MATLAB のデスクトップと同じ並び）。ペインの境はドラッグで動かせる。
 
-import { ReactFlowProvider } from "@xyflow/react";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { baseName, evaluate, getCwd, setCwd as changeDir, type EvalReply, type VarInfo } from "./backend";
+import { baseName, createFile, evaluate, getCwd, setCwd as changeDir, writeTextFile, type EvalReply, type VarInfo } from "./backend";
 import { Console, type ConsoleHandle } from "./console/Console";
-import { sampleDiagram } from "./diagram/core/model/sample";
-import { DEFAULT_FILE_NAME } from "./diagram/io/file";
+import { serializeDiagram } from "./diagram/core/model/serialize";
+import { DEFAULT_FILE_NAME, isDiagramPath } from "./diagram/io/file";
 import { ARROW_MARKERS } from "./diagram/render/svg";
-import { Editor } from "./diagram/ui/Editor";
+import { DiagramDocument, EMPTY_DIAGRAM } from "./documents/DiagramDocument";
 import { DocumentArea, type Doc } from "./documents/DocumentArea";
 import { ScriptEditor, type ScriptEditorHandle } from "./editor/ScriptEditor";
 import { FolderPanel } from "./folder/FolderPanel";
@@ -16,7 +15,8 @@ import { Splitter, usePaneSizes } from "./layout/Splitter";
 import { MatrixEditor } from "./workspace/MatrixEditor";
 import { VariableBrowser } from "./workspace/VariableBrowser";
 
-const DIAGRAM: Doc = { id: "diagram", kind: "diagram", title: "ブロック線図（サンプル）" };
+// 変数の名前として使える文字の並び（loop-canvas の文字パラメータをワークスペースに入れるとき）
+const IDENTIFIER = /^[A-Za-z][A-Za-z0-9_]*$/;
 
 export function App() {
   const [toolbarSlot, setToolbarSlot] = useState<HTMLElement | null>(null);
@@ -24,8 +24,13 @@ export function App() {
   const [cwd, setCwd] = useState("");
   // 実行のたびに増やす（行列エディタと現在のフォルダを読み直す合図）
   const [version, setVersion] = useState(0);
-  const [docs, setDocs] = useState<Doc[]>([DIAGRAM]);
-  const [activeId, setActiveId] = useState(DIAGRAM.id);
+  const [docs, setDocs] = useState<Doc[]>([]);
+  const [activeId, setActiveId] = useState("");
+  // 新しい図の文書の番号
+  const nextDiagram = useRef(1);
+  // 開いている文書（コールバックの中で、今の一覧を見るため）
+  const docsRef = useRef(docs);
+  docsRef.current = docs;
   const [dirty, setDirty] = useState<ReadonlySet<string>>(new Set());
   const consoleRef = useRef<ConsoleHandle>(null);
   const editors = useRef(new Map<string, ScriptEditorHandle>());
@@ -38,10 +43,13 @@ export function App() {
     void getCwd().then(setCwd);
   }, []);
 
+  // open・edit で頼まれたファイルを開く（openFile はこの後で作るので、ref で呼ぶ）
+  const openFileRef = useRef<(path: string) => void>(() => {});
   const onReply = useCallback((reply: EvalReply) => {
     setVariables(reply.variables);
     setCwd(reply.cwd);
     setVersion((v) => v + 1);
+    for (const path of reply.open) openFileRef.current(path);
   }, []);
 
   const run = useCallback((code: string, echo?: string) => consoleRef.current?.run(code, echo) ?? Promise.resolve(undefined), []);
@@ -76,6 +84,55 @@ export function App() {
     else pendingLine.current.set(id, line);
   }, []);
 
+  // 図を開く。path がなければ新しい図。同じファイルの図がもう開いていれば、そのタブに移る
+  const openDiagram = useCallback((path?: string) => {
+    const open = path && docsRef.current.find((d) => d.kind === "diagram" && (d.path === path || d.source === path));
+    if (open) {
+      setActiveId(open.id);
+      return;
+    }
+    const id = `diagram:${nextDiagram.current++}`;
+    const doc: Doc = path ? { id, kind: "diagram", source: path, path, title: baseName(path) } : { id, kind: "diagram", title: DEFAULT_FILE_NAME };
+    setDocs((prev) => [...prev, doc]);
+    setActiveId(id);
+  }, []);
+
+  // ファイルを種類に合わせて開く（図は図のエディタ、ほかはスクリプトのエディタ）
+  const openFile = useCallback((path: string, line?: number) => (isDiagramPath(path) ? openDiagram(path) : openScript(path, line)), [openDiagram, openScript]);
+  openFileRef.current = openFile;
+
+  // 現在のフォルダに、空の図のファイルを作って開く
+  const createDiagram = useCallback(
+    async (path: string) => {
+      await createFile(path);
+      await writeTextFile(path, serializeDiagram(EMPTY_DIAGRAM));
+      setVersion((v) => v + 1);
+      openDiagram(path);
+    },
+    [openDiagram],
+  );
+
+  // 図を保存した先が変わったら、タブの名前と、開いているファイルの覚えを変える
+  // （エディタは描画のたびに知らせてくるので、変わったときだけ状態を変える）
+  const setDiagramFile = useCallback((id: string, name: string, path?: string) => {
+    const doc = docsRef.current.find((d) => d.id === id);
+    if (doc?.kind !== "diagram" || (doc.title === name && doc.path === path)) return;
+    setDocs((prev) => prev.map((d) => (d.id === id && d.kind === "diagram" ? { ...d, title: name, path } : d)));
+    if (path !== doc.path) setVersion((v) => v + 1);
+  }, []);
+
+  // loop-canvas の図の文字パラメータの値を、ワークスペースの変数にするか聞く
+  const offerParameters = useCallback(
+    (values: Record<string, number>) => {
+      const entries = Object.entries(values).filter(([name]) => IDENTIFIER.test(name));
+      if (entries.length === 0) return;
+      const list = entries.map(([name, value]) => `${name} = ${value}`).join("、");
+      if (!window.confirm(`この図（loop-canvas の図）には、文字パラメータの値があります（${list}）。ワークスペースの変数にしますか？`)) return;
+      void runSilently(entries.map(([name, value]) => `${name} = ${value};`).join(" "));
+    },
+    [runSilently],
+  );
+
   const openMatrix = useCallback((name: string) => {
     const id = `matrix:${name}`;
     setDocs((prev) => (prev.some((d) => d.id === id) ? prev : [...prev, { id, kind: "matrix", name, title: name }]));
@@ -84,14 +141,14 @@ export function App() {
 
   const closeDoc = (id: string) => {
     const doc = docs.find((d) => d.id === id);
-    if (!doc || doc.kind === "diagram") return;
+    if (!doc) return;
     if (dirty.has(id) && !window.confirm(`${doc.title} に保存していない変更があります。保存せずに閉じますか？`)) return;
     const index = docs.findIndex((d) => d.id === id);
     const next = docs.filter((d) => d.id !== id);
     setDocs(next);
     setDocDirty(id, false);
     editors.current.delete(id);
-    if (activeId === id) setActiveId(next[Math.max(0, index - 1)].id);
+    if (activeId === id) setActiveId(next[Math.max(0, index - 1)]?.id ?? "");
   };
 
   const onChangeDir = async (path: string) => {
@@ -115,11 +172,15 @@ export function App() {
     switch (doc.kind) {
       case "diagram":
         return (
-          <div className="lc-panes">
-            <ReactFlowProvider>
-              <Editor initialDiagram={sampleDiagram} initialFile={{ name: DEFAULT_FILE_NAME }} active={active} toolbarSlot={toolbarSlot} variablesSlot={null} />
-            </ReactFlowProvider>
-          </div>
+          <DiagramDocument
+            source={doc.source}
+            cwd={cwd}
+            active={active}
+            toolbarSlot={toolbarSlot}
+            onDirtyChange={(isDirty) => setDocDirty(doc.id, isDirty)}
+            onFileChange={(file) => setDiagramFile(doc.id, file.name, file.path)}
+            onParameters={offerParameters}
+          />
         );
       case "script":
         return (
@@ -161,7 +222,8 @@ export function App() {
             cwd={cwd}
             refreshToken={version}
             onChangeDir={(path) => void onChangeDir(path)}
-            onOpenFile={(path) => openScript(path)}
+            onOpenFile={(path) => openFile(path)}
+            onCreateDiagram={createDiagram}
             onRun={(code) => void run(code)}
           />
         </aside>

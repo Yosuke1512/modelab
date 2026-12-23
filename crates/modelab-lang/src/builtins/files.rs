@@ -16,6 +16,8 @@ pub(super) const TABLE: &[(&str, Builtin)] = &[
     ("rmpath", rmpath),
     ("path", path),
     ("run", run),
+    ("open", open),
+    ("edit", edit),
 ];
 
 /// 現在のフォルダから見たパス（~ はホームフォルダ）
@@ -137,5 +139,51 @@ fn run(interp: &mut Interp, args: Vec<Value>, _: usize) -> Result<Vec<Value>> {
     let file = text(&args[0], "run のファイル")?;
     let path = resolve_path(interp, &file);
     interp.run_file(&path)?;
+    none()
+}
+
+// 文書のタブで開けるファイルの種類（スクリプト・関数と、ブロック線図）
+fn openable(path: &Path) -> bool {
+    path.extension().is_some_and(|e| ["m", "mld", "json"].iter().any(|x| e.eq_ignore_ascii_case(x)))
+}
+
+// open file: スクリプト（.m）はエディタ、図（.mld、loop-canvas の .json）は図のエディタで開く。拡張子を省くと .m、.mld の順に探す
+fn open(interp: &mut Interp, args: Vec<Value>, _: usize) -> Result<Vec<Value>> {
+    arity("open", &args, 1, 1)?;
+    let name = text(&args[0], "open のファイル")?;
+    let mut path = resolve_path(interp, &name);
+    if !path.exists()
+        && path.extension().is_none()
+        && let Some(found) = ["m", "mld"].iter().map(|e| path.with_extension(e)).find(|p| p.exists())
+    {
+        path = found;
+    }
+    if !path.is_file() {
+        bail!("ファイル「{}」がありません。", path.display());
+    }
+    if !openable(&path) {
+        bail!("open で開けるのは、スクリプト（.m）と図（.mld）です（{}）。", path.display());
+    }
+    interp.open_requests.push(normalize(&path));
+    none()
+}
+
+// edit file: スクリプトをエディタで開く（拡張子を省くと .m）。なければ空のファイルを作る
+fn edit(interp: &mut Interp, args: Vec<Value>, _: usize) -> Result<Vec<Value>> {
+    arity("edit", &args, 1, 1)?;
+    let name = text(&args[0], "edit のファイル")?;
+    let mut path = resolve_path(interp, &name);
+    if path.extension().is_none() {
+        path = path.with_extension("m");
+    }
+    if !openable(&path) {
+        bail!("edit で開けるのは、スクリプト（.m）と図（.mld）です（{}）。", path.display());
+    }
+    if !path.exists()
+        && let Err(e) = std::fs::write(&path, "")
+    {
+        bail!("ファイル「{}」を作れません（{e}）。", path.display());
+    }
+    interp.open_requests.push(normalize(&path));
     none()
 }

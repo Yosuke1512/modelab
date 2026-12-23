@@ -16,6 +16,7 @@ const reply = (streamed: number, output: OutputItem[] = []): EvalReply => ({
   clearConsole: false,
   variables: [],
   cwd: "/",
+  open: [],
 });
 
 describe("StreamAssembler", () => {

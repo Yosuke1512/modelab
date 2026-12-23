@@ -22,8 +22,7 @@ import { createNode } from "../core/model/factory";
 import { parseDiagram, serializeDiagram } from "../core/model/serialize";
 import type { BlockNode, Diagram, NodeKind, Point } from "../core/model/types";
 import { changedParameters, type ParameterValues } from "../core/parameters";
-import { downloadBlob } from "../io/download";
-import { baseName, openFile, readFile, saveFile, saveFileAs, type DiagramFile } from "../io/file";
+import { baseName, exportFile, readFile, saveFile, saveFileAs, type DiagramFile } from "../io/file";
 import { svgToPng } from "../io/png";
 import { diagramToSvg } from "../io/svg";
 import { PAPER } from "../render/svg";
@@ -47,13 +46,13 @@ import { useUndoRedoShortcuts } from "./state/useUndoRedoShortcuts";
 import { useUnsavedChangesWarning } from "./state/useUnsavedChangesWarning";
 
 // 外から、このペインを操作するための窓口。
-// apply: 図を編集する（子の図を保存したときに、親の図のブロックの式を更新する）。open: 作業フォルダの一覧で選んだファイルを開く
+// apply: 図を編集する（子の図を保存したときに、親の図のブロックの式を更新する）。open: ファイルを開いて、今の図と置き換える
 // diagram: いまの図。syncParameters: 結び付いた別の図で変わったパラメータの値を入れる
 export type EditorHandle = {
   diagram: Diagram;
   syncParameters: (values: ParameterValues) => void;
   apply: (edit: (diagram: Diagram) => Diagram) => void;
-  open: (file: FileSystemFileHandle) => void;
+  open: (path: string) => void;
 };
 
 type Props = {
@@ -62,8 +61,8 @@ type Props = {
   // ファイルに保存してある図（initialDiagram と違うとき。違いは未保存の変更になる）
   initialSaved?: Diagram;
   initialFile: DiagramFile;
-  // 作業フォルダ。あればファイルは一覧から開くので「開く」は出さず、名前を付けて保存のダイアログはここで開く
-  folder?: FileSystemDirectoryHandle;
+  // 現在のフォルダ。まだ保存先のない図の、保存のダイアログはここで開く（ファイルは現在のフォルダの一覧から開く）
+  folder?: string;
   // 表示しているか（タブで選んでいるか）
   active: boolean;
   // ヘッダの中の、操作ボタンを置く場所
@@ -221,13 +220,11 @@ export function Editor({
     active,
   );
 
-  // source がなければ、開くダイアログで選んでもらう
-  const open = async (source?: FileSystemFileHandle) => {
+  const open = async (path: string) => {
     if (linked || (confirmReplace && !confirmReplace())) return;
     if (dirty && !window.confirm(`${file.name} に保存していない変更があります。保存せずに別の図を開きますか？`)) return;
     try {
-      const opened = source ? await readFile(source) : await openFile();
-      if (!opened) return;
+      const opened = await readFile(path);
       const loaded = parseDiagram(opened.text);
       actions.apply(() => loaded);
       setFile(opened.file);
@@ -259,15 +256,18 @@ export function Editor({
   };
   useSaveShortcuts(save, saveAs, active);
 
-  // 書き出す画像は、図のファイルと同じ名前にする
+  // 書き出す画像は、初めは図のファイルと同じ場所・名前にする（保存先はダイアログで選ぶ）
   const exportImage = async (format: "svg" | "png") => {
     const name = `${baseName(file.name)}.${format}`;
-    if (format === "svg") {
-      const image = diagramToSvg(diagram, measured, routes);
-      downloadBlob(new Blob([image.svg], { type: "image/svg+xml" }), name);
-    } else {
-      const image = diagramToSvg(diagram, measured, routes, { background: PAPER });
-      downloadBlob(await svgToPng(image), name);
+    try {
+      if (format === "svg") {
+        await exportFile(diagramToSvg(diagram, measured, routes).svg, name, file, folder);
+      } else {
+        const png = await svgToPng(diagramToSvg(diagram, measured, routes, { background: PAPER }));
+        await exportFile(new Uint8Array(await png.arrayBuffer()), name, file, folder);
+      }
+    } catch (error) {
+      showError(error);
     }
   };
 
@@ -330,10 +330,19 @@ export function Editor({
             dirty={dirty}
             linked={linked}
             compact={compact}
-            onOpen={folder || linked ? undefined : () => void open()}
             onSave={save}
             onSaveAs={saveAs}
             onExport={(format) => void exportImage(format)}
+            ts={diagram.ts}
+            onChangeTs={
+              linked
+                ? undefined
+                : (ts) =>
+                    actions.apply((d) => {
+                      const { ts: _, ...rest } = d;
+                      return ts === undefined ? rest : { ...rest, ts };
+                    })
+            }
           />,
           toolbarSlot,
         )}
