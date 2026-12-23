@@ -84,3 +84,14 @@ fn phase2_tf_example() {
     assert_eq!((t.class.as_str(), t.value.as_str()), ("tf", "2/(s^2+2s+3)"));
     let _ = std::fs::remove_file(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../examples/phase2/systems.mat"));
 }
+
+#[test]
+fn phase2_frequency_example() {
+    let mut interp = examples("phase2");
+    let output = run(&mut interp, "frequency");
+    assert!(output.contains("Gm =\n\n     6.0000\n") || output.contains("Gm =\n\n    6.0000\n"), "{output}");
+    assert!(output.contains("GainMargin: 6.0000"), "{output}");
+    assert_eq!(interp.figure(2).unwrap().axes[0].title, "Gm = 15.6 dB（1.41 rad/s）、Pm = 53.4°（0.446 rad/s）");
+    assert_eq!(interp.figure(3).unwrap().axes[0].title, "ナイキスト線図");
+    assert_eq!(interp.figure(4).unwrap().axes.len(), 2);
+}

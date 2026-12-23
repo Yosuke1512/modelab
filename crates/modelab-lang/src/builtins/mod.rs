@@ -5,6 +5,7 @@
 mod control;
 mod core;
 mod elementary;
+mod freq;
 mod files;
 mod graphics;
 pub(crate) mod io;
@@ -35,6 +36,7 @@ const TABLES: &[&[(&str, Builtin)]] = &[
     linalg::TABLE,
     poly::TABLE,
     control::TABLE,
+    freq::TABLE,
     numeric::TABLE,
     strings::TABLE,
     io::TABLE,
@@ -56,7 +58,8 @@ const ACCEPTS_COMPLEX: &[&str] = &[
     "save", "writematrix", "csvwrite", "dlmwrite", "disp", "display", "class", "isa", "isequal", "isnumeric", "isfloat", "isreal", "ischar", "islogical", "isempty",
     "isscalar", "isvector", "isrow", "iscolumn", "ismatrix", "size", "numel", "length", "ndims", "feval", "num2str",
     "mat2str",
-    "zpk",
+    // 制御系（複素数の根や、複素数の点での値）
+    "zpk", "evalfr",
     // 行列の操作
     "reshape", "repmat", "fliplr", "flipud", "circshift", "cat", "horzcat", "vertcat", "diag", "transpose", "find", "any",
     "all", "double", "sort", "cumsum", "cumprod",

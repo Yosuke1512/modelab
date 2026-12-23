@@ -140,6 +140,117 @@ fn state_space() {
     );
 }
 
+#[test]
+fn frequency_response() {
+    // SciPy の bode: 1/(s^2+2s+1) の w = [0.1 1 10] で、ゲイン [-0.086427475652853 -6.020599913279624 -40.086427475652854] dB、
+    // 位相 [-11.421186274999286 -90 -168.57881372500074] 度
+    holds(
+        "[mag, ph, w] = bode(tf(1, [1 2 1]), [0.1 1 10]); \
+         max(abs(20*log10(mag) - [-0.086427475652853; -6.020599913279624; -40.086427475652854])) < 1e-12 && \
+         max(abs(ph - [-11.421186274999286; -90; -168.57881372500074])) < 1e-12 && isequal(w, [0.1; 1; 10])",
+    );
+    // (s+1)/s^2 は -180° から始まる（SciPy: [-174.28940686250036 -135 -95.71059313749964]）
+    holds("[~, ph] = bode(tf([1 1], [1 0 0]), [0.1 1 10]); max(abs(ph - [-174.28940686250036; -135; -95.71059313749964])) < 1e-12");
+    // 1/(s+1)^4 は -360° まで回る
+    holds("[~, ph] = bode(tf(1, [1 4 6 4 1]), [1 1000]); abs(ph(1) + 180) < 1e-9 && abs(ph(2) + 360) < 0.3");
+    // 周波数を渡さなければ、極と零点の 1 decade 外側まで（1 decade あたり 80 点）
+    holds("[~, ~, w] = bode(tf(1, [1 11 10])); abs(w(1) - 0.1) < 1e-12 && abs(w(end) - 100) < 1e-9 && numel(w) == 241");
+    // 離散時間は π/Ts まで
+    holds("[~, ~, w] = bode(tf(1, [1 -0.5], 0.1)); abs(w(end) - pi/0.1) < 1e-12");
+    holds("H = freqresp(tf(1, [1 1]), [0 1]); abs(H(1) - 1) < 1e-15 && abs(H(2) - (0.5 - 0.5i)) < 1e-15");
+    holds("abs(evalfr(tf(1, [1 1]), 1i) - (0.5 - 0.5i)) < 1e-15 && evalfr(tf([1 0], [1 2]), 2) == 0.5");
+    holds("[re, im, w] = nyquist(tf(1, [1 1]), [0 1]); isequal(re, [1; 0.5]) && isequal(im, [0; -0.5])");
+}
+
+#[test]
+fn stability_margins() {
+    // 1/(s(s+1)(s+2)): Gm = 6（√2 rad/s）、Pm = 53.41078617769918°（0.44574795963189456 rad/s）
+    holds(
+        "[Gm, Pm, Wcg, Wcp] = margin(tf(1, [1 3 2 0])); \
+         abs(Gm - 6) < 1e-12 && abs(Wcg - sqrt(2)) < 1e-12 && abs(Pm - 53.41078617769918) < 1e-10 && abs(Wcp - 0.44574795963189456) < 1e-12",
+    );
+    // 100/(s(s+1)(s+10)): Gm = 1.1（√10）、Pm = 1.5763281077508111°（3.0145428804977286）、むだ時間余裕 0.009126463501305743 秒
+    holds(
+        "S = allmargin(tf(100, [1 11 10 0])); \
+         abs(S.GainMargin - 1.1) < 1e-12 && abs(S.GMFrequency - sqrt(10)) < 1e-12 && \
+         abs(S.PhaseMargin - 1.5763281077508111) < 1e-9 && abs(S.PMFrequency - 3.0145428804977286) < 1e-12 && \
+         abs(S.DelayMargin - 0.009126463501305743) < 1e-11 && S.Stable",
+    );
+    // ゲイン交差が 3 つある系: margin は |Pm| の最も小さいもの（-8.807264978095418°、2.469898715777668 rad/s）
+    holds(
+        "S = allmargin(tf([2 2], [1 0.2 4 0])); \
+         max(abs(S.PhaseMargin - [122.28026376751109 134.51298534436228 -8.807264978095418])) < 1e-9 && \
+         max(abs(S.PMFrequency - [0.6876169062209706 1.177617647659429 2.469898715777668])) < 1e-12 && \
+         max(abs(S.DelayMargin - [3.1037532580159635 1.9935965511489697 2.481668376140809])) < 1e-9 && \
+         abs(S.GainMargin - 0.5) < 1e-12 && abs(S.GMFrequency - sqrt(5)) < 1e-12 && ~S.Stable",
+    );
+    holds("[Gm, Pm, ~, Wcp] = margin(tf([2 2], [1 0.2 4 0])); abs(Pm + 8.807264978095418) < 1e-9 && abs(Wcp - 2.469898715777668) < 1e-12");
+    holds(
+        "S = allmargin(tf(50, conv([1 1], [1 0.4 25]))); \
+         abs(S.GainMargin - 0.2112) < 1e-12 && abs(S.GMFrequency - 5.039841267341661) < 1e-12 && \
+         max(abs(S.PhaseMargin - [109.9275484311429 102.83046463315992 -64.50587325228071])) < 1e-9",
+    );
+    // 離散時間: 0.05(z+0.9)/((z-1)(z-0.6))、Ts = 0.1。z = -1（π/Ts）でも負の実数になる
+    holds(
+        "S = allmargin(tf([0.05 0.045], conv([1 -1], [1 -0.6]), 0.1)); \
+         max(abs(S.GainMargin - [8.88888888888889 640])) < 1e-9 && max(abs(S.GMFrequency - [9.547929321888176 pi/0.1])) < 1e-9 && \
+         abs(S.PhaseMargin - 60.4436956484511) < 1e-9 && abs(S.PMFrequency - 2.1800313234680453) < 1e-12 && \
+         abs(S.DelayMargin - 4.839111666802175) < 1e-9",
+    );
+    holds(
+        "[Gm, Pm, Wcg, Wcp] = margin(tf(0.8, [1 -0.5 0], 0.2)); \
+         abs(Gm - 1.25) < 1e-12 && abs(Wcg - 6.59058035826409) < 1e-12 && abs(Pm - 45.492710698341426) < 1e-9 && abs(Wcp - 4.573678679349871) < 1e-12",
+    );
+    // 交差がなければ Inf と NaN
+    holds("[Gm, Pm, Wcg, Wcp] = margin(tf(0.5, [1 1])); Gm == Inf && Pm == Inf && isnan(Wcg) && isnan(Wcp)");
+    holds("S = allmargin(tf(0.5, [1 1])); isempty(S.GainMargin) && isequal(size(S.PhaseMargin), [1 0]) && S.Stable");
+}
+
+#[test]
+fn bandwidths() {
+    holds("abs(bandwidth(tf(1, [1 1])) - 0.9976283451109839) < 1e-12");
+    holds("abs(bandwidth(tf(1, [1 0.5 1])) - 1.483908451830684) < 1e-12");
+    holds("abs(bandwidth(tf([2 1], [1 3 1])) - 1.2657900919471163) < 1e-12");
+    holds("abs(bandwidth(tf(0.2, [1 -0.8], 0.1)) - 2.235416292616359) < 1e-10");
+    holds("abs(bandwidth(tf(1, [1 1]), -20) - sqrt(99)) < 1e-12");
+    holds("isnan(bandwidth(tf(1, [1 0]))) && bandwidth(tf(1, 1)) == Inf");
+    assert!(error("bandwidth(tf(1, [1 1]), 3)").contains("負"));
+}
+
+#[test]
+fn frequency_plots() {
+    let mut interp = Interp::new();
+    let outcome = interp.eval("G = tf(1, [1 2 1]); bode(G, tf(1, [1 1]), 'r--')");
+    assert!(outcome.error.is_none(), "{:?}", outcome.error);
+    let figure = interp.figure(1).unwrap();
+    assert_eq!((figure.rows, figure.cols, figure.axes.len()), (2, 1, 2));
+    let (mag, phase) = (&figure.axes[0], &figure.axes[1]);
+    assert_eq!((mag.title.as_str(), mag.ylabel.as_str(), phase.xlabel.as_str()), ("ボード線図", "ゲイン (dB)", "周波数 (rad/s)"));
+    assert_eq!((mag.series.len(), phase.series.len()), (2, 2));
+    assert_eq!(mag.series[1].style.color.as_deref(), Some("r"));
+    // hold on で線を足す
+    interp.eval("hold on; bode(tf(1, [1 3]))");
+    assert_eq!(interp.figure(1).unwrap().axes[0].series.len(), 3);
+    // ナイキスト線図: ω < 0 と ω > 0 を 1 本にして、-1 の印を付ける。表示範囲は -1 を含む
+    interp.eval("figure(2); nyquist(tf(1, [1 3 2 0]))");
+    let axes = &interp.figure(2).unwrap().axes[0];
+    assert_eq!((axes.title.as_str(), axes.series.len()), ("ナイキスト線図", 2));
+    assert!(axes.series[0].x.iter().any(|x| x.is_nan()));
+    let [x0, x1] = axes.xlim.unwrap();
+    assert!(x0 < -1.0 && x1 > 0.0 && x1 < 2.0, "{x0} {x1}");
+    // margin: タイトルに余裕、目安の線
+    interp.eval("figure(3); margin(tf(1, [1 3 2 0]))");
+    let figure = interp.figure(3).unwrap();
+    assert_eq!(figure.axes[0].title, "Gm = 15.6 dB（1.41 rad/s）、Pm = 53.4°（0.446 rad/s）");
+    assert_eq!(figure.axes[0].series.len(), 3);
+    assert_eq!(figure.axes[1].series.len(), 3);
+    // 位相余裕の目安の線は -180°
+    assert!(figure.axes[1].series[1].y.iter().all(|y| (y + 180.0).abs() < 1e-9));
+    assert!(error("[a, b] = bode(tf(1, [1 1]), tf(1, [1 2]))").contains("1 つだけ"));
+    assert!(error("bode(1)").contains("伝達関数"));
+    assert!(error("bode(tf(1, [1 1]), [-1 1])").contains("0 以上"));
+}
+
 // 表示を目で確かめる: cargo test -p modelab-lang --test control show -- --ignored --nocapture
 #[test]
 #[ignore]
@@ -148,6 +259,6 @@ fn show() {
     let src = format!("load('{fixtures}', 's', 'G'); s, G, H = tf([1 -2.5 0], [3 0 0 1.25]), D = tf([0.2 0.1], [1 -1.2 0.5], 0.01)");
     print!("{}", run(&src));
     let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/../../examples/phase2");
-    print!("{}", run(&format!("cd('{dir}'); tf_basics")));
+    print!("{}", run(&format!("cd('{dir}'); tf_basics; frequency")));
     let _ = std::fs::remove_file(format!("{dir}/systems.mat"));
 }

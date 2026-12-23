@@ -23,7 +23,7 @@
 
 - [x] 1. 伝達関数の型（2026-12-23）
 - [x] 2. 解析（2026-12-23）
-- [ ] 3. 周波数応答
+- [x] 3. 周波数応答（2026-12-23）
 - [ ] 4. 時間応答
 - [ ] 5. 離散化
 
@@ -45,3 +45,21 @@
 - テスト: `tests/control.rs`（6 件）、`tests/files.rs`（伝達関数・構造体の MAT）、`tests/examples.rs`（サンプル）
 - サンプル: `examples/phase2/tf_basics.m`
 - アプリでの確認（WSLg）: tf_basics.m、変数ブラウザの値の列と行列エディタの表示、式の形での演算、エラーの文面が動いた
+
+## 段階 3 の結果
+
+- 計算は `crates/modelab-lang/src/freq.rs`、組み込み関数は `builtins/freq.rs`
+- `freqresp`（`H = freqresp(G, w)`、`[H, w] = freqresp(G)`）、`evalfr`（複素数の点での値）
+- `bode`: 戻り値を受けなければ 2×1 の図（ゲイン [dB] と位相 [deg]、横軸は対数）を描き、受ければ `[mag, phase, w]`（mag は比、phase は度）を返す。複数の系と線の書式（`bode(G1, 'r', G2, 'b--')`）、最後に周波数のベクトル。hold on で 2×1 の図があれば線を足す
+- `nyquist`: ω < 0 の部分（共役）と ω > 0 の部分を切れ目（NaN）を挟んで 1 本の線にし、−1 に赤い + を付ける。表示範囲は loop-canvas と同じく、−1 と原点を含め、大きさが中央値の 3 倍を超える部分（積分器で無限遠へ伸びる部分）を切る。`[re, im, w] = nyquist(G)`
+- `margin`: `[Gm, Pm, Wcg, Wcp]`（Gm は比、Pm は度）。交差が複数あれば、|log Gm| と |Pm| が最も小さいもの。なければ Inf と NaN。戻り値を受けなければ、タイトルに `Gm = 15.6 dB（1.41 rad/s）、Pm = 53.4°（0.446 rad/s）` と書いたボード線図に、0 dB と −180° の目安の線と、交差の周波数の縦の線を描く
+- `allmargin`: `GainMargin`・`GMFrequency`・`PhaseMargin`・`PMFrequency`・`DelayMargin`・`DMFrequency`・`Stable` を持つ構造体。むだ時間余裕は秒（離散時間はサンプル数）、`Stable` は単位負帰還をかけた系の安定
+- `bandwidth(G, dbdrop)`: ゲインが直流ゲインから dbdrop（既定 −3 dB）下がる最初の周波数。直流ゲインが 0 か無限大なら NaN、下がらなければ Inf
+- 周波数の範囲（指定がないとき）: 極と零点の角周波数（離散時間は log(z)/Ts に写す）の 1 decade 外側まで。離散時間は π/Ts まで。1 decade あたり、ボード線図は 80 点、ナイキスト線図は 400 点
+- 位相: 隣の点との差が ±180° 以内になるようにつなぐ。始まりの周回は、低い周波数での形 G ≈ c·s^k（離散時間は c·(z − 1)^k）から 90k°（c < 0 なら +180°）とし、最初の周波数より 3 decade 低い所からたどって決める
+- 交差の周波数は、格子の上で探さずに多項式の根として求める（範囲の外の交差も見落とさない）。連続時間は |N(jω)|² − k²|D(jω)|² と Im N(jω)·conj D(jω) の ω の多項式、離散時間は x = cos ωTs のチェビシェフ多項式（虚部は sin θ を括り出して第 2 種）。根はニュートン法で磨き、極の上の点は除く
+- 参照値: ボード線図は SciPy の `bode`。安定余裕と帯域幅は scipy.signal にないので、NumPy で 40 万点の格子と `brentq` を使って別に求めた値（交差が 3 つある系、離散時間で π/Ts でも交差する系を含む）と、1e-9 以内で合う
+- テスト: `tests/control.rs`（`frequency_response`・`stability_margins`・`bandwidths`・`frequency_plots`）
+- サンプル: `examples/phase2/frequency.m`
+- アプリでの確認（WSLg）: frequency.m の 4 つの図（重ねたボード線図、margin、ナイキスト線図、離散時間）、hold on での重ね描き、図の拡大・移動が動いた
+- 残り（図の画面の改善）: ボード線図の上下の図で横軸の拡大を連動させる、位相の目盛りを 45° 刻みにする、ナイキスト線図の縦横の比を 1:1 にする

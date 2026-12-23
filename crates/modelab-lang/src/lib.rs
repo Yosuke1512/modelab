@@ -6,6 +6,7 @@ mod control;
 mod display;
 mod error;
 mod figure;
+mod freq;
 mod index;
 mod interp;
 mod lexer;
