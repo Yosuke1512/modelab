@@ -2265,6 +2265,7 @@ dependencies = [
  "flate2",
  "num-complex",
  "serde",
+ "serde_json",
  "stacker",
 ]
 

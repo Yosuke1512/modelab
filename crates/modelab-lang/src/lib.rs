@@ -3,6 +3,7 @@
 mod ast;
 mod builtins;
 mod control;
+pub mod diagram;
 mod discretize;
 mod display;
 mod error;

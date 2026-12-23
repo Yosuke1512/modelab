@@ -1,0 +1,329 @@
+// ブロック線図の導出（loop-canvas の derive.test.ts から移したもの）と、diagtf のテスト（フェーズ 3）。
+
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+use modelab_lang::diagram::{self, Diagram, Node, Point, PortRef, Side, Sign, SignalRef, SumInput, Wire};
+use modelab_lang::{Interp, Output};
+
+// ==== 図を短く書くための部品（位置は使わないので原点に置く） ====
+
+const AT: Point = Point { x: 0.0, y: 0.0 };
+
+fn input(id: &str, label: &str) -> Node {
+    Node::Input { id: id.into(), label: label.into(), position: AT }
+}
+
+fn output(id: &str, label: &str) -> Node {
+    Node::Output { id: id.into(), label: label.into(), position: AT }
+}
+
+fn block(id: &str, symbol: &str) -> Node {
+    Node::Block { id: id.into(), symbol: symbol.into(), expr: None, reference: None, flipped: false, position: AT }
+}
+
+fn branch(id: &str) -> Node {
+    Node::Branch { id: id.into(), position: AT }
+}
+
+// signs は入力ごとの符号。"+-" なら 左から＋、下から−
+fn sum(id: &str, signs: &str) -> Node {
+    let sides = [Side::Left, Side::Bottom, Side::Top];
+    let inputs = signs.chars().enumerate().map(|(i, c)| SumInput { side: sides[i], sign: if c == '+' { Sign::Plus } else { Sign::Minus } }).collect();
+    Node::Sum { id: id.into(), inputs, output_side: Side::Right, position: AT }
+}
+
+// 信号線は "from>to"。ポートを省くと、出力側は "out"、入力側は "in"。末尾の "#ラベル" はラベル
+fn diagram_of(nodes: Vec<Node>, wires: &[&str]) -> Diagram {
+    let wires = wires
+        .iter()
+        .enumerate()
+        .map(|(i, spec)| {
+            let (route, label) = match spec.split_once('#') {
+                Some((r, l)) => (r, Some(l.to_string())),
+                None => (*spec, None),
+            };
+            let (from, to) = route.split_once('>').unwrap();
+            let port = |s: &str, default: &str| match s.split_once('.') {
+                Some((n, p)) => PortRef { node_id: n.into(), port: p.into() },
+                None => PortRef { node_id: s.into(), port: default.into() },
+            };
+            Wire { id: format!("w{}", i + 1), from: port(from, "out"), to: port(to, "in"), label, waypoints: None }
+        })
+        .collect();
+    Diagram { version: 2, ts: None, nodes, wires, parameters: None }
+}
+
+fn to_output(id: &str) -> SignalRef {
+    SignalRef::Output { node_id: id.into() }
+}
+
+// 伝達関数の文字の形（エラーならその文）
+fn tf_text(d: &Diagram, input: &str, target: &SignalRef) -> String {
+    let derivation = diagram::derive(d, input, target);
+    match derivation.result {
+        Some(r) => diagram::fraction_text(&r.numerator, &r.denominator),
+        None => derivation.error.unwrap(),
+    }
+}
+
+// 動作確認用のフィードバック系（loop-canvas の sampleDiagram）: Y/R = G/(1+GH)
+fn sample() -> Diagram {
+    diagram_of(
+        vec![input("r", "R(s)"), sum("s", "+-"), block("g", "G"), branch("b"), output("y", "Y(s)"), block("h", "H")],
+        &["r>s.in0", "s>g#E(s)", "g>b", "b>y", "b>h", "h>s.in1"],
+    )
+}
+
+#[test]
+fn textbook_examples() {
+    let d = sample();
+    assert_eq!(tf_text(&d, "r", &to_output("y")), "G/(1 + G*H)");
+    let r = diagram::derive(&d, "r", &to_output("y")).result.unwrap();
+    assert_eq!(r.paths.iter().map(|p| p.gain.text()).collect::<Vec<_>>(), ["G"]);
+    assert_eq!(r.loops.iter().map(|l| l.gain.text()).collect::<Vec<_>>(), ["-G*H"]);
+    // 偏差: ラベル付きの信号線を出力に選ぶ
+    assert_eq!(tf_text(&d, "r", &SignalRef::Wire { wire_id: "w2".into() }), "1/(1 + G*H)");
+
+    // 入れ子のループ
+    let d = diagram_of(
+        vec![
+            input("r", "r"),
+            sum("s1", "+-"),
+            block("g1", "G_1"),
+            sum("s2", "+-"),
+            block("g2", "G_2"),
+            branch("b2"),
+            block("g3", "G_3"),
+            branch("b1"),
+            output("y", "y"),
+            block("h1", "H_1"),
+            block("h2", "H_2"),
+        ],
+        &["r>s1.in0", "s1>g1", "g1>s2.in0", "s2>g2", "g2>b2", "b2>g3", "g3>b1", "b1>y", "b2>h1", "h1>s2.in1", "b1>h2", "h2>s1.in1"],
+    );
+    let r = diagram::derive(&d, "r", &to_output("y"));
+    assert_eq!(tf_text(&d, "r", &to_output("y")), "G_1*G_2*G_3/(1 + G_2*H_1 + G_1*G_2*G_3*H_2)");
+    assert!(r.result.unwrap().non_touching.is_empty());
+
+    // 互いに接しないループ
+    let d = diagram_of(
+        vec![
+            input("r", "r"),
+            sum("s1", "+-"),
+            block("g1", "G_1"),
+            branch("b1"),
+            block("h1", "H_1"),
+            sum("s2", "+-"),
+            block("g2", "G_2"),
+            branch("b2"),
+            block("h2", "H_2"),
+            output("y", "y"),
+        ],
+        &["r>s1.in0", "s1>g1", "g1>b1", "b1>h1", "h1>s1.in1", "b1>s2.in0", "s2>g2", "g2>b2", "b2>h2", "h2>s2.in1", "b2>y"],
+    );
+    assert_eq!(tf_text(&d, "r", &to_output("y")), "G_1*G_2/(1 + G_1*H_1 + G_2*H_2 + G_1*G_2*H_1*H_2)");
+    let r = diagram::derive(&d, "r", &to_output("y")).result.unwrap();
+    assert_eq!(r.non_touching.iter().map(|c| c.loops.clone()).collect::<Vec<_>>(), [vec![0, 1]]);
+
+    // 並列な経路
+    let d = diagram_of(
+        vec![input("r", "r"), branch("b"), block("g1", "G_1"), block("g2", "G_2"), sum("s", "++"), output("y", "y")],
+        &["r>b", "b>g1", "b>g2", "g1>s.in0", "g2>s.in1", "s>y"],
+    );
+    assert_eq!(tf_text(&d, "r", &to_output("y")), "G_1 + G_2");
+    assert_eq!(diagram::derive(&d, "r", &to_output("y")).result.unwrap().paths.len(), 2);
+
+    // 外乱のある系（ほかの入力は 0 とみなす）
+    let d = diagram_of(
+        vec![
+            input("r", "R(s)"),
+            input("d", "D(s)"),
+            sum("s1", "+-"),
+            block("c", "C"),
+            sum("s2", "++"),
+            block("g", "G"),
+            branch("b"),
+            output("y", "Y(s)"),
+            block("h", "H"),
+        ],
+        &["r>s1.in0", "s1>c", "c>s2.in0", "d>s2.in1", "s2>g", "g>b", "b>y", "b>h", "h>s1.in1"],
+    );
+    assert_eq!(tf_text(&d, "r", &to_output("y")), "C*G/(1 + C*G*H)");
+    assert_eq!(tf_text(&d, "d", &to_output("y")), "G/(1 + C*G*H)");
+}
+
+#[test]
+fn special_cases() {
+    // 同じ信号が加え合わせ点の 2 つの入力に入る（並列な枝）と、経路は 2 本
+    let d = diagram_of(vec![input("r", "r"), branch("b"), sum("s", "++"), output("y", "y")], &["r>b", "b>s.in0", "b>s.in1", "s>y"]);
+    assert_eq!(tf_text(&d, "r", &to_output("y")), "2");
+    // 加え合わせ点の出力が自分の入力に戻る（自己ループ）
+    let d = diagram_of(vec![input("r", "r"), sum("s", "+-"), branch("b"), output("y", "y")], &["r>s.in0", "s>b", "b>y", "b>s.in1"]);
+    assert_eq!(tf_text(&d, "r", &to_output("y")), "1/2");
+    // ループゲインがちょうど 1 なら Δ = 0
+    let d = diagram_of(vec![input("r", "r"), sum("s", "++"), branch("b"), output("y", "y")], &["r>s.in0", "s>b", "b>y", "b>s.in1"]);
+    assert!(tf_text(&d, "r", &to_output("y")).contains("Δ = 0"));
+    // 入力から出力へ経路がなければ 0
+    let d = diagram_of(vec![input("r", "r"), input("u", "u"), block("g", "G"), output("y", "y")], &["u>g", "g>y"]);
+    assert_eq!(tf_text(&d, "r", &to_output("y")), "0");
+    assert!(diagram::derive(&d, "r", &to_output("y")).result.unwrap().paths.is_empty());
+    // 出力が未接続ならエラーと、未接続の指摘
+    let d = diagram_of(vec![input("r", "r"), output("y", "y")], &[]);
+    let r = diagram::derive(&d, "r", &to_output("y"));
+    assert!(r.error.unwrap().contains("つながっていません"));
+    assert_eq!(r.issues.len(), 1);
+    assert_eq!((r.issues[0].subject.as_str(), r.issues[0].message.as_str()), ("出力端子", "の入力が未接続です"));
+    // 経路の強調表示には、入力端子から出力端子までの線とノードを含める
+    let path = &diagram::derive(&sample(), "r", &to_output("y")).result.unwrap().paths[0];
+    let mut nodes = path.elements.nodes.clone();
+    nodes.sort();
+    let mut wires = path.elements.wires.clone();
+    wires.sort();
+    assert_eq!((nodes, wires), (vec!["b", "g", "r", "s", "y"].into_iter().map(String::from).collect::<Vec<_>>(), vec!["w1", "w2", "w3", "w4"].into_iter().map(String::from).collect::<Vec<_>>()));
+}
+
+#[test]
+fn derivation_json_matches_the_screen() {
+    // 画面（TypeScript の Poly の型）と同じ形で JSON にする
+    let r = diagram::derive(&sample(), "r", &to_output("y"));
+    let json = serde_json::to_value(&r).unwrap();
+    assert_eq!(json["result"]["numerator"], serde_json::json!([{ "coef": 1, "factors": [["G", 1]] }]));
+    assert_eq!(json["result"]["denominator"], serde_json::json!([{ "coef": 1, "factors": [] }, { "coef": 1, "factors": [["G", 1], ["H", 1]] }]));
+    assert_eq!(json["result"]["nonTouching"], serde_json::json!([]));
+    assert!(json.get("error").is_none());
+    let signal: SignalRef = serde_json::from_str(r#"{ "kind": "wire", "wireId": "w2" }"#).unwrap();
+    assert_eq!(signal, SignalRef::Wire { wire_id: "w2".into() });
+}
+
+#[test]
+fn reads_files() {
+    // loop-canvas の図（version 1、parameters つき）も読める
+    let v1 = r#"{ "version": 1, "nodes": [{ "id": "r", "kind": "input", "label": "R", "position": { "x": 0, "y": 0 } }], "wires": [], "parameters": { "K": 2 } }"#;
+    let d = diagram::parse(v1).unwrap();
+    assert_eq!((d.version, d.ts, d.parameters.unwrap()["K"]), (1, None, 2.0));
+    assert!(diagram::parse(r#"{ "version": 3, "nodes": [], "wires": [] }"#).unwrap_err().message.contains("版 3"));
+    assert!(diagram::parse(r#"{ "version": 2, "ts": -1, "nodes": [], "wires": [] }"#).unwrap_err().message.contains("サンプル時間"));
+    assert!(diagram::parse("not json").unwrap_err().message.contains("読み込めません"));
+    // 書き出して読み戻せる（ブロックの ref はキー "ref"）
+    let mut d = sample();
+    d.nodes.push(Node::Block { id: "k".into(), symbol: "K".into(), expr: Some("2".into()), reference: Some("child.mld".into()), flipped: true, position: AT });
+    let text = serde_json::to_string(&d).unwrap();
+    assert!(text.contains(r#""ref":"child.mld""#) && text.contains(r#""outputSide":"right""#) && !text.contains("\"ts\""));
+    assert_eq!(diagram::parse(&text).unwrap(), d);
+}
+
+// ==== diagtf ====
+
+static NEXT: AtomicUsize = AtomicUsize::new(0);
+
+fn temp_dir() -> PathBuf {
+    let dir = std::env::temp_dir().join(format!("modelab-diagram-{}-{}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed)));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    dir
+}
+
+fn run(interp: &mut Interp, src: &str) -> String {
+    let outcome = interp.eval(src);
+    assert!(outcome.error.is_none(), "{src}: {:?}", outcome.error);
+    outcome
+        .output
+        .iter()
+        .map(|o| match o {
+            Output::Text(t) | Output::Warning(t) => t.as_str(),
+            Output::Clear => "",
+        })
+        .collect()
+}
+
+fn holds(interp: &mut Interp, src: &str) {
+    assert_eq!(run(interp, &format!("{src};\ndisp(all(all(ans)))")), "   1\n", "{src}");
+}
+
+fn error(interp: &mut Interp, src: &str) -> String {
+    interp.eval(src).error.unwrap_or_else(|| panic!("{src} はエラーにならない")).message.clone()
+}
+
+// 図をファイルに書いたフォルダで、インタプリタを用意する
+fn with_diagram(name: &str, d: &Diagram) -> Interp {
+    let dir = temp_dir();
+    std::fs::write(dir.join(name), serde_json::to_string_pretty(d).unwrap()).unwrap();
+    let mut interp = Interp::new();
+    interp.set_cwd(&dir).unwrap();
+    interp
+}
+
+fn with_expr(mut node: Node, text: &str) -> Node {
+    if let Node::Block { expr, .. } = &mut node {
+        *expr = Some(text.into());
+    }
+    node
+}
+
+#[test]
+fn diagtf_numeric_and_symbolic() {
+    let mut interp = with_diagram("loop.mld", &sample());
+    // 式のないブロックは、記号と同じ名前の変数
+    run(&mut interp, "G = tf(1, [1 1]); H = 2;");
+    holds(&mut interp, "T = diagtf('loop.mld', 'R', 'Y'); isequal(T.num, 1) && max(abs(T.den - [1 3])) < 1e-12");
+    holds(&mut interp, "T = diagtf('loop', 'R(s)', 'Y(s)'); dcgain(T) == 1/3");
+    // ラベル付きの信号線を出力に: E/R = 1/(1 + GH) = (s+1)/(s+3)
+    holds(&mut interp, "S = diagtf('loop.mld', 'R', 'E'); max(abs(S.num - [1 1])) < 1e-12 && max(abs(S.den - [1 3])) < 1e-12");
+    holds(&mut interp, "strcmp(diagtf('loop.mld', 'R', 'Y', 'symbolic'), 'G/(1 + G*H)')");
+    // 変数が足りなければ、その名前を示す
+    run(&mut interp, "clear H");
+    assert!(error(&mut interp, "diagtf('loop.mld', 'R', 'Y')").contains("ブロック「H」: H が定義されていません。"));
+    assert!(error(&mut interp, "diagtf('loop.mld', 'X', 'Y')").contains("入力端子「X」がありません（R）"));
+    assert!(error(&mut interp, "diagtf('loop.mld', 'R', 'Z')").contains("（Y、E）"));
+    assert!(error(&mut interp, "diagtf('none.mld', 'R', 'Y')").contains("読めません"));
+    run(&mut interp, "H = [1 2];");
+    assert!(error(&mut interp, "diagtf('loop.mld', 'R', 'Y')").contains("伝達関数かスカラー"));
+}
+
+#[test]
+fn diagtf_expressions() {
+    // ブロックの式はワークスペースで評価する。s は伝達関数の変数（同じ名前の変数より優先する。ワークスペースは変えない）
+    let mut d = sample();
+    d.nodes[2] = with_expr(block("g", "G"), "K/(s*(s + 1))");
+    d.nodes[5] = with_expr(block("h", "H"), "1");
+    let mut interp = with_diagram("loop.mld", &d);
+    run(&mut interp, "K = 2; s = 5;");
+    holds(&mut interp, "T = diagtf('loop.mld', 'R', 'Y'); max(abs(T.num - 2)) < 1e-12 && max(abs(T.den - [1 1 2])) < 1e-12 && s == 5");
+    assert!(error(&mut interp, "clear K; diagtf('loop.mld', 'R', 'Y')").contains("ブロック「G」: 変数または関数「K」が定義されていません"));
+    // 離散時間の図では z が変数
+    let mut d = sample();
+    d.ts = Some(0.1);
+    d.nodes[2] = with_expr(block("g", "G"), "0.5/(z - 0.5)");
+    d.nodes[5] = with_expr(block("h", "H"), "1");
+    let mut interp = with_diagram("loop.mld", &d);
+    holds(&mut interp, "T = diagtf('loop.mld', 'R', 'Y'); T.Ts == 0.1 && max(abs(T.den - [1 0])) < 1e-12 && max(abs(T.num - 0.5)) < 1e-12");
+    run(&mut interp, "clear all");
+    let mut d = sample();
+    d.nodes[2] = with_expr(block("g", "G"), "tf(1, [1 1], 0.2)");
+    d.nodes[5] = with_expr(block("h", "H"), "1");
+    let mut interp = with_diagram("loop.mld", &d);
+    assert!(error(&mut interp, "diagtf('loop.mld', 'R', 'Y')").contains("連続時間の図に、離散時間の伝達関数は使えません"));
+}
+
+#[test]
+fn pid_example() {
+    let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../examples/phase3");
+    let mut interp = Interp::new();
+    interp.set_cwd(&dir).unwrap();
+    let output = run(&mut interp, "pid");
+    assert!(output.contains("ans =\n\n    'C*P/(1 + C*P)'\n") || output.contains("C*P/(1 + C*P)"), "{output}");
+    // T = C P / (1 + C P)、C = (Kd s^2 + Kp s + Ki)/s、P = 1/(s+1)^2 → (0.5s^2 + 2s + 1)/(s^3 + 2.5s^2 + 3s + 1)
+    holds(&mut interp, "max(abs(T.num - [0.5 2 1])) < 1e-9 && max(abs(T.den - [1 2.5 3 1])) < 1e-9");
+    assert_eq!(interp.figure(2).unwrap().axes[0].series.len(), 2);
+}
+
+// 表示を目で確かめる: cargo test -p modelab-lang --test diagram show -- --ignored --nocapture
+#[test]
+#[ignore]
+fn show() {
+    let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../examples/phase3");
+    let mut interp = Interp::new();
+    interp.set_cwd(&dir).unwrap();
+    print!("{}", run(&mut interp, "pid"));
+}

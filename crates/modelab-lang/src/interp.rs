@@ -312,6 +312,26 @@ impl Interp {
         Ok(())
     }
 
+    /// 基本のワークスペースの変数を見て、式を 1 つ評価する（ワークスペースは変えない）。extra は、その式の中だけで足す変数
+    /// （ブロック線図のブロックの式で、s を伝達関数の変数にするのに使う。同じ名前の変数より優先する）
+    pub(crate) fn eval_in_base(&mut self, src: &str, extra: &[(&str, Value)]) -> Result<Value> {
+        let mut vars = self.frames[0].vars.clone();
+        for (name, value) in extra {
+            vars.insert(name.to_string(), value.clone());
+        }
+        let program = parse(src, &|name| vars.contains_key(name)).map_err(|e| self.locate_parse_error(e, None, src))?;
+        let expr = match program.statements.as_slice() {
+            [Statement { stmt: Stmt::Expr(expr), .. }] if program.functions.is_empty() => expr.clone(),
+            _ => bail!("式は 1 つの式にしてください（代入や複数の文は書けません）。"),
+        };
+        let source = Arc::new(make_source(None, src.to_string(), program));
+        let frame = Frame { vars, source, function: None, nargin: 0, nargout: 1 };
+        self.enter(frame)?;
+        let result = self.eval_expr(&expr);
+        self.leave();
+        result
+    }
+
     /// 基本のワークスペースの変数
     pub fn variables(&self) -> Vec<VarInfo> {
         self.frames[0]

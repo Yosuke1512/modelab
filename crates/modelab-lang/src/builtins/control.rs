@@ -2,6 +2,7 @@
 
 use super::{Builtin, arity, array, is_text, none, number, one, text};
 use crate::control::{StateSpace, Tf, ss2tf as to_tf, tf2ss as to_ss};
+use crate::diagram;
 use crate::discretize::{self, Method};
 use crate::display::exp_text;
 use crate::error::{Result, bail};
@@ -29,6 +30,7 @@ pub(super) const TABLE: &[(&str, Builtin)] = &[
     ("ss2tf", ss2tf),
     ("c2d", c2d),
     ("d2c", d2c),
+    ("diagtf", diagtf),
 ];
 
 /// 伝達関数の引数（スカラーの数値は定数のゲイン）
@@ -396,4 +398,46 @@ fn d2c(_: &mut Interp, args: Vec<Value>, _: usize) -> Result<Vec<Value>> {
     arity("d2c", &args, 1, 3)?;
     let g = tf_arg(&args[0], "d2c")?;
     one(discretize::d2c(&g, method(&args, 1, "d2c")?)?)
+}
+
+// T = diagtf(file, 'R', 'Y')、diagtf(file, 'R', 'Y', 'symbolic')（記号の形を文字で）。ブロック線図の入力から出力への伝達関数
+fn diagtf(interp: &mut Interp, args: Vec<Value>, _: usize) -> Result<Vec<Value>> {
+    arity("diagtf", &args, 3, 4)?;
+    let file = text(&args[0], "diagtf の図のファイル")?;
+    let input = text(&args[1], "diagtf の入力")?;
+    let output = text(&args[2], "diagtf の出力")?;
+    let symbolic = match args.get(3) {
+        None => false,
+        Some(v) => match text(v, "diagtf の 4 番目の引数")?.to_lowercase().as_str() {
+            "symbolic" => true,
+            "numeric" => false,
+            other => bail!("diagtf の 4 番目の引数「{other}」は使えません（'symbolic' か 'numeric'）。"),
+        },
+    };
+    let mut path = super::files::resolve_path(interp, &file);
+    if !path.exists() && path.extension().is_none() {
+        path = path.with_extension("mld");
+    }
+    let content = match std::fs::read_to_string(&path) {
+        Ok(c) => c,
+        Err(e) => bail!("図のファイル「{}」を読めません（{e}）。", path.display()),
+    };
+    let diagram = diagram::parse(&content).map_err(|mut e| {
+        e.message = format!("{}: {}", path.display(), e.message);
+        e
+    })?;
+    let input_id = diagram::find_input(&diagram, &input)?;
+    let target = diagram::find_output(&diagram, &output)?;
+    let derivation = diagram::derive(&diagram, &input_id, &target);
+    let Some(derived) = derivation.result else {
+        let mut message = derivation.error.unwrap_or_default();
+        for issue in &derivation.issues {
+            message.push_str(&format!("\n{}{}{}", issue.subject, issue.label.as_deref().map(|l| format!("「{l}」")).unwrap_or_default(), issue.message));
+        }
+        bail!("{message}");
+    };
+    if symbolic {
+        return one(Array::text(&diagram::fraction_text(&derived.numerator, &derived.denominator)));
+    }
+    one(diagram::numeric(interp, &diagram, &derived)?)
 }
