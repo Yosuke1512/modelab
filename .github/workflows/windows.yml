@@ -1,0 +1,64 @@
+# Windows 版のテストとビルド（GitHub の Windows のマシンで）。
+# v で始まるタグを push したときと、Actions の画面から手で動かしたときに動く（Windows のマシンの時間を使いすぎないように）。
+# できたもの（実行ファイルと、NSIS・MSI のインストーラー）は、実行のページの Artifacts からダウンロードする。
+name: windows
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+jobs:
+  test:
+    runs-on: windows-latest
+    steps:
+      # Windows のマシンは既定で改行を CRLF にして取り出すので、リポジトリのまま（LF）にする
+      - run: git config --global core.autocrlf false
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: 言語のテスト
+        run: cargo test -p modelab-lang
+      - uses: pnpm/action-setup@v4
+        with:
+          package_json_file: app/package.json
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: app/pnpm-lock.yaml
+      - name: 画面のテスト
+        working-directory: app
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm typecheck
+          pnpm vitest run
+
+  build:
+    runs-on: windows-latest
+    steps:
+      - run: git config --global core.autocrlf false
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - uses: pnpm/action-setup@v4
+        with:
+          package_json_file: app/package.json
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: app/pnpm-lock.yaml
+      - name: ビルド（実行ファイルと、NSIS・MSI のインストーラー）
+        working-directory: app
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm tauri build
+      - uses: actions/upload-artifact@v4
+        with:
+          name: modelab-windows
+          path: |
+            target/release/modelab-app.exe
+            target/release/bundle/nsis/*.exe
+            target/release/bundle/msi/*.msi
+          if-no-files-found: error

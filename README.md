@@ -47,6 +47,32 @@ WSLg で窓が勝手に閉じるときは、Wayland ではなく X11（XWayland�
 GDK_BACKEND=x11 pnpm tauri dev
 ```
 
+## Windows 版を作る
+
+中身は Linux 版と同じソース。作り方は 2 つある。
+
+**WSL でクロスビルドする（実行ファイルだけ。手元ですばやく確かめる）。** Windows の側には何も入れない。
+`cargo-xwin` が、Microsoft の MSVC の C ランタイムと Windows SDK を、Microsoft のライセンスに同意した形で `~/.cache/cargo-xwin` にダウンロードする（初回だけ）。
+
+```sh
+cargo install --locked cargo-xwin
+# コンパイラーとリンカー（clang-18 と、Rust に付いてくる rust-lld を、その名前で呼べるようにする）
+ln -s /usr/lib/llvm-18/bin/clang ~/.local/bin/clang-cl
+ln -s /usr/lib/llvm-18/bin/llvm-rc ~/.local/bin/llvm-rc
+ln -s /usr/lib/llvm-18/bin/llvm-lib ~/.local/bin/llvm-lib
+ln -s /usr/lib/llvm-18/bin/llvm-ar ~/.local/bin/llvm-ar
+ln -s "$(find ~/.rustup/toolchains -path '*x86_64-unknown-linux-gnu/bin/rust-lld' | head -1)" ~/.local/bin/lld-link
+
+scripts/build-windows.sh   # C:\Users\<名前>\dev\modelab\modelab.exe ができる
+```
+
+C ランタイムは実行ファイルに入れ込む（`.cargo/config.toml`。Visual C++ の再頒布パッケージが入っていない PC でも起動する）。
+署名はしていないので、初めて実行すると SmartScreen の警告が出る（「詳細情報」→「実行」）。
+
+**GitHub Actions で作る（インストーラーと、Windows でのテスト）。** `.github/workflows/windows.yml`。
+`v` で始まるタグを push したときと、Actions の画面から手で動かしたときに、Windows のマシンでテストとビルドをして、
+実行ファイルと NSIS・MSI のインストーラーを Artifacts に置く。
+
 ## テスト
 
 ```sh
