@@ -223,6 +223,63 @@ impl Tf {
     }
 }
 
+impl Tf {
+    /// TeX の形（\frac{0.5 s^{2} + 2 s + 1}{s^{3} + 2.5 s^{2} + 3 s + 1}）。係数は有効数字 4 桁
+    pub fn tex(&self) -> String {
+        let v = self.variable();
+        let num = polynomial_tex(&self.num, v);
+        if self.den == [1.0] {
+            return num;
+        }
+        format!("\\frac{{{num}}}{{{}}}", polynomial_tex(&self.den, v))
+    }
+}
+
+// 係数の TeX（1.5e-05 → 1.5 \times 10^{-5}）
+fn number_tex(x: f64) -> String {
+    let text = fmt_g(x, 4);
+    match text.split_once('e') {
+        Some((mantissa, exponent)) => {
+            let exponent: i32 = exponent.parse().unwrap_or(0);
+            if mantissa == "1" { format!("10^{{{exponent}}}") } else { format!("{mantissa} \\times 10^{{{exponent}}}") }
+        }
+        None => text,
+    }
+}
+
+/// 多項式の TeX（s^{2} + 2 s + 1）
+pub fn polynomial_tex(p: &[f64], v: &str) -> String {
+    let degree = p.len() - 1;
+    let mut s = String::new();
+    for (i, &c) in p.iter().enumerate() {
+        if c == 0.0 {
+            continue;
+        }
+        let power = degree - i;
+        if s.is_empty() {
+            if c < 0.0 {
+                s.push('-');
+            }
+        } else {
+            s.push_str(if c < 0.0 { " - " } else { " + " });
+        }
+        let magnitude = c.abs();
+        let variable = match power {
+            0 => String::new(),
+            1 => v.to_string(),
+            k => format!("{v}^{{{k}}}"),
+        };
+        if power == 0 || magnitude != 1.0 {
+            s.push_str(&number_tex(magnitude));
+            if power > 0 {
+                s.push(' ');
+            }
+        }
+        s.push_str(&variable);
+    }
+    if s.is_empty() { "0".into() } else { s }
+}
+
 /// 多項式の表示（s^2 + 2 s + 1）。spaced でなければ空白を詰める（s^2+2s+1）
 pub fn polynomial_text(p: &[f64], v: &str, spaced: bool) -> String {
     let degree = p.len() - 1;
@@ -384,6 +441,13 @@ mod tests {
         assert_eq!(polynomial_text(&[2.0, -1.0], "z", false), "2z-1");
         assert_eq!(tf(&[1.0], &[1.0, 2.0, 1.0]).compact(), "1/(s^2+2s+1)");
         assert_eq!(tf(&[1.0], &[1.0, 2.0, 1.0]).display_body(), "        1\n  -------------\n  s^2 + 2 s + 1\n\n連続時間の伝達関数\n");
+    }
+
+    #[test]
+    fn tex() {
+        assert_eq!(tf(&[0.5, 2.0, 1.0], &[1.0, 2.5, 3.0, 1.0]).tex(), "\\frac{0.5 s^{2} + 2 s + 1}{s^{3} + 2.5 s^{2} + 3 s + 1}");
+        assert_eq!(tf(&[-1.5e-5, 0.0], &[1.0]).tex(), "-1.5 \\times 10^{-5} s");
+        assert_eq!(Tf::new(vec![1.0], vec![1.0, -0.5], Some(0.1)).unwrap().tex(), "\\frac{1}{z - 0.5}");
     }
 
     #[test]

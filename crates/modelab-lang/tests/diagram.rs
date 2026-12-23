@@ -318,6 +318,26 @@ fn pid_example() {
     assert_eq!(interp.figure(2).unwrap().axes[0].series.len(), 2);
 }
 
+#[test]
+fn numeric_problems_by_block() {
+    // 伝達関数のパネルでは、値の決まらないブロックを記号ごとに受け取り、図の上で強調する
+    let mut d = sample();
+    d.nodes[2] = with_expr(block("g", "G"), "K/s");
+    let mut interp = with_diagram("loop.mld", &d);
+    let derived = diagram::derive(&d, "r", &to_output("y")).result.unwrap();
+    match diagram::numeric_checked(&mut interp, &d, &derived) {
+        Err(diagram::NumericError::Blocks(problems)) => {
+            let symbols: Vec<&str> = problems.iter().map(|p| p.symbol.as_str()).collect();
+            assert_eq!(symbols, ["G", "H"]);
+            assert!(problems[0].message.contains("「K」が定義されていません") && problems[1].message == "H が定義されていません", "{problems:?}");
+        }
+        other => panic!("{other:?}"),
+    }
+    run(&mut interp, "K = 2; H = 1;");
+    let g = diagram::numeric_checked(&mut interp, &d, &derived).unwrap();
+    assert_eq!(g.tex(), "\\frac{2}{s + 2}");
+}
+
 // 表示を目で確かめる: cargo test -p modelab-lang --test diagram show -- --ignored --nocapture
 #[test]
 #[ignore]

@@ -6,7 +6,8 @@ mod files;
 
 use std::sync::Arc;
 
-use engine::{Engine, EvalReply, FigureChange, FigureStore, FigureView, VariableSlice};
+use engine::{Engine, EvalReply, FigureChange, FigureStore, FigureView, NumericView, VariableSlice};
+use modelab_lang::diagram::{Derivation, SignalRef};
 use modelab_lang::{Output, VarInfo};
 use serde::Serialize;
 use tauri::ipc::Channel;
@@ -53,6 +54,19 @@ async fn eval(code: String, output: Channel<OutputChunk>, engine: State<'_, Engi
 #[tauri::command]
 fn interrupt(engine: State<'_, Engine>) {
     engine.interrupt();
+}
+
+/// 図（JSON）の入力から出力への伝達関数を、メイソンの公式で記号の形にする（途中経過と、強調表示する要素つき）
+#[tauri::command]
+fn derive_diagram(diagram: String, input: String, target: SignalRef) -> Result<Derivation, String> {
+    let parsed = modelab_lang::diagram::parse(&diagram).map_err(|e| e.message.clone())?;
+    Ok(modelab_lang::diagram::derive(&parsed, &input, &target))
+}
+
+/// 図の伝達関数の数値の形（ブロックの式をワークスペースで評価する）
+#[tauri::command]
+async fn diagram_numeric(diagram: String, input: String, target: SignalRef, engine: State<'_, Engine>) -> Result<NumericView, String> {
+    engine.diagram_numeric(diagram, input, target).await
 }
 
 #[tauri::command]
@@ -149,6 +163,8 @@ pub fn run() {
             set_cwd,
             get_figure,
             write_binary_file,
+            derive_diagram,
+            diagram_numeric,
             files::list_dir,
             files::read_text_file,
             files::write_text_file,

@@ -11,6 +11,8 @@ pub use derive::{Derivation, Derived, DerivedPath, DerivedTerm, Elements, Issue,
 pub use model::{Diagram, Node, Point, PortRef, Side, Sign, SumInput, Wire, label_key, parse, variable_name};
 pub use poly::{Poly, Term, fraction_text};
 
+use serde::Serialize;
+
 use crate::control::Tf;
 use crate::error::{Result, bail};
 use crate::interp::Interp;
@@ -67,11 +69,34 @@ fn as_tf(value: Value, ts: Option<f64>) -> std::result::Result<Tf, String> {
     }
 }
 
-/// 記号ごとのブロックの値。求められないブロックがあれば、その理由をすべて並べたエラー
-pub fn block_values(interp: &mut Interp, diagram: &Diagram, symbols: &[String]) -> Result<HashMap<String, Tf>> {
+/// 値の求められないブロック（画面では、その記号のブロックを強調する）
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct BlockProblem {
+    pub symbol: String,
+    pub message: String,
+}
+
+/// 数値の形を求められなかった理由
+#[derive(Debug, Clone, PartialEq)]
+pub enum NumericError {
+    Blocks(Vec<BlockProblem>),
+    Failed(String),
+}
+
+impl NumericError {
+    pub fn message(&self) -> String {
+        match self {
+            NumericError::Blocks(problems) => problems.iter().map(|p| format!("ブロック「{}」: {}。", p.symbol, p.message)).collect::<Vec<_>>().join("\n"),
+            NumericError::Failed(message) => message.clone(),
+        }
+    }
+}
+
+/// 記号ごとのブロックの値。求められないブロックがあれば、そのすべて
+pub fn block_values(interp: &mut Interp, diagram: &Diagram, symbols: &[String]) -> std::result::Result<HashMap<String, Tf>, NumericError> {
     let ts = diagram.ts;
     let variable = if ts.is_some() { "z" } else { "s" };
-    let laplace = Value::from(Tf::new(vec![1.0, 0.0], vec![1.0], ts)?);
+    let laplace = Value::from(Tf::new(vec![1.0, 0.0], vec![1.0], ts).map_err(|e| NumericError::Failed(e.message.clone()))?);
     let mut values = HashMap::new();
     let mut problems = Vec::new();
     for symbol in symbols {
@@ -87,11 +112,11 @@ pub fn block_values(interp: &mut Interp, diagram: &Diagram, symbols: &[String]) 
             Ok(g) => {
                 values.insert(symbol.clone(), g);
             }
-            Err(reason) => problems.push(format!("ブロック「{symbol}」: {reason}。")),
+            Err(message) => problems.push(BlockProblem { symbol: symbol.clone(), message }),
         }
     }
     if !problems.is_empty() {
-        bail!("{}", problems.join("\n"));
+        return Err(NumericError::Blocks(problems));
     }
     Ok(values)
 }
@@ -119,6 +144,14 @@ fn expand(p: &Poly, values: &HashMap<String, Tf>, highest: &[(String, u32)]) -> 
 
 /// 数値の形: 各ブロックの値を、記号の形（分子 / 分母）に代入して組み立て、minreal で約分する
 pub fn numeric(interp: &mut Interp, diagram: &Diagram, derived: &Derived) -> Result<Tf> {
+    match numeric_checked(interp, diagram, derived) {
+        Ok(g) => Ok(g),
+        Err(e) => bail!("{}", e.message()),
+    }
+}
+
+/// numeric と同じ。求められなかった理由を、ブロックごとに返す
+pub fn numeric_checked(interp: &mut Interp, diagram: &Diagram, derived: &Derived) -> std::result::Result<Tf, NumericError> {
     // 記号ごとの、分子と分母に出てくる最大の指数
     let mut highest: Vec<(String, u32)> = Vec::new();
     for (s, e) in derived.numerator.0.iter().chain(&derived.denominator.0).flat_map(|t| &t.factors) {
@@ -132,9 +165,10 @@ pub fn numeric(interp: &mut Interp, diagram: &Diagram, derived: &Derived) -> Res
     let num = expand(&derived.numerator, &values, &highest);
     let den = expand(&derived.denominator, &values, &highest);
     if polynomial::is_zero(&den) {
-        bail!("ブロックの値を代入すると分母（Δ）が 0 になるので、伝達関数が定まりません。");
+        return Err(NumericError::Failed("ブロックの値を代入すると分母（Δ）が 0 になるので、伝達関数が定まりません。".into()));
     }
-    Tf::new(num, den, diagram.ts)?.minreal(None)
+    let failed = |e: crate::error::Error| NumericError::Failed(e.message.clone());
+    Tf::new(num, den, diagram.ts).map_err(failed)?.minreal(None).map_err(failed)
 }
 
 /// 端子を名前で探す（ID、ラベルそのもの、"(s)" などを除いたラベル）。出力は信号線のラベルでもよい

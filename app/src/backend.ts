@@ -1,6 +1,7 @@
 // Rust（src-tauri）のコマンドの呼び出しと、やり取りするデータの型。
 
 import { Channel, invoke } from "@tauri-apps/api/core";
+import type { Derivation, NumericView, SignalRef } from "./diagram/core/derivation";
 
 export type OutputItem = { kind: "text" | "warning"; text: string } | { kind: "clear" };
 // エラーが起きた場所。file がなければコンソールの入力。行と列は 1 から
@@ -89,6 +90,10 @@ export const createDir = (path: string) => invoke<void>("create_dir", { path });
 export const renamePath = (from: string, to: string) => invoke<void>("rename_path", { from, to });
 export const trashPath = (path: string) => invoke<void>("trash_path", { path });
 export const checkSyntax = (text: string) => invoke<EvalError | null>("check_syntax", { text });
+
+// ブロック線図（diagram は図の JSON）の、入力端子 input から target への伝達関数
+export const deriveDiagram = (diagram: string, input: string, target: SignalRef) => invoke<Derivation>("derive_diagram", { diagram, input, target });
+export const diagramNumeric = (diagram: string, input: string, target: SignalRef) => invoke<NumericView>("diagram_numeric", { diagram, input, target });
 
 // パスの操作（Windows の「\」と、ほかの「/」の両方を扱う）
 export function joinPath(dir: string, name: string): string {

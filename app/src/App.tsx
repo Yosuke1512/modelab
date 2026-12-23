@@ -180,6 +180,8 @@ export function App() {
             onDirtyChange={(isDirty) => setDocDirty(doc.id, isDirty)}
             onFileChange={(file) => setDiagramFile(doc.id, file.name, file.path)}
             onParameters={offerParameters}
+            workspaceVersion={version}
+            onEval={runSilently}
           />
         );
       case "script":

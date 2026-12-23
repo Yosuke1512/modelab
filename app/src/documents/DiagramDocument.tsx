@@ -23,9 +23,12 @@ type Props = {
   onFileChange: (file: DiagramFile) => void;
   // loop-canvas の図の文字パラメータの値（ワークスペースに入れるか聞く）
   onParameters: (values: Record<string, number>) => void;
+  // ワークスペースが変わるたびに増える数と、黙って実行する文（伝達関数のパネルで使う）
+  workspaceVersion: number;
+  onEval: (code: string) => Promise<string | undefined>;
 };
 
-export function DiagramDocument({ source, cwd, active, toolbarSlot, onDirtyChange, onFileChange, onParameters }: Props) {
+export function DiagramDocument({ source, cwd, active, toolbarSlot, onDirtyChange, onFileChange, onParameters, workspaceVersion, onEval }: Props) {
   const [loaded, setLoaded] = useState<Loaded | undefined>(() =>
     source ? undefined : { diagram: EMPTY_DIAGRAM, file: { name: DEFAULT_FILE_NAME, dir: cwd } },
   );
@@ -61,6 +64,8 @@ export function DiagramDocument({ source, cwd, active, toolbarSlot, onDirtyChang
           variablesSlot={null}
           onDirtyChange={onDirtyChange}
           onFileChange={onFileChange}
+          workspaceVersion={workspaceVersion}
+          onEval={onEval}
         />
       </ReactFlowProvider>
     </div>

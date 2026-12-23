@@ -8,6 +8,4 @@ export default defineConfig({
   // Tauri は開発サーバーを 1420 番で待つ（src-tauri/tauri.conf.json の devUrl）
   server: { port: 1420, strictPort: true, watch: { ignored: ["**/src-tauri/**"] } },
   envPrefix: ["VITE_", "TAURI_ENV_"],
-  // ブロック線図の展開に使う SymPy の Worker は、Pyodide を CDN から動的 import するので ES モジュールにする
-  worker: { format: "es" },
 });

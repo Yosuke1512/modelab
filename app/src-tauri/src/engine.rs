@@ -7,6 +7,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, mpsc};
 use std::thread;
 
+use modelab_lang::diagram::{self, BlockProblem, NumericError, SignalRef};
 use modelab_lang::{Class, Error, Figure, FigureEvent, FigureSink, FigureUpdate, Interp, Output, OutputSink, Value, VarInfo, fmt_g, value_preview, value_text};
 use serde::Serialize;
 use tokio::sync::oneshot;
@@ -110,6 +111,24 @@ enum Job {
     SetCwd { path: String, reply: oneshot::Sender<Result<String, String>> },
     Cwd { reply: oneshot::Sender<String> },
     CloseFigure { id: u32 },
+    DiagramNumeric { diagram: String, input: String, target: SignalRef, reply: oneshot::Sender<NumericView> },
+}
+
+/// 図の伝達関数の数値の形（伝達関数のパネルに出す）。求められなければ、ブロックごとの理由か、ほかの理由
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NumericView {
+    pub tf: Option<TfView>,
+    pub problems: Vec<BlockProblem>,
+    pub error: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct TfView {
+    pub num: Vec<f64>,
+    pub den: Vec<f64>,
+    pub ts: Option<f64>,
+    pub tex: String,
 }
 
 pub struct Engine {
@@ -165,6 +184,11 @@ impl Engine {
         self.request(|reply| Job::Eval { code, sink, figure_sink, streamed, reply }).await
     }
 
+    /// 図（JSON）の入力から出力への伝達関数を、ワークスペースの変数で数値の形にする
+    pub async fn diagram_numeric(&self, diagram: String, input: String, target: SignalRef) -> Result<NumericView, String> {
+        self.request(|reply| Job::DiagramNumeric { diagram, input, target, reply }).await
+    }
+
     pub fn figure_store(&self) -> Arc<FigureStore> {
         self.figures.clone()
     }
@@ -218,6 +242,9 @@ fn run_job(interp: &mut Interp, job: Job) {
         }
         Job::Variables { reply } => {
             let _ = reply.send(interp.variables());
+        }
+        Job::DiagramNumeric { diagram, input, target, reply } => {
+            let _ = reply.send(diagram_numeric(interp, &diagram, &input, &target));
         }
         Job::Complete { prefix, reply } => {
             let _ = reply.send(interp.completions(&prefix));
@@ -327,4 +354,19 @@ fn evaluate(interp: &mut Interp, code: &str) -> Evaluated {
         open: outcome.open.iter().map(|p| p.display().to_string()).collect(),
     };
     Evaluated { reply, figures }
+}
+
+fn diagram_numeric(interp: &mut Interp, text: &str, input: &str, target: &SignalRef) -> NumericView {
+    let failed = |error: String| NumericView { tf: None, problems: Vec::new(), error: Some(error) };
+    let parsed = match diagram::parse(text) {
+        Ok(d) => d,
+        Err(e) => return failed(e.message.clone()),
+    };
+    let derivation = diagram::derive(&parsed, input, target);
+    let Some(derived) = derivation.result else { return failed(derivation.error.unwrap_or_default()) };
+    match diagram::numeric_checked(interp, &parsed, &derived) {
+        Ok(g) => NumericView { tf: Some(TfView { tex: g.tex(), num: g.num.clone(), den: g.den.clone(), ts: g.ts }), problems: Vec::new(), error: None },
+        Err(NumericError::Blocks(problems)) => NumericView { tf: None, problems, error: None },
+        Err(NumericError::Failed(error)) => failed(error),
+    }
 }

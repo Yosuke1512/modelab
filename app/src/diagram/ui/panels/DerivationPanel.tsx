@@ -1,10 +1,7 @@
-// 伝達関数の導出結果と途中経過。項目にマウスを乗せると、図の対応する部分を強調表示する。
+// 伝達関数の導出結果（記号の形と数値の形）と途中経過。項目にマウスを乗せると、図の対応する部分を強調表示する。
 
-import { useMemo, useState } from "react";
-import { buildCasRequest } from "../../cas/request";
-import type { Poly } from "../../core/mason/poly";
+import type { Elements, NumericView, TfView } from "../../core/derivation";
 import type { Diagram } from "../../core/model/types";
-import type { Elements } from "../../core/sfg/build";
 import { fractionTex, polyToTex } from "../../core/tex/poly";
 import type { Tone } from "../../render/svg";
 import type { Highlight } from "../flow/useFlowBinding";
@@ -12,76 +9,52 @@ import { IconChart } from "../icons";
 import { MathLabel } from "../math/MathLabel";
 import { Tex } from "../math/Tex";
 import type { DerivationState } from "../state/useDerivation";
-import { useSimplify } from "../state/useSimplify";
 
 const RESULT_SIZE = 17;
 const DETAIL_SIZE = 14;
 
 type Hover = (elements: Elements, tone: Tone) => { onMouseEnter: () => void; onMouseLeave: () => void };
 
-// 各ブロックの式を代入し、SymPy で s の有理関数に整理した結果
-function ExpandSection({
+// 数値の形: ブロックの式をワークスペースの変数で評価し、minreal で約分したもの
+function NumericSection({
   diagram,
-  numerator,
-  denominator,
+  view,
   ratio,
-  enabled,
-  onEnable,
   hover,
+  onExport,
 }: {
   diagram: Diagram;
-  numerator: Poly;
-  denominator: Poly;
+  view?: NumericView;
   ratio: string;
-  enabled: boolean;
-  onEnable: () => void;
   hover: Hover;
+  onExport?: (tf: TfView) => void;
 }) {
-  const { request, problems } = useMemo(
-    () => buildCasRequest(diagram, numerator, denominator),
-    [diagram, numerator, denominator],
-  );
-  const state = useSimplify(request, enabled);
-  const hasSymbolicBlocks = diagram.nodes.some((node) => node.kind === "block" && !node.expr?.trim());
-
-  if (!enabled) {
-    return (
-      <div className="lc-expand">
-        <button type="button" className="lc-accent-button" onClick={onEnable}>
-          s の有理関数に展開
-        </button>
-        <p className="lc-hint">ブロックの式を代入して、SymPy で整理します。初回は SymPy の読み込みに数十秒かかります</p>
-      </div>
-    );
-  }
-
+  const blocksOf = (symbol: string) => diagram.nodes.filter((node) => node.kind === "block" && node.symbol === symbol).map((node) => node.id);
   return (
     <div className="lc-expand">
-      <div className="lc-field-label">s の有理関数</div>
-      {problems.map((problem, i) => (
-        <div key={i} className="lc-derive-item lc-issue" {...hover({ nodes: [problem.blockId], wires: [] }, "error")}>
-          ブロック <MathLabel text={problem.symbol} size={DETAIL_SIZE} /> の{problem.message}
+      <div className="lc-field-label">数値の形（ワークスペースの変数で評価）</div>
+      {!view && <p className="lc-hint">計算しています…</p>}
+      {view?.problems.map((problem, i) => (
+        <div key={i} className="lc-derive-item lc-issue" {...hover({ nodes: blocksOf(problem.symbol), wires: [] }, "error")}>
+          ブロック <MathLabel text={problem.symbol} size={DETAIL_SIZE} />: {problem.message}
         </div>
       ))}
-      {state.status === "loading" && (
-        <p className="lc-hint">
-          {state.firstLoad ? "SymPy を読み込んでいます（初回は数十秒かかります）…" : "計算しています…"}
-        </p>
+      {view && view.problems.length > 0 && (
+        <p className="lc-hint">式のないブロックは、記号と同じ名前の変数（G_{"{1}"} なら G_1）を使います。コンソールで値を決めると、計算し直します</p>
       )}
-      {state.status === "error" && <p className="lc-error">SymPy での計算に失敗しました: {state.message}</p>}
-      {state.status === "done" && (
+      {view?.error && <p className="lc-error">{view.error}</p>}
+      {view?.tf && (
         <>
           <div className="lc-derive-result">
-            <Tex tex={`\\displaystyle ${ratio} = ${state.result.expanded}`} size={RESULT_SIZE} />
+            <Tex tex={`\\displaystyle ${ratio} = ${view.tf.tex}`} size={RESULT_SIZE} />
           </div>
-          {state.result.factored && (
-            <div className="lc-derive-result">
-              <Tex tex={`\\displaystyle = ${state.result.factored}`} size={RESULT_SIZE} />
-            </div>
+          {onExport && (
+            <button type="button" className="lc-accent-button" onClick={() => onExport(view.tf!)} title="数値の形を、伝達関数の変数にする">
+              ワークスペースに書き出す
+            </button>
           )}
         </>
       )}
-      {problems.length === 0 && hasSymbolicBlocks && <p className="lc-hint">式のないブロックは記号のまま残します</p>}
     </div>
   );
 }
@@ -92,27 +65,36 @@ export function DerivationPanel({
   onHighlight,
   analysisOpen,
   onToggleAnalysis,
+  onExport,
 }: {
   diagram: Diagram;
   state: DerivationState;
   onHighlight: (highlight: Highlight | null) => void;
   analysisOpen: boolean;
   onToggleAnalysis: () => void;
+  // 数値の形をワークスペースの変数にする
+  onExport?: (tf: TfView) => void;
 }) {
-  const { inputs, targets, input, target, setInputId, setTargetKey, derivation, ratio } = state;
-  // 一度展開を押したら、以後は図が変わるたびに展開し直す
-  const [expandEnabled, setExpandEnabled] = useState(false);
+  const { inputs, targets, input, target, setInputId, setTargetKey, derivation, numeric, ratio } = state;
 
   const hover: Hover = (elements, tone) => ({
     onMouseEnter: () => onHighlight({ elements, tone }),
     onMouseLeave: () => onHighlight(null),
   });
 
-  if (!input || !target || !derivation || !ratio) {
+  if (!input || !target || !ratio) {
     return (
       <div className="lc-panel">
         <h2 className="lc-panel-title">伝達関数</h2>
         <p className="lc-hint">入力端子と出力端子を置くと、ここに伝達関数を表示します</p>
+      </div>
+    );
+  }
+  if (!derivation) {
+    return (
+      <div className="lc-panel">
+        <h2 className="lc-panel-title">伝達関数</h2>
+        <p className="lc-hint">計算しています…</p>
       </div>
     );
   }
@@ -158,15 +140,7 @@ export function DerivationPanel({
             {analysisOpen ? "ボード線図・応答を閉じる" : "ボード線図・応答を表示"}
           </button>
 
-          <ExpandSection
-            diagram={diagram}
-            numerator={result.numerator}
-            denominator={result.denominator}
-            ratio={ratio}
-            enabled={expandEnabled}
-            onEnable={() => setExpandEnabled(true)}
-            hover={hover}
-          />
+          <NumericSection diagram={diagram} view={numeric} ratio={ratio} hover={hover} onExport={onExport} />
 
           <details className="lc-derive-details" open>
             <summary>途中経過</summary>

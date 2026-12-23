@@ -20,6 +20,7 @@ import { copyFragment, pasteFragment, pasteOffset } from "../core/model/clipboar
 import { addNode, isSameDiagram, parameterOf, removeElements, updateWire } from "../core/model/edit";
 import { createNode } from "../core/model/factory";
 import { parseDiagram, serializeDiagram } from "../core/model/serialize";
+import type { TfView } from "../core/derivation";
 import type { BlockNode, Diagram, NodeKind, Point } from "../core/model/types";
 import { changedParameters, type ParameterValues } from "../core/parameters";
 import { baseName, exportFile, readFile, saveFile, saveFileAs, type DiagramFile } from "../io/file";
@@ -83,7 +84,17 @@ type Props = {
   onDirtyChange?: (dirty: boolean) => void;
   // この図でパラメータの値が変わったときの知らせ（syncParameters で入れた値は知らせない）
   onParametersChange?: (values: ParameterValues) => void;
+  // ワークスペースが変わるたびに増える数（伝達関数の数値の形を求め直す）
+  workspaceVersion?: number;
+  // 言語の文を黙って実行する（数値の形をワークスペースに書き出す）。エラーがあればその文を返す
+  onEval?: (code: string) => Promise<string | undefined>;
 };
+
+// 端子のラベルを、変数の名前に使う形にする（"R(s)" → "R"、"\theta_{ref}" → "theta_ref"）
+function labelKey(label: string): string {
+  const plain = label.replace(/[\\{}\s]/g, "");
+  return plain.replace(/(\(s\)|\(z\)|\(t\)|\[k\])$/, "");
+}
 
 const showError = (error: unknown) => alert(error instanceof Error ? error.message : String(error));
 
@@ -116,10 +127,12 @@ export function Editor({
   onSaved,
   onDirtyChange,
   onParametersChange,
+  workspaceVersion,
+  onEval,
 }: Props) {
   const { diagram, canUndo, canRedo, actions } = useDiagramHistory(initialDiagram);
   const [highlight, setHighlight] = useState<Highlight | null>(null);
-  const derivationState = useDerivation(diagram);
+  const derivationState = useDerivation(diagram, workspaceVersion);
   const [analysisOpen, setAnalysisOpen] = useState(false);
   const { flowProps, selection, select, measured, routes } = useFlowBinding(diagram, actions, highlight);
   const { screenToFlowPosition, fitView } = useReactFlow();
@@ -273,6 +286,22 @@ export function Editor({
 
   const openSubsystem = (block: BlockNode) => onOpenSubsystem?.(block, file);
 
+  // 数値の形を、伝達関数の変数（初めの名前は T_RY のように、入力と出力のラベルから）にする
+  const exportToWorkspace = async (tf: TfView) => {
+    const { input, target } = derivationState;
+    const suggested = input && target ? `T_${labelKey(input.label)}${labelKey(target.name)}` : "T";
+    const name = window.prompt("書き出す変数の名前", /^[A-Za-z][A-Za-z0-9_]*$/.test(suggested) ? suggested : "T")?.trim();
+    if (!name) return;
+    if (!/^[A-Za-z][A-Za-z0-9_]*$/.test(name)) {
+      showError(`「${name}」は変数の名前に使えません（英字で始まる英数字と _）`);
+      return;
+    }
+    const list = (values: number[]) => `[${values.map(String).join(", ")}]`;
+    const code = `${name} = tf(${list(tf.num)}, ${list(tf.den)}${tf.ts ? `, ${tf.ts}` : ""});`;
+    const error = await onEval?.(code);
+    if (error) showError(error);
+  };
+
   const propertyPanel = (
     <PropertyPanel diagram={diagram} selection={selection} actions={actions} onOpenSubsystem={onOpenSubsystem && openSubsystem} />
   );
@@ -283,6 +312,7 @@ export function Editor({
       onHighlight={setHighlight}
       analysisOpen={analysisOpen}
       onToggleAnalysis={() => setAnalysisOpen((open) => !open)}
+      onExport={onEval && ((tf) => void exportToWorkspace(tf))}
     />
   );
   // 開いている間に図を変えて伝達関数を求められなくなっても、パネルは閉じずに知らせる（キャンバスの幅を変えないように）

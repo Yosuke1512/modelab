@@ -1,7 +1,11 @@
-// 伝達関数を求める入力・出力の選択と、その導出結果。伝達関数パネルとボード線図で共有する。
+// 伝達関数を求める入力・出力の選択と、その導出結果（記号の形と数値の形）。伝達関数パネルと応答パネルで共有する。
+// 導出は Rust（Tauri のコマンド）で行う。図のつながり（ノードの位置と信号線の経路を除いたもの）・入出力・ワークスペースが
+// 変わったときだけ求め直す。求め直している間は、前の結果を出したままにする（表示がちらつかないように）。
 
-import { useMemo, useState } from "react";
-import { derive, type SignalRef } from "../../core/mason/derive";
+import { useEffect, useState } from "react";
+import { deriveDiagram, diagramNumeric } from "../../../backend";
+import type { Derivation, NumericView, SignalRef } from "../../core/derivation";
+import { serializeDiagram } from "../../core/model/serialize";
 import type { Diagram, InputNode } from "../../core/model/types";
 import { labelToTex } from "../../core/tex/label";
 
@@ -23,7 +27,19 @@ function targetsOf(diagram: Diagram): Target[] {
   ];
 }
 
-export function useDerivation(diagram: Diagram) {
+// 伝達関数に効くところだけを取り出した鍵（ノードの位置と信号線の経路は除く。動かしただけでは求め直さない）
+export function structureKey(diagram: Diagram): string {
+  return JSON.stringify({
+    ts: diagram.ts,
+    nodes: diagram.nodes.map(({ position: _, ...rest }) => rest),
+    wires: diagram.wires.map(({ waypoints: _, ...rest }) => rest),
+  });
+}
+
+const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
+
+// workspaceVersion: ワークスペースが変わるたびに増える（コンソールで Kp = 3 を実行したときなど。数値の形を求め直す）
+export function useDerivation(diagram: Diagram, workspaceVersion = 0) {
   const inputs = diagram.nodes.filter((node): node is InputNode => node.kind === "input");
   const targets = targetsOf(diagram);
   const [inputId, setInputId] = useState<string>();
@@ -31,16 +47,42 @@ export function useDerivation(diagram: Diagram) {
   const input = inputs.find((node) => node.id === inputId) ?? inputs[0];
   const target = targets.find((t) => t.key === targetKey) ?? targets[0];
 
-  const derivation = useMemo(
-    () => (input && target ? derive(diagram, input.id, target.ref) : undefined),
-    // target は diagram と key から決まるので、key だけを見る
-    [diagram, input?.id, target?.key],
-  );
+  const requestKey = input && target ? `${input.id}\u0000${target.key}\u0000${structureKey(diagram)}` : undefined;
+  const [derived, setDerived] = useState<{ key: string; derivation: Derivation }>();
+  const [numericResult, setNumericResult] = useState<{ key: string; view: NumericView }>();
 
+  // requestKey は、図のつながりと入出力から決まる（図そのものは、動かしただけでも変わるので見ない）
+  useEffect(() => {
+    if (!requestKey || !input || !target) return;
+    let cancelled = false;
+    deriveDiagram(serializeDiagram(diagram), input.id, target.ref).then(
+      (derivation) => !cancelled && setDerived({ key: requestKey, derivation }),
+      (error: unknown) => !cancelled && setDerived({ key: requestKey, derivation: { issues: [], error: messageOf(error) } }),
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, [requestKey]);
+
+  const numericKey = requestKey && `${requestKey}\u0000${workspaceVersion}`;
+  useEffect(() => {
+    if (!numericKey || !input || !target) return;
+    let cancelled = false;
+    diagramNumeric(serializeDiagram(diagram), input.id, target.ref).then(
+      (view) => !cancelled && setNumericResult({ key: numericKey, view }),
+      (error: unknown) => !cancelled && setNumericResult({ key: numericKey, view: { tf: null, problems: [], error: messageOf(error) } }),
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, [numericKey]);
+
+  const derivation = requestKey ? derived?.derivation : undefined;
+  const numeric = requestKey ? numericResult?.view : undefined;
   // 例: \frac{Y(s)}{R(s)}
   const ratio = input && target ? `\\frac{${labelToTex(target.name)}}{${labelToTex(input.label)}}` : undefined;
 
-  return { inputs, targets, input, target, setInputId, setTargetKey, derivation, ratio };
+  return { inputs, targets, input, target, setInputId, setTargetKey, derivation, numeric, ratio };
 }
 
 export type DerivationState = ReturnType<typeof useDerivation>;
