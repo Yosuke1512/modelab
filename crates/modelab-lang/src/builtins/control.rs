@@ -1,7 +1,8 @@
-// 伝達関数の組み込み関数（作る・取り出す、結合、解析、部分分数展開、状態空間との変換）。
+// 伝達関数の組み込み関数（作る・取り出す、結合、解析、部分分数展開、状態空間との変換、離散化）。
 
 use super::{Builtin, arity, array, is_text, none, number, one, text};
 use crate::control::{StateSpace, Tf, ss2tf as to_tf, tf2ss as to_ss};
+use crate::discretize::{self, Method};
 use crate::display::exp_text;
 use crate::error::{Result, bail};
 use crate::interp::Interp;
@@ -26,6 +27,8 @@ pub(super) const TABLE: &[(&str, Builtin)] = &[
     ("residue", residue),
     ("tf2ss", tf2ss),
     ("ss2tf", ss2tf),
+    ("c2d", c2d),
+    ("d2c", d2c),
 ];
 
 /// 伝達関数の引数（スカラーの数値は定数のゲイン）
@@ -354,4 +357,43 @@ fn ss2tf(_: &mut Interp, args: Vec<Value>, _: usize) -> Result<Vec<Value>> {
     }
     let (num, den) = to_tf(&StateSpace { a, b, c, d: d.data[0] })?;
     Ok(vec![Array::row(num).into(), Array::row(den).into()])
+}
+
+// 変換の方法: 'zoh'（既定）、'foh'、'tustin'、'prewarp'（次の引数が角周波数）、'matched'
+fn method(args: &[Value], at: usize, name: &str) -> Result<Method> {
+    let Some(value) = args.get(at) else { return Ok(Method::Zoh) };
+    let text = text(value, "変換の方法")?.to_lowercase();
+    let method = match text.as_str() {
+        "zoh" => Method::Zoh,
+        "foh" if name == "c2d" => Method::Foh,
+        "tustin" => Method::Tustin(None),
+        "matched" => Method::Matched,
+        "prewarp" => {
+            let Some(w) = args.get(at + 1) else { bail!("{name}(…, 'prewarp', wc) のように、角周波数を渡してください。") };
+            Method::Tustin(Some(number(w.array()?, "prewarp の角周波数")?))
+        }
+        other => {
+            let list = if name == "c2d" { "'zoh'、'foh'、'tustin'、'prewarp'、'matched'" } else { "'zoh'、'tustin'、'prewarp'、'matched'" };
+            bail!("{name} の方法「{other}」は使えません（{list}）。")
+        }
+    };
+    if !matches!(method, Method::Tustin(Some(_))) && args.len() > at + 1 {
+        bail!("{name} の引数が多すぎます。");
+    }
+    Ok(method)
+}
+
+// c2d(G, Ts)、c2d(G, Ts, method)、c2d(G, Ts, 'prewarp', wc)
+fn c2d(_: &mut Interp, args: Vec<Value>, _: usize) -> Result<Vec<Value>> {
+    arity("c2d", &args, 2, 4)?;
+    let g = tf_arg(&args[0], "c2d")?;
+    let ts = number(array(&args, 1)?, "サンプル時間")?;
+    one(discretize::c2d(&g, ts, method(&args, 2, "c2d")?)?)
+}
+
+// d2c(Gd)、d2c(Gd, method)、d2c(Gd, 'prewarp', wc)
+fn d2c(_: &mut Interp, args: Vec<Value>, _: usize) -> Result<Vec<Value>> {
+    arity("d2c", &args, 1, 3)?;
+    let g = tf_arg(&args[0], "d2c")?;
+    one(discretize::d2c(&g, method(&args, 1, "d2c")?)?)
 }

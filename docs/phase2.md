@@ -2,6 +2,8 @@
 
 目標: **`G = tf(1, [1 2 1]); step(feedback(2*G, 1)); bode(G)` が動き、参照値と同じ値になる。**（仕様書 15 章）
 
+> 2026-12-23 に 5 つの段階をすべて終えた。仕様書 9.2 の関数はすべてそろった。
+
 ## 進め方
 
 | # | 段階 | 内容 | 仕様書 |
@@ -25,7 +27,7 @@
 - [x] 2. 解析（2026-12-23）
 - [x] 3. 周波数応答（2026-12-23）
 - [x] 4. 時間応答（2026-12-23）
-- [ ] 5. 離散化
+- [x] 5. 離散化（2026-12-23）
 
 ## 段階 1・2 の結果
 
@@ -81,3 +83,20 @@
 - サンプル: `examples/phase2/time.m`（ロードマップの目標 `G = tf(1, [1 2 1]); step(feedback(2*G, 1)); bode(G)` を含む）
 - アプリでの確認（WSLg）: time.m の 6 つの図、stepinfo の構造体、印の形と SVG の保存が動いた
 - WSLg の Wayland では、窓が 1〜2 分で勝手に閉じることがあった（終了コード 0、ログにエラーなし）。`GDK_BACKEND=x11` で X11（XWayland）にすると閉じなかったので、README に書いた
+
+## 段階 5 の結果
+
+- 計算は `crates/modelab-lang/src/discretize.rs`、組み込み関数は `builtins/control.rs`。結果の分母は先頭を 1 にする（MATLAB と同じ）
+- `c2d(G, Ts, method)`: `'zoh'`（既定）、`'foh'`、`'tustin'`、`'prewarp'`（`c2d(G, Ts, 'prewarp', wc)`）、`'matched'`
+  - zoh・foh: 可制御正準形にして、e^{[[A, B], [0, 0]]Ts}（foh は入力の傾きも加えた行列）から Φ と Γ を求め、ss2tf で伝達関数に戻す（SciPy の `cont2discrete` と同じ形）
+  - tustin・prewarp: s = k(z − 1)/(z + 1)（k = 2/Ts、prewarp なら ω/tan(ωTs/2)）を多項式のまま代入する。prewarp の角周波数は 0 < ω < π/Ts
+  - matched: z = e^{sTs}。無限遠の零点（相対次数ぶん）は、1 つを残して z = −1 に置く。直流ゲインをそろえる（原点に極か零点があれば、ほかの実数の点で）
+- `d2c(Gd, method)`: `'zoh'`（既定）、`'tustin'`、`'prewarp'`、`'matched'`
+  - zoh: 極を s = log(z)/Ts に写して分母を決め、c2d(zoh) が分子について線形なことを使って、分子を連立方程式で求める。行列の対数を使わないので、z = 1 の極（積分器）も扱える。z = 0 や負の実軸の上の極は写せないのでエラー
+  - tustin・prewarp: z = (k + s)/(k − s) を代入する
+  - matched: 極と零点を s = log(z)/Ts に写す。z = −1 の零点は無限遠の零点として捨てる
+- 言語: フィールドの後ろに添字を付けられるようにした（`G.num(end)`、`S.GainMargin(1)`）。フィールドへの代入は、添字つきでもエラー
+- 参照値: zoh・foh・tustin は SciPy の `cont2discrete`（1e-14 以内）。prewarp はその角周波数で周波数応答が一致すること、matched は極・零点・直流ゲイン、d2c は c2d との往復で確かめる
+- テスト: `tests/control.rs`（`discretization`）
+- サンプル: `examples/phase2/discrete.m`
+- アプリでの確認（WSLg、X11）: discrete.m の離散化の表示と 2 つの図、フィールドの添字が動いた

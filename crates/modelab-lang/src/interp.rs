@@ -677,6 +677,29 @@ impl Interp {
         }
     }
 
+    // 値に添字を付ける（フィールドの値など、名前のない値）
+    fn index_value(&mut self, value: Value, args: &[Expr]) -> Result<Value> {
+        match value {
+            Value::Array(a) => {
+                let subs = self.subscripts(args, (a.rows, a.cols))?;
+                Ok(index::read(&a, &subs)?.into())
+            }
+            Value::Func(f) => {
+                let args = self.eval_args(args)?;
+                match self.call_handle(&f, args, 1)?.into_iter().next() {
+                    Some(v) => Ok(v),
+                    None => bail!("関数ハンドル {} は値を返しません。", f.text()),
+                }
+            }
+            Value::Exception(_) => bail!("エラーの情報には添字を付けられません。"),
+            value @ (Value::Tf(_) | Value::Record(_)) => {
+                let subs = self.subscripts(args, (1, 1))?;
+                index::read(&Array::scalar(0.0), &subs)?;
+                Ok(value)
+            }
+        }
+    }
+
     fn eval_args(&mut self, args: &[Expr]) -> Result<Vec<Value>> {
         args.iter()
             .map(|arg| match arg {
@@ -745,7 +768,15 @@ impl Interp {
             }
             Expr::Matrix(rows) => self.matrix(rows)?.into(),
             Expr::Apply(base, args) => {
-                let Expr::Ident(name) = &**base else { bail!("添字は変数の名前の後ろにだけ付けられます。") };
+                let name = match &**base {
+                    Expr::Ident(name) => name,
+                    // フィールドの値に添字を付ける（S.GainMargin(1)、G.num(end)）
+                    Expr::Field(..) => {
+                        let value = self.eval_expr(base)?;
+                        return self.index_value(value, args);
+                    }
+                    _ => bail!("添字は変数の名前の後ろにだけ付けられます。"),
+                };
                 match self.var(name).cloned() {
                     Some(Value::Array(a)) => {
                         let subs = self.subscripts(args, (a.rows, a.cols))?;

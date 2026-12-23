@@ -80,6 +80,10 @@ fn binary(op: BinOp, lhs: Expr, rhs: Expr) -> Expr {
     Expr::Binary(op, Box::new(lhs), Box::new(rhs))
 }
 
+fn field_target(span: Span) -> Error {
+    Error::at("フィールドには代入できません（構造体と伝達関数は読むだけです）。伝達関数を変えるときは、tf で作り直してください。", span)
+}
+
 fn bad_target(span: Span) -> Error {
     Error::at("代入の左辺には、変数の名前か、変数の添字を書いてください。", span)
 }
@@ -450,14 +454,10 @@ impl Parser<'_> {
             Expr::Ident(name) => Stmt::Assign(LValue::Var(name), value),
             Expr::Apply(base, args) => match *base {
                 Expr::Ident(name) => Stmt::Assign(LValue::Index(name, args), value),
+                Expr::Field(..) => return Err(field_target(target_span)),
                 _ => return Err(bad_target(target_span)),
             },
-            Expr::Field(..) => {
-                return Err(Error::at(
-                    "フィールドには代入できません（構造体と伝達関数は読むだけです）。伝達関数を変えるときは、tf で作り直してください。",
-                    target_span,
-                ));
-            }
+            Expr::Field(..) => return Err(field_target(target_span)),
             Expr::Matrix(mut rows) if rows.len() == 1 => {
                 let names = rows
                     .remove(0)
@@ -623,7 +623,8 @@ impl Parser<'_> {
         let mut expr = self.primary()?;
         loop {
             match self.peek() {
-                Tok::LParen if matches!(expr, Expr::Ident(_)) => {
+                // 変数や関数の名前の後ろと、フィールドの後ろ（S.GainMargin(1)）に添字を付けられる
+                Tok::LParen if matches!(expr, Expr::Ident(_) | Expr::Field(..)) => {
                     let args = self.args()?;
                     expr = Expr::Apply(Box::new(expr), args);
                 }

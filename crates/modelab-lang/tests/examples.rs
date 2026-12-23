@@ -107,3 +107,13 @@ fn phase2_time_example() {
     assert_eq!(interp.figure(4).unwrap().axes.len(), 2);
     assert_eq!(interp.figure(6).unwrap().axes[0].title, "極と零点");
 }
+
+#[test]
+fn phase2_discrete_example() {
+    let mut interp = examples("phase2");
+    let output = run(&mut interp, "discrete");
+    assert!(output.contains("サンプル時間: 0.5 秒"), "{output}");
+    assert!(output.contains("H =\n\n         1\n  ---------------\n  s^2 + 0.4 s + 4\n"), "{output}");
+    assert_eq!(interp.figure(1).unwrap().axes[0].series.len(), 3);
+    assert_eq!(interp.figure(2).unwrap().axes[0].series.len(), 3);
+}

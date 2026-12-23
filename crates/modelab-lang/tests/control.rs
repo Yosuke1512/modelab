@@ -68,6 +68,9 @@ fn arithmetic() {
     holds("G = zpk(-1, [-2+1i, -2-1i], 3); isequal(G.num, [3 3]) && max(abs(G.den - [1 4 5])) < 1e-12");
     holds("G = zpk([], [0 -1], 1); isequal(G.num, 1) && isequal(G.den, [1 1 0])");
     holds("strcmp(class(tf(1, [1 1])), 'tf')");
+    // フィールドの後ろに添字を付けられる
+    holds("G = tf([1 2 3], [1 4 5 6]); G.num(end) == 3 && isequal(G.den(2:3), [4 5])");
+    holds("S = allmargin(tf(1, [1 3 2 0])); abs(S.GainMargin(1) - 6) < 1e-12");
 }
 
 #[test]
@@ -87,6 +90,8 @@ fn errors() {
     assert!(error("tf(1, [1 1]) + 1i").contains("複素数"));
     assert!(error("G = tf(1, [1 1]); G.num = 2").contains("フィールドには代入できません"));
     assert!(error("G = tf(1, [1 1]); [G, G]").contains("並べられません"));
+    assert!(error("G = tf(1, [1 1]); G.num(1) = 2").contains("フィールドには代入できません"));
+    assert!(error("G = tf(1, [1 1]); G.num(3)").contains("範囲"));
 }
 
 #[test]
@@ -351,6 +356,56 @@ fn time_plots() {
     assert_eq!((figure.rows, figure.axes.len(), figure.axes[0].title.as_str()), (1, 1, "ステップ応答"));
 }
 
+#[test]
+fn discretization() {
+    // SciPy の cont2discrete（zoh・foh・bilinear）
+    holds("Gd = c2d(tf(1, [1 1]), 0.1); abs(Gd.num - 0.0951625819640405) < 1e-15 && max(abs(Gd.den - [1 -0.9048374180359595])) < 1e-15 && Gd.Ts == 0.1");
+    holds(
+        "Gd = c2d(tf(1, [1 2 1]), 0.1); \
+         max(abs(Gd.num - [0.0046788401604443 0.0043770768456185])) < 1e-15 && max(abs(Gd.den - [1 -1.809674836071919 0.8187307530779817])) < 1e-14",
+    );
+    holds(
+        "Gd = c2d(tf([1 3], [1 3 2]), 0.5, 'zoh'); \
+         max(abs(Gd.num - [0.4708784011604543 -0.0977983122639232])) < 1e-14 && max(abs(Gd.den - [1 -0.9744101008840758 0.2231301601484298])) < 1e-14",
+    );
+    holds("Gd = c2d(tf([2 1], [1 0 4]), 0.2); max(abs(Gd.num - [0.4091530938079295 -0.3696835908093719])) < 1e-14 && max(abs(Gd.den - [1 -1.8421219880057702 1])) < 1e-14");
+    holds("Gd = c2d(tf(1, [1 0]), 0.1); abs(Gd.num - 0.1) < 1e-15 && max(abs(Gd.den - [1 -1])) < 1e-15");
+    holds("Gd = c2d(tf(1, [1 1]), 0.1, 'foh'); max(abs(Gd.num - [0.0483741803595957 0.0467884016044446])) < 1e-15 && max(abs(Gd.den - [1 -0.9048374180359595])) < 1e-15");
+    holds(
+        "Gd = c2d(tf(1, [1 2 1]), 0.1, 'foh'); \
+         max(abs(Gd.num - [0.0015857787551511 0.0060352662965244 0.0014348719543873])) < 1e-15",
+    );
+    holds("Gd = c2d(tf([1 3], [1 3 2]), 0.5, 'foh'); max(abs(Gd.num - [0.2421829182648125 0.183498804719022 -0.0526016340873034])) < 1e-14");
+    holds("Gd = c2d(tf(1, [1 2 1]), 0.1, 'tustin'); max(abs(Gd.num - [0.0022675736961452 0.0045351473922903 0.0022675736961451])) < 1e-15 && max(abs(Gd.den - [1 -1.8095238095238093 0.8185941043083899])) < 1e-15");
+    holds("Gd = c2d(tf([2 1], [1 0 4]), 0.2, 'tustin'); max(abs(Gd.num - [0.2019230769230769 0.0192307692307694 -0.1826923076923077])) < 1e-15");
+    // prewarp: その角周波数で、連続と離散の周波数応答が一致する
+    holds("G = tf(1, [1 0.4 4]); Gd = c2d(G, 0.5, 'prewarp', 2); abs(freqresp(Gd, 2) - freqresp(G, 2)) < 1e-12");
+    holds("G = tf(1, [1 0.4 4]); Gd = c2d(G, 0.5, 'tustin'); abs(freqresp(Gd, 2) - freqresp(G, 2)) > 0.1");
+    // matched: 極は e^{pT}、無限遠の零点は 1 つを残して z = -1、直流ゲインが同じ
+    holds(
+        "a = exp(-0.1); Gd = c2d(tf(1, [1 2 1]), 0.1, 'matched'); \
+         max(abs(Gd.num - (1 - a)^2/2 * [1 1])) < 1e-14 && max(abs(Gd.den - [1 -2*a a^2])) < 1e-14 && abs(dcgain(Gd) - 1) < 1e-12",
+    );
+    holds("Gd = c2d(tf([1 2], [1 1 0]), 0.1, 'matched'); max(abs(sort(pole(Gd)) - [exp(-0.1); 1])) < 1e-12 && abs(zero(Gd) - exp(-0.2)) < 1e-12");
+    // 静的なゲイン
+    holds("Gd = c2d(tf(3), 0.1); isequal(Gd.num, 3) && Gd.Ts == 0.1");
+    // d2c は c2d の逆（zoh・tustin・prewarp・matched）。積分器もよい
+    holds("G = tf([2 1], [1 3 2]); H = d2c(c2d(G, 0.1)); max(abs(H.num - G.num)) < 1e-10 && max(abs(H.den - G.den)) < 1e-10 && isct(H)");
+    holds("G = tf([1 2], [1 1 0]); H = d2c(c2d(G, 0.2)); max(abs(H.num - G.num)) < 1e-10 && max(abs(H.den - G.den)) < 1e-10");
+    holds("G = tf([2 1], [1 0.4 4]); H = d2c(c2d(G, 0.1, 'zoh'), 'zoh'); max(abs(H.num - G.num)) < 1e-9 && max(abs(H.den - G.den)) < 1e-9");
+    holds("G = tf([2 1], [1 3 2]); H = d2c(c2d(G, 0.1, 'tustin'), 'tustin'); max(abs(H.num - [2 1])) < 1e-12 && max(abs(H.den - G.den)) < 1e-12");
+    holds("G = tf(1, [1 0.4 4]); H = d2c(c2d(G, 0.5, 'prewarp', 2), 'prewarp', 2); max(abs(H.den - G.den)) < 1e-12 && abs(H.num(end) - 1) < 1e-12");
+    holds("G = tf(1, [1 2 1]); H = d2c(c2d(G, 0.1, 'matched'), 'matched'); max(abs(H.den - G.den)) < 1e-12 && max(abs(H.num - 1)) < 1e-12");
+    assert_eq!(run("Gd = c2d(tf(1, [1 1]), 0.1)"), "Gd =\n\n   0.09516\n  ----------\n  z - 0.9048\n\nサンプル時間: 0.1 秒\n離散時間の伝達関数\n\n");
+    assert!(error("c2d(tf(1, [1 1], 0.1), 0.1)").contains("連続時間"));
+    assert!(error("d2c(tf(1, [1 1]))").contains("離散時間"));
+    assert!(error("c2d(tf([1 0 0], [1 1]), 0.1)").contains("プロパーでない"));
+    assert!(error("c2d(tf(1, [1 1]), 0.1, 'euler')").contains("'zoh'"));
+    assert!(error("d2c(tf(1, [1 1], 0.1), 'foh')").contains("使えません"));
+    assert!(error("c2d(tf(1, [1 1]), 0.1, 'prewarp', 100)").contains("π/Ts"));
+    assert!(error("d2c(tf(1, [1 0.5], 0.1))").contains("負の実軸"));
+}
+
 // 表示を目で確かめる: cargo test -p modelab-lang --test control show -- --ignored --nocapture
 #[test]
 #[ignore]
@@ -359,6 +414,6 @@ fn show() {
     let src = format!("load('{fixtures}', 's', 'G'); s, G, H = tf([1 -2.5 0], [3 0 0 1.25]), D = tf([0.2 0.1], [1 -1.2 0.5], 0.01)");
     print!("{}", run(&src));
     let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/../../examples/phase2");
-    print!("{}", run(&format!("cd('{dir}'); tf_basics; frequency; time")));
+    print!("{}", run(&format!("cd('{dir}'); tf_basics; frequency; time; discrete")));
     let _ = std::fs::remove_file(format!("{dir}/systems.mat"));
 }
