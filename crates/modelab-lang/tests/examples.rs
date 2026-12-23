@@ -95,3 +95,15 @@ fn phase2_frequency_example() {
     assert_eq!(interp.figure(3).unwrap().axes[0].title, "ナイキスト線図");
     assert_eq!(interp.figure(4).unwrap().axes.len(), 2);
 }
+
+#[test]
+fn phase2_time_example() {
+    let mut interp = examples("phase2");
+    let output = run(&mut interp, "time");
+    assert!(output.contains("    Overshoot: 10.8453"), "{output}");
+    assert_eq!(interp.figure(1).unwrap().axes[0].title, "ステップ応答");
+    assert_eq!(interp.figure(2).unwrap().axes[0].title, "ボード線図");
+    assert_eq!(interp.figure(3).unwrap().axes[0].series[1].kind, modelab_lang::SeriesKind::Stairs);
+    assert_eq!(interp.figure(4).unwrap().axes.len(), 2);
+    assert_eq!(interp.figure(6).unwrap().axes[0].title, "極と零点");
+}

@@ -5,6 +5,7 @@ use faer::linalg::solvers::{DenseSolveCore, Solve, SolveLstsq};
 use faer::{Mat, MatRef, Side, c64};
 
 use crate::error::{Result, bail};
+use crate::ops;
 use crate::value::{Array, C64};
 
 pub fn real_mat(a: &Array) -> Mat<f64> {
@@ -203,6 +204,40 @@ pub fn chol(a: &Array) -> Option<Array> {
 }
 
 /// 正方行列の積（複素数も）
+/// 行列の指数関数（正方行列、有限の値）。スケーリングと 2 乗と、6 次のパデ近似（Moler & Van Loan）
+pub fn expm(a: &Array) -> Result<Array> {
+    let n = a.rows;
+    if n == 0 {
+        return Ok(Array::empty());
+    }
+    use crate::ast::BinOp::{Add, ElemMul, Sub};
+    let w = &mut Vec::new();
+    let row_sum_max = (0..n).map(|r| (0..n).map(|c| a.get_c(r, c).norm()).sum::<f64>()).fold(0.0, f64::max);
+    // ‖A/2^s‖ ≤ 1/2 になるように
+    let s = if row_sum_max > 0.0 { (row_sum_max.log2().floor() as i32 + 2).max(0) } else { 0 };
+    let scaled = ops::binary(ElemMul, a, &Array::scalar(0.5_f64.powi(s)), w)?;
+    let identity = ops::identity(n);
+    let q = 6;
+    let mut c = 0.5;
+    let mut x = scaled.clone();
+    let mut e = ops::binary(Add, &identity, &ops::binary(ElemMul, &scaled, &Array::scalar(c), w)?, w)?;
+    let mut d = ops::binary(Sub, &identity, &ops::binary(ElemMul, &scaled, &Array::scalar(c), w)?, w)?;
+    let mut positive = true;
+    for k in 2..=q {
+        c = c * f64::from(q - k + 1) / f64::from(k * (2 * q - k + 1));
+        x = ops::matmul(&scaled, &x)?;
+        let cx = ops::binary(ElemMul, &x, &Array::scalar(c), w)?;
+        e = ops::binary(Add, &e, &cx, w)?;
+        d = if positive { ops::binary(Add, &d, &cx, w)? } else { ops::binary(Sub, &d, &cx, w)? };
+        positive = !positive;
+    }
+    let mut result = solve(&d, &e).0;
+    for _ in 0..s {
+        result = ops::matmul(&result, &result)?;
+    }
+    Ok(result)
+}
+
 pub fn matmul(a: &Array, b: &Array) -> Array {
     if a.is_complex() || b.is_complex() {
         return from_complex((complex_mat(a) * complex_mat(b)).as_ref());

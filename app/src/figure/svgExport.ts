@@ -3,6 +3,7 @@
 
 import type { Axes, Figure } from "../backend";
 import { decadeExponents, formatDecade } from "../diagram/ui/charts/scale";
+import { MARKER_RADIUS, markerShape, markerSvg } from "./markers";
 import { colorOf, DASHES, seriesLabel } from "./plotConfig";
 
 export type AxesRange = { x: [number, number]; y: [number, number] };
@@ -119,8 +120,9 @@ function renderAxes(axes: Axes, range: AxesRange, left: number, top: number, wid
       if (path) out.push(`<path d="${path}" fill="none" stroke="${color}" stroke-width="1.5"${dash}/>`);
     }
     if (s.style.marker !== null) {
+      const shape = markerShape(s.style.marker);
       for (const [x, y] of points) {
-        if (ok(x, y)) out.push(`<circle cx="${round(px(x))}" cy="${round(py(y!))}" r="3" fill="${color}"/>`);
+        if (ok(x, y)) out.push(markerSvg(shape, px(x), py(y!), MARKER_RADIUS, color));
       }
     }
   });

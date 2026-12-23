@@ -8,7 +8,7 @@ use super::{Builtin, arity, is_text, none, one, text};
 use crate::control::Tf;
 use crate::display::fmt_g;
 use crate::error::{Result, bail};
-use crate::figure::{Axes, FigureEvent, LineStyle, Scale, Series, SeriesKind, parse_style};
+use crate::figure::{Axes, Figure, FigureEvent, LineStyle, Scale, Series, SeriesKind, parse_style};
 use crate::freq::{self, BODE_POINTS_PER_DECADE, NYQUIST_POINTS_PER_DECADE};
 use crate::interp::Interp;
 use crate::value::{Array, C64, Record, Value};
@@ -113,6 +113,28 @@ fn evalfr(_: &mut Interp, args: Vec<Value>, _: usize) -> Result<Vec<Value>> {
     one(Array::from_complex(x.rows, x.cols, x.complex_values().into_iter().map(|z| g.eval(z))))
 }
 
+const MAGNITUDE_LABEL: &str = "ゲイン (dB)";
+const PHASE_LABEL: &str = "位相 (deg)";
+
+/// 1 つの軸に描く図（ナイキスト線図・時間応答・極と零点）の軸を用意する。今の軸に描き（subplot の中でもよい）、
+/// hold off なら軸を描き直す。ボード線図の図（2×1）の上に描くときは、図全体を描き直す。戻り値は、hold on で線を足すか
+pub(crate) fn prepare_axes(figure: &mut Figure) -> bool {
+    let bode = figure.rows == 2
+        && figure.cols == 1
+        && figure.axes.len() == 2
+        && figure.axes[0].ylabel == MAGNITUDE_LABEL
+        && figure.axes[1].ylabel == PHASE_LABEL;
+    let keep = figure.current_axes().hold;
+    if !keep {
+        if bode {
+            figure.clear();
+        } else {
+            figure.current_axes_mut().reset();
+        }
+    }
+    keep
+}
+
 struct BodeCurve {
     w: Vec<f64>,
     values: Vec<C64>,
@@ -166,9 +188,9 @@ fn draw_bode(interp: &mut Interp, curves: Vec<BodeCurve>, title: String, marks: 
             axes.grid = true;
             if position == 1 {
                 axes.title = title.clone();
-                axes.ylabel = "ゲイン (dB)".into();
+                axes.ylabel = MAGNITUDE_LABEL.into();
             } else {
-                axes.ylabel = "位相 (deg)".into();
+                axes.ylabel = PHASE_LABEL.into();
                 axes.xlabel = "周波数 (rad/s)".into();
             }
         }
@@ -233,10 +255,7 @@ fn nyquist(interp: &mut Interp, args: Vec<Value>, nargout: usize) -> Result<Vec<
     }
     let extent = freq::nyquist_extent(&curves.iter().map(|(_, v)| v.clone()).collect::<Vec<_>>());
     let figure = interp.figures.current();
-    let keep = figure.rows == 1 && figure.cols == 1 && figure.current_axes().hold;
-    if !keep {
-        figure.clear();
-    }
+    let keep = prepare_axes(figure);
     let axes = figure.current_axes_mut();
     if !keep {
         axes.title = "ナイキスト線図".into();

@@ -5,6 +5,7 @@
 
 import uPlot from "uplot";
 import type { Axes, LineStyle } from "../backend";
+import { MARKER_RADIUS, markerPaths, markerShape } from "./markers";
 
 // MATLAB の既定の色の順番
 export const COLOR_ORDER = ["#0072BD", "#D95319", "#EDB120", "#7E2F8E", "#77AC30", "#4DBEEE", "#A2142F"];
@@ -35,8 +36,12 @@ export function strictlyIncreasing(xs: readonly (number | null)[]): boolean {
   return true;
 }
 
+// 色: MATLAB の 1 文字の名前か #RRGGBB（伝達関数の図で、系ごとに色をそろえるときに使う）。なければ色の順番
 export function colorOf(style: LineStyle, index: number): string {
-  return (style.color && NAMED_COLORS[style.color]) || COLOR_ORDER[index % COLOR_ORDER.length];
+  const c = style.color;
+  if (c && NAMED_COLORS[c]) return NAMED_COLORS[c];
+  if (c && /^#[0-9a-fA-F]{6}$/.test(c)) return c;
+  return COLOR_ORDER[index % COLOR_ORDER.length];
 }
 
 export function seriesLabel(axes: Axes, index: number): string {
@@ -100,7 +105,10 @@ export function plotConfig(axes: Axes, width: number, height: number): PlotConfi
       width: noLine ? 0 : LINE_WIDTH,
       dash: noLine ? undefined : DASHES[s.style.line ?? "-"],
       paths,
-      points: { show: showPoints, size: 6, stroke: color, fill: s.kind === "stem" ? "#ffffff" : color },
+      points:
+        s.style.marker !== null
+          ? { show: true, size: 2 * MARKER_RADIUS, width: LINE_WIDTH, stroke: color, fill: color, paths: markerPaths(markerShape(s.style.marker)) }
+          : { show: showPoints, size: 6, stroke: color, fill: s.kind === "stem" ? "#ffffff" : color },
       ...(mode === 2 ? { facets: [{ scale: "x", auto: true }, { scale: "y", auto: true }] } : {}),
     } as uPlot.Series;
   });

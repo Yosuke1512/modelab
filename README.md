@@ -41,6 +41,12 @@ pnpm tauri dev
 WEBKIT_DISABLE_DMABUF_RENDERER=1 pnpm tauri dev
 ```
 
+WSLg で窓が勝手に閉じるときは、Wayland ではなく X11（XWayland）で起動する（GTK は `WAYLAND_DISPLAY` があると Wayland を使う）。
+
+```sh
+GDK_BACKEND=x11 pnpm tauri dev
+```
+
 ## テスト
 
 ```sh

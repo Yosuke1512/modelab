@@ -94,10 +94,13 @@ pub struct Series {
     pub label: Option<String>,
 }
 
+/// MATLAB の既定の色の順番（画面側の COLOR_ORDER と同じ）。系ごとに色をそろえたいときに使う
+pub const COLOR_ORDER: [&str; 7] = ["#0072BD", "#D95319", "#EDB120", "#7E2F8E", "#77AC30", "#4DBEEE", "#A2142F"];
+
 /// 線の書式（'r--o' など）。色は MATLAB の 1 文字の名前（r, g, b, c, m, y, k, w）
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct LineStyle {
-    // なければ色の順番で決める
+    // なければ色の順番で決める。#RRGGBB でもよい（言語からは 1 文字の名前だけ）
     pub color: Option<String>,
     // "-", "--", ":", "-."。None は線を引かない
     pub line: Option<String>,

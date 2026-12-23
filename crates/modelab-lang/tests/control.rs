@@ -251,6 +251,106 @@ fn frequency_plots() {
     assert!(error("bode(tf(1, [1 1]), [-1 1])").contains("0 以上"));
 }
 
+#[test]
+fn time_response() {
+    // ロードマップの例 feedback(2*G, 1) = 2/(s^2+2s+3)。SciPy の step（t = 0, 0.5, 1, 2, 5）
+    holds(
+        "G = tf(1, [1 2 1]); [y, t] = step(feedback(2*G, 1), [0 0.5 1 2 5]); \
+         max(abs(y - [0; 0.1735138604354031; 0.4571226121694847; 0.7328477413251867; 0.6612467136113636])) < 1e-13 && isequal(t, [0; 0.5; 1; 2; 5])",
+    );
+    // インパルス応答（SciPy の impulse）。直達項のない系
+    holds(
+        "y = impulse(tf([1 3], [1 3 2]), [0 0.5 1 2 5]); \
+         max(abs(y - [1; 0.8451818782538246; 0.6004235991062721; 0.2523549275844913; 0.0134304940684085])) < 1e-13",
+    );
+    // ランプ応答: 1/(s+1) は t - 1 + e^-t
+    holds("t = [0 1 4]; y = ramp(tf(1, [1 1]), t); max(abs(y' - (t - 1 + exp(-t)))) < 1e-14");
+    // 直達項のある系のステップ応答は D から始まる
+    holds("y = step(tf([1 2], [1 1]), [0 1]); abs(y(1) - 1) < 1e-15 && abs(y(2) - (2 - exp(-1))) < 1e-14");
+    // lsim（一次ホールド）: SciPy の lsim（interp=True）、入力 sin(t)、0〜10 を 0.1 刻み
+    holds(
+        "t = 0:0.1:10; y = lsim(tf(1, [1 1 1]), sin(t), t); \
+         max(abs(y([11 51 101]) - [0.1192980431199738; -0.3579541375044814; 0.8362043002176516])) < 1e-12",
+    );
+    // 離散時間（SciPy の dstep）。0.2/(z^2-1.2z+0.5)、Ts = 0.1
+    holds("[y, t] = step(tf(0.2, [1 -1.2 0.5], 0.1), 0.5); max(abs(y - [0; 0; 0.2; 0.44; 0.628; 0.7336])) < 1e-14 && max(abs(t - (0:0.1:0.5)')) < 1e-15");
+    holds("y = impulse(tf(0.5, [1 -0.5], 0.1), 0.2); isequal(y, [0; 5; 2.5])");
+    holds("y = lsim(tf(0.5, [1 -0.5], 1), [1 1 1], [0 1 2]); isequal(y, [0; 0.5; 0.75])");
+    // 時間の範囲（指定がないとき）: 最も遅い極の時定数の 6 倍を切りのよい数に
+    holds("[~, t] = step(tf(1, [1 1])); t(end) == 6 && numel(t) == 1000");
+    holds("[~, t] = step(tf(1, [1 0.2 1])); t(end) == 60");
+    holds("[~, t] = step(tf(1, [1 -1])); t(end) == 5");
+    holds("[~, t] = step(tf(1, [1 0])); t(end) == 10");
+    assert!(error("step(tf([1 0 0], [1 1]))").contains("プロパーでない"));
+    assert!(error("step(tf(1, [1 1]), [0 2 1])").contains("増える順"));
+    assert!(error("lsim(tf(1, [1 1]), [1 2], [0 1 2])").contains("数が合いません"));
+    assert!(error("lsim(tf(1, [1 1], 0.1), [1 1], [0 1])").contains("サンプル時間"));
+}
+
+#[test]
+fn step_characteristics() {
+    // 1/(s^2+s+1)（ζ = 0.5、ωn = 1）: 解析解から求めた値
+    holds(
+        "S = stepinfo(tf(1, [1 1 1])); \
+         abs(S.RiseTime - 1.637572947328348) < 1e-9 && abs(S.SettlingTime - 8.076348973927962) < 1e-9 && \
+         abs(S.Overshoot - 16.30335348215808) < 1e-9 && abs(S.Peak - 1.1630335348215808) < 1e-8 && \
+         abs(S.PeakTime - 3.6275987284684366) < 1e-9 && abs(S.SettlingMin - 0.9) < 1e-12 && \
+         S.Undershoot == 0 && abs(S.SettlingMax - S.Peak) < 1e-9",
+    );
+    holds(
+        "S = stepinfo(feedback(2*tf(1, [1 2 1]), 1)); \
+         abs(S.RiseTime - 1.0396077721029688) < 1e-9 && abs(S.SettlingTime - 3.4041694328082315) < 1e-9 && \
+         abs(S.Overshoot - 10.845266493447332) < 1e-9 && abs(S.PeakTime - 2.221441469079183) < 1e-9",
+    );
+    // オプション: 整定 5%、立ち上がり 5% → 95%
+    holds(
+        "S = stepinfo(tf([1 2], [1 3 4 2]), 'SettlingTimeThreshold', 0.05, 'RiseTimeLimits', [0.05 0.95]); \
+         abs(S.RiseTime - 2.7304318901216726) < 1e-9 && abs(S.SettlingTime - 3.067316139138899) < 1e-9 && S.Overshoot < 1e-6",
+    );
+    // 不安定な系は NaN
+    holds("S = stepinfo(tf(1, [1 -1])); isnan(S.RiseTime) && isnan(S.Overshoot)");
+    // データから: stepinfo(y, t)
+    holds("t = 0:0.001:20; y = 1 - exp(-t); S = stepinfo(y, t); abs(S.RiseTime - log(9)) < 1e-6 && abs(S.SettlingTime - log(50)) < 1e-6");
+    // 離散時間はサンプルの時刻
+    holds("S = stepinfo(tf(0.5, [1 -0.5], 0.1)); abs(S.SettlingTime - 0.6) < 1e-12 && abs(S.RiseTime - 0.3) < 1e-12");
+    let fields = run("S = stepinfo(tf(1, [1 1 1]))");
+    assert!(fields.contains("struct with fields:") && fields.contains("    RiseTime: 1.6376") && fields.contains("   Overshoot: 16.3034"), "{fields}");
+    assert!(error("stepinfo(tf(1, [1 1]), 'Foo', 1)").contains("Foo"));
+}
+
+#[test]
+fn time_plots() {
+    let mut interp = Interp::new();
+    let outcome = interp.eval("G = tf(1, [1 2 1]); step(feedback(2*G, 1)); figure(2); bode(G)");
+    assert!(outcome.error.is_none(), "{:?}", outcome.error);
+    let axes = &interp.figure(1).unwrap().axes[0];
+    assert_eq!((axes.title.as_str(), axes.xlabel.as_str(), axes.ylabel.as_str()), ("ステップ応答", "時間 (s)", "振幅"));
+    assert_eq!(axes.series.len(), 1);
+    // 離散時間は階段で
+    interp.eval("figure(3); step(tf(1, [1 1]), tf(0.5, [1 -0.5], 0.5), 'r')");
+    let axes = &interp.figure(3).unwrap().axes[0];
+    assert_eq!((axes.series[0].kind, axes.series[1].kind), (modelab_lang::SeriesKind::Line, modelab_lang::SeriesKind::Stairs));
+    // ランプ応答には入力の線、lsim には入力の線
+    interp.eval("figure(4); ramp(tf(1, [1 1])); figure(5); t = 0:0.1:5; lsim(tf(1, [1 1]), sin(t), t)");
+    assert_eq!(interp.figure(4).unwrap().axes[0].series.len(), 2);
+    assert_eq!(interp.figure(5).unwrap().axes[0].series[1].y.len(), 51);
+    // pzmap: 極は ×、零点は ○ で同じ色。離散時間は単位円も
+    interp.eval("figure(6); pzmap(tf([1 2], [1 2 5])); figure(7); pzmap(tf([1 0.5], [1 -0.5 0], 0.1))");
+    let axes = &interp.figure(6).unwrap().axes[0];
+    assert_eq!((axes.title.as_str(), axes.series.len()), ("極と零点", 2));
+    assert_eq!((axes.series[0].style.marker.as_deref(), axes.series[1].style.marker.as_deref()), (Some("x"), Some("o")));
+    assert_eq!(axes.series[0].style.color, axes.series[1].style.color);
+    assert_eq!(interp.figure(7).unwrap().axes[0].series.len(), 3);
+    holds("[p, z] = pzmap(tf([1 2], [1 2 5])); max(abs(sort(imag(p)) - [-2; 2])) < 1e-12 && abs(z + 2) < 1e-12");
+    // subplot の中に描ける。ボード線図の図の上に描くときは図全体を描き直す
+    interp.eval("figure(8); subplot(2, 1, 1); step(tf(1, [1 1])); subplot(2, 1, 2); impulse(tf(1, [1 1]))");
+    let figure = interp.figure(8).unwrap();
+    assert_eq!((figure.axes.len(), figure.axes[0].title.as_str(), figure.axes[1].title.as_str()), (2, "ステップ応答", "インパルス応答"));
+    interp.eval("figure(9); bode(tf(1, [1 1])); step(tf(1, [1 1]))");
+    let figure = interp.figure(9).unwrap();
+    assert_eq!((figure.rows, figure.axes.len(), figure.axes[0].title.as_str()), (1, 1, "ステップ応答"));
+}
+
 // 表示を目で確かめる: cargo test -p modelab-lang --test control show -- --ignored --nocapture
 #[test]
 #[ignore]
@@ -259,6 +359,6 @@ fn show() {
     let src = format!("load('{fixtures}', 's', 'G'); s, G, H = tf([1 -2.5 0], [3 0 0 1.25]), D = tf([0.2 0.1], [1 -1.2 0.5], 0.01)");
     print!("{}", run(&src));
     let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/../../examples/phase2");
-    print!("{}", run(&format!("cd('{dir}'); tf_basics; frequency")));
+    print!("{}", run(&format!("cd('{dir}'); tf_basics; frequency; time")));
     let _ = std::fs::remove_file(format!("{dir}/systems.mat"));
 }

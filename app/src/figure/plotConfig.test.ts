@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Axes, Figure, Series } from "../backend";
 import { COLOR_ORDER, colorOf, plotConfig, stemPaths, strictlyIncreasing } from "./plotConfig";
+import { markerShape, markerSvg } from "./markers";
 import { figureToSvg, formatTick, linearTicks } from "./svgExport";
 
 const style = { color: null, line: "-", marker: null };
@@ -77,6 +78,9 @@ describe("strictlyIncreasing / colorOf", () => {
     expect(colorOf(style, 0)).toBe(COLOR_ORDER[0]);
     expect(colorOf(style, 8)).toBe(COLOR_ORDER[1]);
     expect(colorOf({ ...style, color: "k" }, 0)).toBe("#000000");
+    // #RRGGBB はそのまま（伝達関数の図で、系ごとに色をそろえる）。ほかの文字は色の順番
+    expect(colorOf({ ...style, color: "#D95319" }, 0)).toBe("#D95319");
+    expect(colorOf({ ...style, color: "orange" }, 2)).toBe(COLOR_ORDER[2]);
   });
 });
 
@@ -107,5 +111,23 @@ describe("SVG の書き出し", () => {
     // 対数の軸の目盛りは 10 のべき乗
     expect(svg).toContain(">10</text>");
     expect(svg).toContain(">100</text>");
+  });
+});
+
+describe("印の形", () => {
+  it("MATLAB の印の文字ごとに形を決める", () => {
+    expect(markerShape("o")).toEqual({ kind: "circle", r: 0.85, filled: false });
+    expect(markerShape(".")).toMatchObject({ kind: "circle", filled: true });
+    expect(markerShape("x")).toMatchObject({ kind: "lines" });
+    expect((markerShape("*") as { segments: unknown[] }).segments).toHaveLength(4);
+    expect((markerShape("p") as { points: unknown[] }).points).toHaveLength(10);
+    expect((markerShape("^") as { points: [number, number][] }).points[0]).toEqual([0, -1]);
+  });
+
+  it("SVG では輪郭だけ（'.' は塗りつぶし）", () => {
+    expect(markerSvg(markerShape("o"), 10, 20, 4, "#f00")).toBe('<circle cx="10" cy="20" r="3.4" fill="none" stroke="#f00" stroke-width="1.5"/>');
+    expect(markerSvg(markerShape("."), 10, 20, 4, "#f00")).toBe('<circle cx="10" cy="20" r="1.8" fill="#f00"/>');
+    expect(markerSvg(markerShape("+"), 10, 20, 4, "#f00")).toBe('<path d="M6,20L14,20M10,16L10,24" fill="none" stroke="#f00" stroke-width="1.5"/>');
+    expect(markerSvg(markerShape("s"), 0, 0, 1, "#000")).toContain('points="-0.8,-0.8 0.8,-0.8 0.8,0.8 -0.8,0.8"');
   });
 });

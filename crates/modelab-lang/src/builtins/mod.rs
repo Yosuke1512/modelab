@@ -15,6 +15,7 @@ mod numeric;
 mod poly;
 mod reduce;
 pub(crate) mod strings;
+mod time;
 
 use std::collections::HashMap;
 use std::sync::OnceLock;
@@ -37,6 +38,7 @@ const TABLES: &[&[(&str, Builtin)]] = &[
     poly::TABLE,
     control::TABLE,
     freq::TABLE,
+    time::TABLE,
     numeric::TABLE,
     strings::TABLE,
     io::TABLE,

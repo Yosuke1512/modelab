@@ -16,6 +16,7 @@ mod ops;
 mod parser;
 mod polynomial;
 mod text;
+mod time;
 mod value;
 
 pub use display::{Format, disp as value_text, fmt_g, preview as value_preview};
