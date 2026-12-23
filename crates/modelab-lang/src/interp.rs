@@ -337,6 +337,28 @@ impl Interp {
         result
     }
 
+    /// 式（の文字）に出てくる名前のうち、関数ではないもの（基本のワークスペースの変数か、まだ決まっていない名前）を、出てくる順に。
+    /// 読めない式なら空（ブロック線図の応答パネルで、式の変数の入力欄を出すのに使う）
+    pub(crate) fn expression_names(&mut self, src: &str) -> Vec<String> {
+        let program = {
+            let vars = &self.frames[0].vars;
+            parse(src, &|name| vars.contains_key(name))
+        };
+        let Ok(program) = program else { return Vec::new() };
+        let mut names: Vec<String> = Vec::new();
+        for statement in &program.statements {
+            if let Stmt::Expr(expr) = &statement.stmt {
+                visit_names(expr, &mut |name| {
+                    if !names.iter().any(|n| n == name) {
+                        names.push(name.to_string());
+                    }
+                });
+            }
+        }
+        names.retain(|name| self.frames[0].vars.contains_key(name) || !matches!(self.resolve(name), Ok(Some(_))));
+        names
+    }
+
     /// 基本のワークスペースの変数
     pub fn variables(&self) -> Vec<VarInfo> {
         self.frames[0]
@@ -1127,32 +1149,37 @@ pub fn check_syntax(src: &str) -> Option<Error> {
     })
 }
 
-// 無名関数の本体に出てくる名前
-fn free_names(expr: &Expr, out: &mut BTreeSet<String>) {
+// 式に出てくる名前を、出てくる順に f に渡す（同じ名前は何度でも）
+fn visit_names(expr: &Expr, f: &mut impl FnMut(&str)) {
     match expr {
-        Expr::Ident(name) => {
-            out.insert(name.clone());
-        }
-        Expr::Unary(_, a) | Expr::Postfix(_, a) | Expr::Field(a, _) => free_names(a, out),
+        Expr::Ident(name) => f(name),
+        Expr::Unary(_, a) | Expr::Postfix(_, a) | Expr::Field(a, _) => visit_names(a, f),
         Expr::Binary(_, a, b) => {
-            free_names(a, out);
-            free_names(b, out);
+            visit_names(a, f);
+            visit_names(b, f);
         }
         Expr::Range(a, step, b) => {
-            free_names(a, out);
+            visit_names(a, f);
             if let Some(step) = step {
-                free_names(step, out);
+                visit_names(step, f);
             }
-            free_names(b, out);
+            visit_names(b, f);
         }
-        Expr::Matrix(rows) => rows.iter().flatten().for_each(|e| free_names(e, out)),
+        Expr::Matrix(rows) => rows.iter().flatten().for_each(|e| visit_names(e, f)),
         Expr::Apply(base, args) => {
-            free_names(base, out);
-            args.iter().for_each(|e| free_names(e, out));
+            visit_names(base, f);
+            args.iter().for_each(|e| visit_names(e, f));
         }
-        Expr::AnonFn(def) => free_names(&def.body, out),
+        Expr::AnonFn(def) => visit_names(&def.body, f),
         Expr::Num(_) | Expr::Imag(_) | Expr::Str(_) | Expr::Colon | Expr::End | Expr::Tilde | Expr::FuncRef(_) => {}
     }
+}
+
+// 無名関数の本体に出てくる名前
+fn free_names(expr: &Expr, out: &mut BTreeSet<String>) {
+    visit_names(expr, &mut |name| {
+        out.insert(name.to_string());
+    });
 }
 
 // switch の case に合うか。文字は文字列として、数値はスカラーとして比べる

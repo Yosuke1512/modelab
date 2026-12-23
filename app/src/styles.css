@@ -777,3 +777,8 @@
   margin: auto;
   color: #666666;
 }
+
+/* 図のツールバーは文書の中に置くので、上端の帯はアプリの名前だけの細い帯にする */
+.lc-app > .lc-header {
+  padding: 4px 12px;
+}

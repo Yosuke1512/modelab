@@ -9,20 +9,17 @@ import {
   ConnectionLineType,
   ControlButton,
   Controls,
-  Panel,
   ReactFlow,
   SelectionMode,
   useReactFlow,
 } from "@xyflow/react";
 import { useEffect, useId, useImperativeHandle, useMemo, useRef, useState, type Ref } from "react";
-import { createPortal } from "react-dom";
 import { copyFragment, pasteFragment, pasteOffset } from "../core/model/clipboard";
-import { addNode, isSameDiagram, parameterOf, removeElements, updateWire } from "../core/model/edit";
+import { addNode, isSameDiagram, removeElements, updateWire } from "../core/model/edit";
 import { createNode } from "../core/model/factory";
 import { parseDiagram, serializeDiagram } from "../core/model/serialize";
 import type { TfView } from "../core/derivation";
 import type { BlockNode, Diagram, NodeKind, Point } from "../core/model/types";
-import { changedParameters, type ParameterValues } from "../core/parameters";
 import { baseName, exportFile, readFile, saveFile, saveFileAs, type DiagramFile } from "../io/file";
 import { svgToPng } from "../io/png";
 import { diagramToSvg } from "../io/svg";
@@ -36,22 +33,21 @@ import { IconSelect } from "./icons";
 import { AnalysisPanel, AnalysisUnavailable } from "./panels/AnalysisPanel";
 import { DerivationPanel } from "./panels/DerivationPanel";
 import { PropertyPanel } from "./panels/PropertyPanel";
-import { VariablesPanel } from "./panels/VariablesPanel";
 import { Toolbar } from "./panels/Toolbar";
 import { useDerivation } from "./state/useDerivation";
 import { useClipboardShortcuts } from "./state/useClipboardShortcuts";
 import { useDiagramHistory } from "./state/useDiagramHistory";
-import { useCompactLayout, useTouch } from "./state/useMediaQuery";
+import { useTouch } from "./state/useMediaQuery";
+import { Splitter } from "../../layout/Splitter";
 import { useSaveShortcuts } from "./state/useSaveShortcuts";
 import { useUndoRedoShortcuts } from "./state/useUndoRedoShortcuts";
 import { useUnsavedChangesWarning } from "./state/useUnsavedChangesWarning";
 
 // 外から、このペインを操作するための窓口。
 // apply: 図を編集する（子の図を保存したときに、親の図のブロックの式を更新する）。open: ファイルを開いて、今の図と置き換える
-// diagram: いまの図。syncParameters: 結び付いた別の図で変わったパラメータの値を入れる
+// diagram: いまの図
 export type EditorHandle = {
   diagram: Diagram;
-  syncParameters: (values: ParameterValues) => void;
   apply: (edit: (diagram: Diagram) => Diagram) => void;
   open: (path: string) => void;
 };
@@ -66,10 +62,6 @@ type Props = {
   folder?: string;
   // 表示しているか（タブで選んでいるか）
   active: boolean;
-  // ヘッダの中の、操作ボタンを置く場所
-  toolbarSlot: HTMLElement | null;
-  // 画面左下の、変数の表を置く場所
-  variablesSlot: HTMLElement | null;
   // ブロックの中身の図（子の図）か
   linked?: boolean;
   // ブロックの中身の図を開く（file はこの図の保存先）
@@ -82,8 +74,6 @@ type Props = {
   // 保存した図と、未保存の変更の有無の知らせ
   onSaved?: (diagram: Diagram) => void;
   onDirtyChange?: (dirty: boolean) => void;
-  // この図でパラメータの値が変わったときの知らせ（syncParameters で入れた値は知らせない）
-  onParametersChange?: (values: ParameterValues) => void;
   // ワークスペースが変わるたびに増える数（伝達関数の数値の形を求め直す）
   workspaceVersion?: number;
   // 言語の文を黙って実行する（数値の形をワークスペースに書き出す）。エラーがあればその文を返す
@@ -98,17 +88,14 @@ function labelKey(label: string): string {
 
 const showError = (error: unknown) => alert(error instanceof Error ? error.message : String(error));
 
-// 図全体を表示するときの余白。右上のパネル（幅 312px）に図が隠れないように、右を広く空ける
-const FIT_VIEW_OPTIONS = { padding: { top: "40px", bottom: "40px", left: "40px", right: "360px" } } as const;
-// スマホの画面では、パネルはキャンバスの下に出すので、四方とも同じ余白にする
-const FIT_VIEW_COMPACT = { padding: "24px" } as const;
+// 図全体を表示するときの余白（パネルはキャンバスの外のサイドバーに出すので、四方とも同じ）
+const FIT_VIEW_OPTIONS = { padding: "40px" } as const;
 
-// スマホの画面で、キャンバスの下に切り替えて出すパネル
-type Sheet = "properties" | "derivation";
-const SHEETS: { sheet: Sheet; label: string }[] = [
-  { sheet: "properties", label: "編集" },
-  { sheet: "derivation", label: "伝達関数" },
-];
+// サイドバー（選択した要素の編集と、伝達関数・応答）の幅
+const SIDEBAR_WIDTH = 400;
+const SIDEBAR_LIMITS = [300, 900] as const;
+
+type SideTab = "derivation" | "response";
 
 export function Editor({
   ref,
@@ -117,8 +104,6 @@ export function Editor({
   initialFile,
   folder,
   active,
-  toolbarSlot,
-  variablesSlot,
   linked = false,
   onOpenSubsystem,
   confirmReplace,
@@ -126,22 +111,21 @@ export function Editor({
   onFileChange,
   onSaved,
   onDirtyChange,
-  onParametersChange,
   workspaceVersion,
   onEval,
 }: Props) {
   const { diagram, canUndo, canRedo, actions } = useDiagramHistory(initialDiagram);
   const [highlight, setHighlight] = useState<Highlight | null>(null);
   const derivationState = useDerivation(diagram, workspaceVersion);
-  const [analysisOpen, setAnalysisOpen] = useState(false);
+  // サイドバーの下で見せるもの（伝達関数か応答）と、サイドバーの幅
+  const [sideTab, setSideTab] = useState<SideTab>("derivation");
+  const [sideWidth, setSideWidth] = useState(SIDEBAR_WIDTH);
+  const sideWidthAtDrag = useRef(SIDEBAR_WIDTH);
   const { flowProps, selection, select, measured, routes } = useFlowBinding(diagram, actions, highlight);
   const { screenToFlowPosition, fitView } = useReactFlow();
   const [connecting, setConnecting] = useState(false);
-  const compact = useCompactLayout();
   const touch = useTouch();
-  const fitViewOptions = compact ? FIT_VIEW_COMPACT : FIT_VIEW_OPTIONS;
-  // スマホの画面で開いているパネル（undefined なら閉じている）
-  const [sheet, setSheet] = useState<Sheet>();
+  const fitViewOptions = FIT_VIEW_OPTIONS;
   // 指で操作する端末で、1 本指のドラッグを範囲選択に使うか（使わなければ画面を動かす）
   const [selectMode, setSelectMode] = useState(false);
   // 「上書き保存」の保存先（開いたファイルや、名前を付けて保存で選んだファイル）
@@ -153,39 +137,12 @@ export function Editor({
   const dirty = !isSameDiagram(diagram, savedDiagram);
   useUnsavedChangesWarning(dirty);
   useEffect(() => onDirtyChange?.(dirty), [dirty, onDirtyChange]);
-  // パラメータの値の変化（元に戻す・やり直すも含む）を知らせる。
-  // 別の図から届いた値（received）まで知らせると、2 つの図の間で値が往復してしまう
-  const notified = useRef(initialSaved ?? initialDiagram);
-  const received = useRef<ParameterValues>({});
-  useEffect(() => {
-    if (notified.current.parameters === diagram.parameters) return;
-    const changed = Object.entries(changedParameters(notified.current, diagram)).filter(
-      ([name, value]) => received.current[name] !== value,
-    );
-    notified.current = diagram;
-    received.current = {};
-    if (changed.length > 0) onParametersChange?.(Object.fromEntries(changed));
-  }, [diagram, onParametersChange]);
-  const syncParameters = (values: ParameterValues) => {
-    for (const [name, value] of Object.entries(values)) {
-      if (parameterOf(diagram, name) !== value) received.current[name] = value;
-    }
-    actions.syncParameters(values);
-  };
   const canvasRef = useRef<HTMLDivElement>(null);
   // 図ごとに別の id にする（同じだと、背景の点の模様を別の図のもので描いてしまう）
   const flowId = `lc-flow${useId()}`;
   useUndoRedoShortcuts(actions.undo, actions.redo, active);
   // open は今の図・保存先を見るので、描画のたびに作り直す
-  useImperativeHandle(ref, () => ({ diagram, apply: actions.apply, syncParameters, open: (handle) => void open(handle) }));
-
-  // 画面の作りが変わったとき（スマホの画面との切り替え）は、図全体を表示し直す
-  const lastCompact = useRef(compact);
-  useEffect(() => {
-    if (lastCompact.current === compact) return;
-    lastCompact.current = compact;
-    requestAnimationFrame(() => void fitView(fitViewOptions));
-  }, [compact, fitView, fitViewOptions]);
+  useImperativeHandle(ref, () => ({ diagram, apply: actions.apply, open: (path) => void open(path) }));
 
   const wireEditing = useMemo<WireEditing>(
     () => ({
@@ -310,162 +267,116 @@ export function Editor({
       diagram={diagram}
       state={derivationState}
       onHighlight={setHighlight}
-      analysisOpen={analysisOpen}
-      onToggleAnalysis={() => setAnalysisOpen((open) => !open)}
+      analysisOpen={sideTab === "response"}
+      onToggleAnalysis={() => setSideTab((tab) => (tab === "response" ? "derivation" : "response"))}
       onExport={onEval && ((tf) => void exportToWorkspace(tf))}
     />
   );
-  // 開いている間に図を変えて伝達関数を求められなくなっても、パネルは閉じずに知らせる（キャンバスの幅を変えないように）
-  const { derivation, ratio, input, target } = derivationState;
-  const closeAnalysis = () => setAnalysisOpen(false);
+  // 図を変えて伝達関数を求められなくなっても、応答のタブは閉じずに知らせる
+  const { derivation, numeric, ratio, input, target } = derivationState;
   const analysisPanel =
-    analysisOpen &&
-    (derivation?.result && ratio && input && target ? (
-      <AnalysisPanel
-        diagram={diagram}
-        numerator={derivation.result.numerator}
-        denominator={derivation.result.denominator}
-        ratio={ratio}
-        inputLabel={input.label}
-        outputLabel={target.name}
-        actions={actions}
-        onClose={closeAnalysis}
-      />
+    !derivation?.error && ratio && input && target && onEval ? (
+      <AnalysisPanel numeric={numeric} ratio={ratio} inputLabel={input.label} outputLabel={target.name} onEval={onEval} file={file} folder={folder} />
     ) : (
-      <AnalysisUnavailable onClose={closeAnalysis} />
-    ));
-
-  // 応答パネルを右に出し入れして、キャンバスの幅が変わったら、図全体を表示し直す
-  // （出すときは、伸びきってから表示し直す。onAnimationEnd を参照）
-  const docked = !compact && analysisOpen;
-  const lastDocked = useRef(docked);
-  useEffect(() => {
-    if (lastDocked.current === docked) return;
-    lastDocked.current = docked;
-    if (!docked) requestAnimationFrame(() => void fitView(fitViewOptions));
-  }, [docked, fitView, fitViewOptions]);
+      <AnalysisUnavailable />
+    );
 
   return (
     <section className={active ? "lc-pane" : "lc-pane lc-pane--hidden"}>
-      {active &&
-        toolbarSlot &&
-        createPortal(
-          <Toolbar
-            canUndo={canUndo}
-            canRedo={canRedo}
-            onUndo={actions.undo}
-            onRedo={actions.redo}
-            onAdd={add}
-            fileName={file.name}
-            dirty={dirty}
-            linked={linked}
-            compact={compact}
-            onSave={save}
-            onSaveAs={saveAs}
-            onExport={(format) => void exportImage(format)}
-            ts={diagram.ts}
-            onChangeTs={
-              linked
-                ? undefined
-                : (ts) =>
-                    actions.apply((d) => {
-                      const { ts: _, ...rest } = d;
-                      return ts === undefined ? rest : { ...rest, ts };
-                    })
-            }
-          />,
-          toolbarSlot,
-        )}
-      {active && variablesSlot && createPortal(<VariablesPanel diagram={diagram} actions={actions} />, variablesSlot)}
-      <div ref={canvasRef} className={connecting ? "lc-canvas lc-connecting" : "lc-canvas"}>
-        <WireEditingContext value={wireEditing}>
-          <ReactFlow
-            {...flowProps}
-            id={flowId}
-            nodeTypes={nodeTypes}
-            edgeTypes={edgeTypes}
-            nodeOrigin={[0.5, 0.5]}
-            // 中心のグリッド合わせは useFlowBinding で行う。ここでは矢印キーでの移動幅を GRID にするために有効にしておく
-            snapToGrid
-            snapGrid={[GRID, GRID]}
-            connectionLineType={ConnectionLineType.Step}
-            connectionRadius={24}
-            // 削除のキーは、表示している図だけで受け付ける（隠れている図で選んでいる要素が消えないように）
-            deleteKeyCode={active ? ["Backspace", "Delete"] : null}
-            // 空いている所の左ドラッグで範囲選択（枠に一部でもかかった要素を選ぶ）。
-            // 画面の移動は、スペースキーを押しながらの左ドラッグか、中・右ボタンのドラッグで行う。
-            // 指で操作する端末では、1 本指のドラッグで画面を動かし、範囲選択は左下のボタンで切り替える
-            // （範囲選択の間は、指のドラッグを画面の移動に取られないよう、移動を止める）
-            selectionOnDrag={!touch || selectMode}
-            selectionMode={SelectionMode.Partial}
-            panOnDrag={touch ? !selectMode : [1, 2]}
-            // ダブルクリックはブロックの中身を開くのに使うので、拡大には使わない
-            zoomOnDoubleClick={false}
-            onNodeDoubleClick={(_, flowNode) => {
-              const node = diagram.nodes.find((n) => n.id === flowNode.id);
-              if (node?.kind === "block") openSubsystem(node);
-            }}
-            onPaneContextMenu={(event) => event.preventDefault()}
-            onConnectStart={() => setConnecting(true)}
-            onConnectEnd={() => setConnecting(false)}
-            // つなぐ口を押してから、つなぎたい先の口を押してもつなげる（指で操作する端末向け）
-            onClickConnectStart={() => setConnecting(true)}
-            onClickConnectEnd={() => setConnecting(false)}
-            fitView
-            fitViewOptions={fitViewOptions}
-          >
-            {!compact && (
-              <Panel position="top-right" className="lc-side">
-                {propertyPanel}
-                {derivationPanel}
-              </Panel>
-            )}
-            <Background gap={2 * GRID} />
-            <Controls>
-              {touch && (
-                <ControlButton
-                  className={selectMode ? "lc-control-on" : undefined}
-                  onClick={() => setSelectMode((on) => !on)}
-                  aria-pressed={selectMode}
-                  aria-label="範囲選択"
-                  title={selectMode ? "範囲選択をやめる（ドラッグで画面を動かす）" : "範囲選択（ドラッグで囲んで選ぶ）"}
-                >
-                  <IconSelect />
-                </ControlButton>
-              )}
-            </Controls>
-          </ReactFlow>
-        </WireEditingContext>
-      </div>
-      {docked && (
-        <aside
-          className="lc-analysis-dock"
-          aria-label="応答"
-          onAnimationEnd={(event) => {
-            if (event.target === event.currentTarget) void fitView(fitViewOptions);
-          }}
-        >
-          {analysisPanel}
-        </aside>
-      )}
-      {compact && (
-        <div className="lc-sheet">
-          {sheet && <div className="lc-sheet-body">{sheet === "properties" ? propertyPanel : derivationPanel}</div>}
-          <div className="lc-sheet-tabs" role="group" aria-label="パネル">
-            {SHEETS.map(({ sheet: key, label }) => (
-              <button
-                key={key}
-                type="button"
-                aria-pressed={sheet === key}
-                onClick={() => setSheet((open) => (open === key ? undefined : key))}
-              >
-                {label}
-              </button>
-            ))}
-          </div>
+      <Toolbar
+        canUndo={canUndo}
+        canRedo={canRedo}
+        onUndo={actions.undo}
+        onRedo={actions.redo}
+        onAdd={add}
+        linked={linked}
+        onSave={save}
+        onSaveAs={saveAs}
+        onExport={(format) => void exportImage(format)}
+        ts={diagram.ts}
+        onChangeTs={
+          linked
+            ? undefined
+            : (ts) =>
+                actions.apply((d) => {
+                  const { ts: _, ...rest } = d;
+                  return ts === undefined ? rest : { ...rest, ts };
+                })
+        }
+      />
+      <div className="lc-pane-body">
+        <div ref={canvasRef} className={connecting ? "lc-canvas lc-connecting" : "lc-canvas"}>
+          <WireEditingContext value={wireEditing}>
+            <ReactFlow
+              {...flowProps}
+              id={flowId}
+              nodeTypes={nodeTypes}
+              edgeTypes={edgeTypes}
+              nodeOrigin={[0.5, 0.5]}
+              // 中心のグリッド合わせは useFlowBinding で行う。ここでは矢印キーでの移動幅を GRID にするために有効にしておく
+              snapToGrid
+              snapGrid={[GRID, GRID]}
+              connectionLineType={ConnectionLineType.Step}
+              connectionRadius={24}
+              // 削除のキーは、表示している図だけで受け付ける（隠れている図で選んでいる要素が消えないように）
+              deleteKeyCode={active ? ["Backspace", "Delete"] : null}
+              // 空いている所の左ドラッグで範囲選択（枠に一部でもかかった要素を選ぶ）。
+              // 画面の移動は、スペースキーを押しながらの左ドラッグか、中・右ボタンのドラッグで行う。
+              // 指で操作する端末では、1 本指のドラッグで画面を動かし、範囲選択は左下のボタンで切り替える
+              selectionOnDrag={!touch || selectMode}
+              selectionMode={SelectionMode.Partial}
+              panOnDrag={touch ? !selectMode : [1, 2]}
+              // ダブルクリックはブロックの中身を開くのに使うので、拡大には使わない
+              zoomOnDoubleClick={false}
+              onNodeDoubleClick={(_, flowNode) => {
+                const node = diagram.nodes.find((n) => n.id === flowNode.id);
+                if (node?.kind === "block") openSubsystem(node);
+              }}
+              onPaneContextMenu={(event) => event.preventDefault()}
+              onConnectStart={() => setConnecting(true)}
+              onConnectEnd={() => setConnecting(false)}
+              // つなぐ口を押してから、つなぎたい先の口を押してもつなげる（指で操作する端末向け）
+              onClickConnectStart={() => setConnecting(true)}
+              onClickConnectEnd={() => setConnecting(false)}
+              fitView
+              fitViewOptions={fitViewOptions}
+            >
+              <Background gap={2 * GRID} />
+              <Controls>
+                {touch && (
+                  <ControlButton
+                    className={selectMode ? "lc-control-on" : undefined}
+                    onClick={() => setSelectMode((on) => !on)}
+                    aria-pressed={selectMode}
+                    aria-label="範囲選択"
+                    title={selectMode ? "範囲選択をやめる（ドラッグで画面を動かす）" : "範囲選択（ドラッグで囲んで選ぶ）"}
+                  >
+                    <IconSelect />
+                  </ControlButton>
+                )}
+              </Controls>
+            </ReactFlow>
+          </WireEditingContext>
         </div>
-      )}
-      {compact && analysisPanel && <div className="lc-analysis-overlay">{analysisPanel}</div>}
+        <Splitter
+          axis="x"
+          label="サイドバーの幅"
+          onStart={() => (sideWidthAtDrag.current = sideWidth)}
+          onDrag={(delta) => setSideWidth(Math.round(Math.min(SIDEBAR_LIMITS[1], Math.max(SIDEBAR_LIMITS[0], sideWidthAtDrag.current - delta))))}
+        />
+        <aside className="lc-inspector" style={{ width: sideWidth }} aria-label="編集と伝達関数">
+          <div className="lc-inspector-props">{propertyPanel}</div>
+          <div className="lc-inspector-tabs" role="tablist" aria-label="伝達関数と応答">
+            <button type="button" role="tab" aria-selected={sideTab === "derivation"} onClick={() => setSideTab("derivation")}>
+              伝達関数
+            </button>
+            <button type="button" role="tab" aria-selected={sideTab === "response"} onClick={() => setSideTab("response")}>
+              応答
+            </button>
+          </div>
+          <div className="lc-inspector-body">{sideTab === "derivation" ? derivationPanel : analysisPanel}</div>
+        </aside>
+      </div>
     </section>
   );
 }

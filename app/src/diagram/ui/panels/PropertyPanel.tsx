@@ -1,8 +1,9 @@
 // 選択中の要素のプロパティ編集と削除。
 
 import { useReactFlow } from "@xyflow/react";
-import { useRef, useState } from "react";
-import { ExprError, parseExpr } from "../../core/expr/parse";
+import { useEffect, useRef, useState } from "react";
+import { checkSyntax, type EvalError } from "../../../backend";
+import { parseExpr } from "../../core/expr/parse";
 import { exprToTex } from "../../core/expr/tex";
 import {
   addSumInput,
@@ -112,8 +113,12 @@ function ExprField({ node, actions }: { node: BlockNode; actions: DiagramActions
   );
 }
 
+// 式の表示。四則演算と累乗だけの式は数式（TeX）で見せる。それ以外（tf(…) などの関数）は、modelab の言語で構文を確かめて、そのまま見せる
 function ExprPreview({ symbol, text }: { symbol: string; text: string }) {
-  if (!text.trim()) return <p className="lc-hint">式がなければ、展開しても記号のまま残ります</p>;
+  if (!text.trim()) {
+    const name = symbol.replace(/[\\{}]/g, "");
+    return <p className="lc-hint">式がなければ、記号と同じ名前のワークスペースの変数（{name}）を使います</p>;
+  }
   try {
     const tex = `\\displaystyle ${labelToTex(symbol)} = ${exprToTex(parseExpr(text))}`;
     return (
@@ -121,15 +126,27 @@ function ExprPreview({ symbol, text }: { symbol: string; text: string }) {
         <Tex tex={tex} size={15} />
       </div>
     );
-  } catch (error) {
-    const at = error instanceof ExprError ? `（${error.index + 1} 文字目）` : "";
-    return (
-      <p className="lc-error">
-        読めません: {(error as Error).message}
-        {at}
-      </p>
-    );
+  } catch {
+    return <SyntaxCheck text={text} />;
   }
+}
+
+function SyntaxCheck({ text }: { text: string }) {
+  const [result, setResult] = useState<{ text: string; error: EvalError | null }>();
+  useEffect(() => {
+    let cancelled = false;
+    void checkSyntax(text).then((error) => !cancelled && setResult({ text, error }));
+    return () => {
+      cancelled = true;
+    };
+  }, [text]);
+  if (result?.text !== text) return null;
+  if (result.error) return <p className="lc-error">読めません: {result.error.message}</p>;
+  return (
+    <p className="lc-expr-text">
+      <code>{text}</code>
+    </p>
+  );
 }
 
 function SideSelect({ value, options, onChange }: { value: Side; options: Side[]; onChange: (side: Side) => void }) {

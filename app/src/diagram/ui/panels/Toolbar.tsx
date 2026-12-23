@@ -1,52 +1,29 @@
-// 画面上端のヘッダに並べる操作（ファイル、編集、要素の追加、画像の書き出し）。
-// スマホの画面（compact）では 1 行に収まるよう、元に戻す・やり直す以外は「追加」と「その他」のメニューにまとめる。
+// 図の文書の上に 1 段で並べる操作（保存、元に戻す・やり直す、連続時間・離散時間、要素の追加、画像の書き出し）。
+// 要素の追加はアイコンだけのボタン（名前はマウスを乗せると出る）、画像の書き出しはメニューにまとめる。
 
 import { useEffect, useState, type ComponentType } from "react";
 import type { NodeKind } from "../../core/model/types";
-import {
-  IconBlock,
-  IconBranch,
-  IconFolder,
-  IconImage,
-  IconInput,
-  IconMore,
-  IconOutput,
-  IconPlus,
-  IconRedo,
-  IconSave,
-  IconSaveAs,
-  IconSum,
-  IconUndo,
-  LogoMark,
-} from "../icons";
-import { Menu, type MenuItem } from "./Menu";
+import { IconBlock, IconBranch, IconImage, IconInput, IconOutput, IconRedo, IconSave, IconSaveAs, IconSum, IconUndo } from "../icons";
+import { Menu } from "./Menu";
 
 const PALETTE: { kind: NodeKind; label: string; icon: ComponentType }[] = [
-  { kind: "input", label: "入力", icon: IconInput },
-  { kind: "output", label: "出力", icon: IconOutput },
+  { kind: "input", label: "入力端子", icon: IconInput },
+  { kind: "output", label: "出力端子", icon: IconOutput },
   { kind: "block", label: "ブロック", icon: IconBlock },
   { kind: "sum", label: "加え合わせ点", icon: IconSum },
   { kind: "branch", label: "引き出し点", icon: IconBranch },
 ];
 
-const LINKED_HINT = "中身の図のタブでは使えません（タブを閉じ、作業フォルダの一覧で開き直すと使えます）";
+const LINKED_HINT = "中身の図のタブでは使えません";
 
 type Props = {
   canUndo: boolean;
   canRedo: boolean;
-  // 「上書き保存」の保存先のファイル名
-  fileName: string;
-  // 保存していない変更があるか
-  dirty: boolean;
   // 子の図（ブロックの中身の図）では、名前を付けて保存を使えない（親の図との結び付きを保つため）
   linked?: boolean;
-  // スマホの画面
-  compact?: boolean;
   onUndo: () => void;
   onRedo: () => void;
   onAdd: (kind: NodeKind) => void;
-  // 開くダイアログで開く（作業フォルダを開いているときは、一覧から開くので出さない）
-  onOpen?: () => void;
   onSave: () => void;
   onSaveAs: () => void;
   onExport: (format: "svg" | "png") => void;
@@ -109,130 +86,52 @@ function TimeDomain({ ts, onChange }: { ts?: number; onChange: (ts: number | und
   );
 }
 
-export function Toolbar({
-  canUndo,
-  canRedo,
-  fileName,
-  dirty,
-  linked = false,
-  compact = false,
-  onUndo,
-  onRedo,
-  onAdd,
-  onOpen,
-  onSave,
-  onSaveAs,
-  onExport,
-  ts,
-  onChangeTs,
-}: Props) {
-  const fileItems: MenuItem[] = [
-    ...(onOpen ? [{ label: "開く", icon: IconFolder, onSelect: onOpen }] : []),
-    { label: "上書き保存", icon: IconSave, onSelect: onSave, title: `${fileName} に上書き保存 (Ctrl+S)` },
-    {
-      label: "名前を付けて保存",
-      icon: IconSaveAs,
-      onSelect: onSaveAs,
-      disabled: linked,
-      title: linked ? LINKED_HINT : "名前を付けて保存 (Ctrl+Shift+S)",
-    },
-  ];
-  const addItems: MenuItem[] = PALETTE.map(({ kind, label, icon }) => ({ label, icon, onSelect: () => onAdd(kind), title: `${label}を追加` }));
-
-  const title = (
-    <div className="lc-toolbar-title">
-      <LogoMark />
-      <span className="lc-file-name" title="「上書き保存」の保存先">
-        <span className="lc-file-name-text">{fileName}</span>
-        {dirty && <span className="lc-file-dirty" role="img" aria-label="未保存の変更あり" title="保存していない変更があります" />}
-      </span>
-    </div>
-  );
-  const history = (
-    <>
-      <button
-        type="button"
-        className="lc-icon-button"
-        onClick={onUndo}
-        disabled={!canUndo}
-        aria-label="元に戻す"
-        title="元に戻す (Ctrl+Z)"
-      >
-        <IconUndo />
-      </button>
-      <button
-        type="button"
-        className="lc-icon-button"
-        onClick={onRedo}
-        disabled={!canRedo}
-        aria-label="やり直す"
-        title="やり直す (Ctrl+Shift+Z)"
-      >
-        <IconRedo />
-      </button>
-    </>
-  );
-
-  if (compact) {
-    return (
-      <div className="lc-toolbar lc-toolbar--compact">
-        {title}
-        <div className="lc-toolbar-actions">
-          {history}
-          <Menu label="追加" icon={IconPlus} items={addItems} showLabel />
-          <Menu
-            label="ファイルと書き出し"
-            icon={IconMore}
-            items={[
-              ...fileItems,
-              { label: "SVG で書き出す", icon: IconImage, onSelect: () => onExport("svg") },
-              { label: "PNG で書き出す", icon: IconImage, onSelect: () => onExport("png") },
-            ]}
-          />
-        </div>
-      </div>
-    );
-  }
-
+export function Toolbar({ canUndo, canRedo, linked = false, onUndo, onRedo, onAdd, onSave, onSaveAs, onExport, ts, onChangeTs }: Props) {
   return (
-    <div className="lc-toolbar">
-      {title}
-
+    <div className="lc-toolbar" role="toolbar" aria-label="図の操作">
       <div className="lc-toolbar-group" role="group" aria-label="ファイル">
-        {fileItems.map(({ label, icon: ItemIcon, onSelect, disabled, title: hint }) => (
-          <button key={label} type="button" onClick={onSelect} disabled={disabled} title={hint}>
-            <ItemIcon />
-            {label}
-          </button>
-        ))}
+        <button type="button" onClick={onSave} title="上書き保存 (Ctrl+S)">
+          <IconSave />
+          保存
+        </button>
+        <button type="button" onClick={onSaveAs} disabled={linked} title={linked ? LINKED_HINT : "名前を付けて保存 (Ctrl+Shift+S)"}>
+          <IconSaveAs />
+          別名で保存
+        </button>
       </div>
 
       <div className="lc-toolbar-group" role="group" aria-label="編集">
-        {history}
+        <button type="button" className="lc-icon-button" onClick={onUndo} disabled={!canUndo} aria-label="元に戻す" title="元に戻す (Ctrl+Z)">
+          <IconUndo />
+        </button>
+        <button type="button" className="lc-icon-button" onClick={onRedo} disabled={!canRedo} aria-label="やり直す" title="やり直す (Ctrl+Shift+Z)">
+          <IconRedo />
+        </button>
+      </div>
+
+      <div className="lc-toolbar-group" role="group" aria-label="要素の追加">
+        <span className="lc-toolbar-label">追加</span>
+        {PALETTE.map(({ kind, label, icon: ItemIcon }) => (
+          <button key={kind} type="button" className="lc-icon-button" onClick={() => onAdd(kind)} aria-label={`${label}を追加`} title={`${label}を追加`}>
+            <ItemIcon />
+          </button>
+        ))}
       </div>
 
       {onChangeTs && <TimeDomain ts={ts} onChange={onChangeTs} />}
 
-      <div className="lc-toolbar-group" role="group" aria-label="要素の追加">
-        <span className="lc-toolbar-label">追加</span>
-        {addItems.map(({ label, icon: ItemIcon, onSelect, title: hint }) => (
-          <button key={label} type="button" onClick={onSelect} title={hint}>
-            <ItemIcon />
-            {label}
-          </button>
-        ))}
-      </div>
-
-      <div className="lc-toolbar-group" role="group" aria-label="画像の書き出し">
-        <span className="lc-toolbar-label">書き出し</span>
-        <button type="button" onClick={() => onExport("svg")} title="SVG で書き出す">
-          <IconImage />
-          SVG
-        </button>
-        <button type="button" onClick={() => onExport("png")} title="PNG で書き出す">
-          <IconImage />
-          PNG
-        </button>
+      <div className="lc-toolbar-group lc-toolbar-end" role="group" aria-label="画像の書き出し">
+        <Menu
+          label="書き出し"
+          icon={IconImage}
+          showLabel
+          anchored
+          buttonClassName="lc-toolbar-menu"
+          items={[
+            { label: "SVG で書き出す", icon: IconImage, onSelect: () => onExport("svg") },
+            { label: "PNG で書き出す", icon: IconImage, onSelect: () => onExport("png") },
+          ]}
+        />
       </div>
     </div>
   );

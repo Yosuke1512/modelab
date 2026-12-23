@@ -28,4 +28,6 @@ export type Derivation = {
 // 数値の形（ブロックの式をワークスペースで評価して minreal で約分したもの）。求められなければ、ブロックごとの理由かほかの理由
 export type TfView = { num: number[]; den: number[]; ts: number | null; tex: string };
 export type BlockProblem = { symbol: string; message: string };
-export type NumericView = { tf: TfView | null; problems: BlockProblem[]; error: string | null };
+// 応答パネルで値を変えられる変数（ブロックの式に出てくる実数のスカラーと、まだ決まっていない名前。value が null なら未定義）
+export type DiagramVariable = { name: string; value: number | null };
+export type NumericView = { tf: TfView | null; problems: BlockProblem[]; error: string | null; variables: DiagramVariable[] };

@@ -7,7 +7,7 @@ import { useCallback, useMemo, useState } from "react";
 import { canConnect, connect, moveNodes, removeElements } from "../../core/model/edit";
 import type { Diagram, Point } from "../../core/model/types";
 import { routeDiagram } from "../../core/routing/layout";
-import type { Elements } from "../../core/sfg/build";
+import type { Elements } from "../../core/derivation";
 import type { Tone } from "../../render/svg";
 import type { DiagramActions } from "../state/useDiagramHistory";
 import { snapToGrid } from "./grid";

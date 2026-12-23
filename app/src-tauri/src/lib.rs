@@ -8,8 +8,8 @@ use std::sync::Arc;
 
 use engine::{Engine, EvalReply, FigureChange, FigureStore, FigureView, NumericView, VariableSlice};
 use modelab_lang::diagram::{Derivation, SignalRef};
-use modelab_lang::{Output, VarInfo};
-use serde::Serialize;
+use modelab_lang::{Output, Tf, VarInfo, analysis};
+use serde::{Deserialize, Serialize};
 use tauri::ipc::Channel;
 use tauri::{AppHandle, Emitter, Manager, State, WebviewUrl, WebviewWindowBuilder, WindowEvent};
 
@@ -67,6 +67,40 @@ fn derive_diagram(diagram: String, input: String, target: SignalRef) -> Result<D
 #[tauri::command]
 async fn diagram_numeric(diagram: String, input: String, target: SignalRef, engine: State<'_, Engine>) -> Result<NumericView, String> {
     engine.diagram_numeric(diagram, input, target).await
+}
+
+/// 応答パネルに渡す伝達関数（数値の形の係数）
+#[derive(Debug, Deserialize)]
+struct TfInput {
+    num: Vec<f64>,
+    den: Vec<f64>,
+    ts: Option<f64>,
+}
+
+impl TfInput {
+    fn tf(&self) -> Result<Tf, String> {
+        Tf::new(self.num.clone(), self.den.clone(), self.ts).map_err(|e| e.message.clone())
+    }
+}
+
+#[tauri::command]
+fn tf_bode(tf: TfInput, wmin: f64, wmax: f64) -> Result<analysis::BodeData, String> {
+    analysis::bode(&tf.tf()?, wmin, wmax).map_err(|e| e.message.clone())
+}
+
+#[tauri::command]
+fn tf_nyquist(tf: TfInput, wmin: f64, wmax: f64) -> Result<analysis::NyquistData, String> {
+    analysis::nyquist(&tf.tf()?, wmin, wmax).map_err(|e| e.message.clone())
+}
+
+#[tauri::command]
+fn tf_time(tf: TfInput, kind: analysis::ResponseKind, t_end: f64) -> Result<analysis::TimeData, String> {
+    analysis::time_response(&tf.tf()?, kind, t_end).map_err(|e| e.message.clone())
+}
+
+#[tauri::command]
+fn tf_simulate(tf: TfInput, t: Vec<f64>, u: Vec<f64>) -> Result<Vec<f64>, String> {
+    analysis::simulate(&tf.tf()?, &t, &u).map_err(|e| e.message.clone())
 }
 
 #[tauri::command]
@@ -165,6 +199,10 @@ pub fn run() {
             write_binary_file,
             derive_diagram,
             diagram_numeric,
+            tf_bode,
+            tf_nyquist,
+            tf_time,
+            tf_simulate,
             files::list_dir,
             files::read_text_file,
             files::write_text_file,

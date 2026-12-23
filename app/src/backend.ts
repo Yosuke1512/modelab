@@ -1,7 +1,7 @@
 // Rust（src-tauri）のコマンドの呼び出しと、やり取りするデータの型。
 
 import { Channel, invoke } from "@tauri-apps/api/core";
-import type { Derivation, NumericView, SignalRef } from "./diagram/core/derivation";
+import type { Derivation, NumericView, SignalRef, TfView } from "./diagram/core/derivation";
 
 export type OutputItem = { kind: "text" | "warning"; text: string } | { kind: "clear" };
 // エラーが起きた場所。file がなければコンソールの入力。行と列は 1 から
@@ -94,6 +94,28 @@ export const checkSyntax = (text: string) => invoke<EvalError | null>("check_syn
 // ブロック線図（diagram は図の JSON）の、入力端子 input から target への伝達関数
 export const deriveDiagram = (diagram: string, input: string, target: SignalRef) => invoke<Derivation>("derive_diagram", { diagram, input, target });
 export const diagramNumeric = (diagram: string, input: string, target: SignalRef) => invoke<NumericView>("diagram_numeric", { diagram, input, target });
+
+// 応答パネルの計算（Rust の modelab_lang::analysis）。求められない点は null
+export type BodeData = { w: number[]; magnitudeDb: (number | null)[]; phaseDeg: (number | null)[] };
+export type NyquistData = { w: number[]; re: (number | null)[]; im: (number | null)[]; extent: [number, number, number, number] };
+export type ResponseKind = "step" | "ramp" | "impulse";
+export type StepCharacteristics = {
+  finalValue: number;
+  delayTime: number | null;
+  riseTime: number | null;
+  peakTime: number | null;
+  overshootPercent: number;
+  settlingTime2: number | null;
+  settlingTime5: number | null;
+};
+export type Analysis = { poles: [number, number][]; stable: boolean; step: StepCharacteristics | null; rampError: number | null };
+export type TimeData = { t: number[]; y: (number | null)[]; input: number[] | null; discrete: boolean; analysis: Analysis };
+
+const tfArg = (tf: TfView) => ({ num: tf.num, den: tf.den, ts: tf.ts });
+export const tfBode = (tf: TfView, wmin: number, wmax: number) => invoke<BodeData>("tf_bode", { tf: tfArg(tf), wmin, wmax });
+export const tfNyquist = (tf: TfView, wmin: number, wmax: number) => invoke<NyquistData>("tf_nyquist", { tf: tfArg(tf), wmin, wmax });
+export const tfTime = (tf: TfView, kind: ResponseKind, tEnd: number) => invoke<TimeData>("tf_time", { tf: tfArg(tf), kind, tEnd });
+export const tfSimulate = (tf: TfView, t: number[], u: number[]) => invoke<(number | null)[]>("tf_simulate", { tf: tfArg(tf), t, u });
 
 // パスの操作（Windows の「\」と、ほかの「/」の両方を扱う）
 export function joinPath(dir: string, name: string): string {

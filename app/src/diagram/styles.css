@@ -938,6 +938,17 @@ body {
   overflow-x: auto;
 }
 
+/* 数式で見せられない式（tf(…) など）は、そのまま見せる */
+.lc-expr-text {
+  margin: 4px 0 0;
+  overflow-x: auto;
+  font-size: 12px;
+}
+
+.lc-expr-text code {
+  white-space: pre;
+}
+
 /* ==== 伝達関数パネル ==== */
 
 .lc-panel .lc-analysis-toggle {
@@ -1774,4 +1785,148 @@ body {
   .lc-analysis-overlay {
     animation-duration: 1ms;
   }
+}
+
+/* ==== modelab: 図の文書の組み立て ====
+   上に 1 段のツールバー、その下にキャンバスと右のインスペクタ（選択した要素の編集、伝達関数・応答のタブ）を並べる。
+   loop-canvas はパネルをキャンバスの上に浮かべていたが、文書の領域は狭いので、キャンバスを隠さないよう外に出す */
+
+.lc-pane {
+  flex-direction: column;
+}
+
+.lc-pane-body {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+}
+
+.lc-pane-body > .lc-canvas {
+  flex: 1;
+  min-width: 0;
+}
+
+.lc-pane > .lc-toolbar {
+  flex: none;
+  flex-wrap: nowrap;
+  gap: 0;
+  padding: 4px 8px;
+  overflow-x: auto;
+  border-bottom: 1px solid var(--lc-border);
+  background: var(--lc-surface);
+}
+
+.lc-pane > .lc-toolbar .lc-toolbar-group:first-child {
+  padding-left: 0;
+  border-left: 0;
+}
+
+.lc-pane > .lc-toolbar button {
+  white-space: nowrap;
+}
+
+.lc-toolbar-end {
+  margin-left: auto;
+}
+
+.lc-inspector {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  min-width: 0;
+  border-left: 1px solid var(--lc-border);
+  background: var(--lc-surface);
+}
+
+/* 選択した要素の編集は上に（長くなればそこだけスクロール） */
+.lc-inspector-props {
+  flex: none;
+  max-height: 45%;
+  overflow-y: auto;
+  border-bottom: 1px solid var(--lc-border);
+}
+
+.lc-inspector-tabs {
+  display: flex;
+  flex: none;
+  padding: 0 8px;
+  border-bottom: 1px solid var(--lc-border);
+}
+
+.lc-inspector-tabs button {
+  padding: 8px 14px;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  background: none;
+  color: var(--lc-muted);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.lc-inspector-tabs button:hover {
+  color: var(--lc-text);
+}
+
+.lc-inspector-tabs button[aria-selected="true"] {
+  border-bottom-color: var(--lc-accent);
+  color: var(--lc-text);
+}
+
+.lc-inspector-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+/* パネルはカードにせず、インスペクタの幅いっぱいに */
+.lc-inspector .lc-panel {
+  width: auto;
+  padding: 12px 14px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+.lc-inspector .lc-hint {
+  font-size: 12px;
+}
+
+/* 応答: グラフの種類のタブは折り返し、変数は 1 行ずつ（名前・値・スライドバー） */
+.lc-inspector .lc-tabs {
+  flex-wrap: wrap;
+  align-self: stretch;
+}
+
+.lc-inspector .lc-tab {
+  font-size: 12px;
+}
+
+.lc-inspector .lc-analysis-params {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 6px;
+  padding: 8px 10px;
+  border-radius: var(--lc-radius-sm);
+  background: var(--lc-surface-2);
+}
+
+.lc-inspector .lc-analysis-param {
+  gap: 8px;
+}
+
+.lc-inspector .lc-analysis-param-value input {
+  width: 72px;
+}
+
+.lc-inspector .lc-analysis-param input[type="range"] {
+  flex: 1;
+  min-width: 60px;
+}
+
+.lc-inspector .lc-analysis-slider-hint {
+  margin: 0;
+  font-size: 11px;
 }

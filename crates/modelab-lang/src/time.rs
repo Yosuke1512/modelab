@@ -423,22 +423,36 @@ const SETTLE_FACTOR: f64 = 25.0;
 
 /// 系のステップ応答の特性値。安定でなければすべて NaN
 pub fn step_info(g: &Tf, options: InfoOptions) -> Result<StepInfo> {
+    Ok(step_infos(g, &[options])?.remove(0))
+}
+
+/// いくつかの条件（整定の範囲など）での特性値。ステップ応答は 1 回だけ計算する
+pub fn step_infos(g: &Tf, options: &[InfoOptions]) -> Result<Vec<StepInfo>> {
     check_proper(g)?;
     if !g.is_stable()? {
-        return Ok(StepInfo::unknown());
+        return Ok(options.iter().map(|_| StepInfo::unknown()).collect());
     }
     let yfinal = g.dc_gain();
     let poles = s_poles(g)?;
     let slowest = poles.iter().map(|p| -p.re).fold(f64::INFINITY, f64::min);
     let fastest = poles.iter().map(|p| p.norm()).fold(0.0, f64::max);
     let horizon = if slowest.is_finite() && slowest > 0.0 { SETTLE_FACTOR / slowest } else { 1.0 };
-    match g.ts {
-        None => {
-            let points = ((horizon * fastest * 200.0 / (2.0 * PI)).ceil() as usize).clamp(20_000, 200_000);
-            let t = linspace(horizon, points + 1);
-            let y = continuous(g, Input::Step, &t)?;
+    if let Some(ts) = g.ts {
+        let t = sample_times(ts, horizon.max(50.0 * ts));
+        let y = discrete(g, Input::Step, t.len())?;
+        return Ok(options.iter().map(|&o| info_from_data(&t, &y, yfinal, o, false)).collect());
+    }
+    let points = ((horizon * fastest * 200.0 / (2.0 * PI)).ceil() as usize).clamp(20_000, 200_000);
+    let t = linspace(horizon, points + 1);
+    let y = continuous(g, Input::Step, &t)?;
+    let dt = t[1] - t[0];
+    let largest_error = y.iter().fold(0.0_f64, |m, v| m.max((v - yfinal).abs()));
+    // 最大値の時刻は条件によらないので、狭い区間で計算し直すのは 1 回だけ（最大の |y| が定常値と同じ向きかも覚える）
+    let mut peak_cache: Option<(StepInfo, bool)> = None;
+    options
+        .iter()
+        .map(|&options| {
             let (mut info, t_low, t_high) = analyze(&t, &y, yfinal, options, true);
-            let dt = t[1] - t[0];
             let (low, high) = options.rise_limits;
             if info.rise_time.is_finite() {
                 let a = refine(g, t_low, dt, |y| y / yfinal - low, false)?;
@@ -449,20 +463,25 @@ pub fn step_info(g: &Tf, options: InfoOptions) -> Result<StepInfo> {
             if info.settling_time > 0.0 {
                 info.settling_time = refine(g, info.settling_time, dt, |y| (y - yfinal).abs() - band, true)?;
             }
-            let largest_error = y.iter().fold(0.0_f64, |m, v| m.max((v - yfinal).abs()));
             if info.transient_time > 0.0 {
                 let band = options.settling_threshold * largest_error;
                 info.transient_time = refine(g, info.transient_time, dt, |y| (y - yfinal).abs() - band, true)?;
             }
             // 最大値: 狭い区間で計算し直して、放物線の頂点を求め直す
             if info.peak_time > dt && info.peak_time + dt < horizon {
-                let window: Vec<f64> = (0..=200).map(|k| info.peak_time - dt + 2.0 * dt * k as f64 / 200.0).collect();
-                let yw = continuous(g, Input::Step, &window)?;
-                let fine = info_from_data(&window, &yw, yfinal, options, true);
-                let sign = if yw[100] * yfinal > 0.0 { 1.0 } else { -1.0 };
+                let (fine, same_sign) = match &peak_cache {
+                    Some(cached) => cached.clone(),
+                    None => {
+                        let window: Vec<f64> = (0..=200).map(|k| info.peak_time - dt + 2.0 * dt * k as f64 / 200.0).collect();
+                        let yw = continuous(g, Input::Step, &window)?;
+                        let cached = (info_from_data(&window, &yw, yfinal, options, true), yw[100] * yfinal > 0.0);
+                        peak_cache = Some(cached.clone());
+                        cached
+                    }
+                };
                 info.peak = fine.peak;
                 info.peak_time = fine.peak_time;
-                if sign > 0.0 && info.overshoot > 0.0 {
+                if same_sign && info.overshoot > 0.0 {
                     info.overshoot = 100.0 * (fine.peak / yfinal.abs() - 1.0).max(0.0);
                     if yfinal > 0.0 {
                         info.settling_max = info.settling_max.max(fine.peak);
@@ -472,13 +491,8 @@ pub fn step_info(g: &Tf, options: InfoOptions) -> Result<StepInfo> {
                 }
             }
             Ok(info)
-        }
-        Some(ts) => {
-            let t = sample_times(ts, horizon.max(50.0 * ts));
-            let y = discrete(g, Input::Step, t.len())?;
-            Ok(info_from_data(&t, &y, yfinal, options, false))
-        }
-    }
+        })
+        .collect()
 }
 
 #[cfg(test)]

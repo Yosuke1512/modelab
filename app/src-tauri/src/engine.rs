@@ -7,7 +7,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, mpsc};
 use std::thread;
 
-use modelab_lang::diagram::{self, BlockProblem, NumericError, SignalRef};
+use modelab_lang::diagram::{self, BlockProblem, DiagramVariable, NumericError, SignalRef};
 use modelab_lang::{Class, Error, Figure, FigureEvent, FigureSink, FigureUpdate, Interp, Output, OutputSink, Value, VarInfo, fmt_g, value_preview, value_text};
 use serde::Serialize;
 use tokio::sync::oneshot;
@@ -121,6 +121,8 @@ pub struct NumericView {
     pub tf: Option<TfView>,
     pub problems: Vec<BlockProblem>,
     pub error: Option<String>,
+    // 応答パネルで値を変えられる変数（式に出てくる実数のスカラーと、まだ決まっていない名前）
+    pub variables: Vec<DiagramVariable>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -357,16 +359,17 @@ fn evaluate(interp: &mut Interp, code: &str) -> Evaluated {
 }
 
 fn diagram_numeric(interp: &mut Interp, text: &str, input: &str, target: &SignalRef) -> NumericView {
-    let failed = |error: String| NumericView { tf: None, problems: Vec::new(), error: Some(error) };
     let parsed = match diagram::parse(text) {
         Ok(d) => d,
-        Err(e) => return failed(e.message.clone()),
+        Err(e) => return NumericView { tf: None, problems: Vec::new(), error: Some(e.message.clone()), variables: Vec::new() },
     };
+    let variables = diagram::variables(interp, &parsed);
+    let failed = |error: String, variables| NumericView { tf: None, problems: Vec::new(), error: Some(error), variables };
     let derivation = diagram::derive(&parsed, input, target);
-    let Some(derived) = derivation.result else { return failed(derivation.error.unwrap_or_default()) };
+    let Some(derived) = derivation.result else { return failed(derivation.error.unwrap_or_default(), variables) };
     match diagram::numeric_checked(interp, &parsed, &derived) {
-        Ok(g) => NumericView { tf: Some(TfView { tex: g.tex(), num: g.num.clone(), den: g.den.clone(), ts: g.ts }), problems: Vec::new(), error: None },
-        Err(NumericError::Blocks(problems)) => NumericView { tf: None, problems, error: None },
-        Err(NumericError::Failed(error)) => failed(error),
+        Ok(g) => NumericView { tf: Some(TfView { tex: g.tex(), num: g.num.clone(), den: g.den.clone(), ts: g.ts }), problems: Vec::new(), error: None, variables },
+        Err(NumericError::Blocks(problems)) => NumericView { tf: None, problems, error: None, variables },
+        Err(NumericError::Failed(error)) => failed(error, variables),
     }
 }

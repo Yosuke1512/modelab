@@ -19,7 +19,6 @@ import { VariableBrowser } from "./workspace/VariableBrowser";
 const IDENTIFIER = /^[A-Za-z][A-Za-z0-9_]*$/;
 
 export function App() {
-  const [toolbarSlot, setToolbarSlot] = useState<HTMLElement | null>(null);
   const [variables, setVariables] = useState<VarInfo[]>([]);
   const [cwd, setCwd] = useState("");
   // 実行のたびに増やす（行列エディタと現在のフォルダを読み直す合図）
@@ -176,7 +175,6 @@ export function App() {
             source={doc.source}
             cwd={cwd}
             active={active}
-            toolbarSlot={toolbarSlot}
             onDirtyChange={(isDirty) => setDocDirty(doc.id, isDirty)}
             onFileChange={(file) => setDiagramFile(doc.id, file.name, file.path)}
             onParameters={offerParameters}
@@ -214,7 +212,6 @@ export function App() {
     <div className="lc-app">
       <header className="lc-header">
         <span className="ml-brand">modelab</span>
-        <div className="lc-header-slot" ref={setToolbarSlot} />
       </header>
       {/* 信号線の矢印の定義だけを置く、見えない SVG */}
       <svg className="lc-defs" aria-hidden="true" dangerouslySetInnerHTML={{ __html: `<defs>${ARROW_MARKERS}</defs>` }} />

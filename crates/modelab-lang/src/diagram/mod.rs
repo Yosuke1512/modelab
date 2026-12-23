@@ -213,3 +213,37 @@ pub fn find_output(diagram: &Diagram, name: &str) -> Result<SignalRef> {
     names.extend(diagram.wires.iter().filter_map(|w| w.label.as_deref().map(label_key)));
     bail!("図に出力端子かラベル付きの信号線「{name}」がありません（{}）。", if names.is_empty() { "出力がありません".into() } else { names.join("、") })
 }
+
+/// 応答パネルで値を変えられる変数（ブロックの式に出てくる名前と、式のないブロックの記号の変数）。value がなければまだ決まっていない
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct DiagramVariable {
+    pub name: String,
+    pub value: Option<f64>,
+}
+
+/// 図の変数のうち、実数のスカラーか、まだ決まっていないもの（式に出てくる順）。式のないブロックの変数は、スカラーのときだけ
+pub fn variables(interp: &mut Interp, diagram: &Diagram) -> Vec<DiagramVariable> {
+    let laplace = if diagram.ts.is_some() { "z" } else { "s" };
+    let scalar = |interp: &Interp, name: &str| match interp.variable(name) {
+        Some(Value::Array(a)) if a.is_scalar() && !a.is_complex() => Some(Some(a.data[0])),
+        Some(_) => None,
+        None => Some(None),
+    };
+    let mut out: Vec<DiagramVariable> = Vec::new();
+    for node in &diagram.nodes {
+        let Node::Block { symbol, expr, .. } = node else { continue };
+        let names = match expr.as_deref().map(str::trim).filter(|e| !e.is_empty()) {
+            Some(expr) => interp.expression_names(expr).into_iter().filter(|n| n != laplace).collect(),
+            None => variable_name(symbol).filter(|name| matches!(scalar(interp, name), Some(Some(_)))).into_iter().collect::<Vec<_>>(),
+        };
+        for name in names {
+            if out.iter().any(|v| v.name == name) {
+                continue;
+            }
+            if let Some(value) = scalar(interp, &name) {
+                out.push(DiagramVariable { name, value });
+            }
+        }
+    }
+    out
+}

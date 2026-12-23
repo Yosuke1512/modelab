@@ -18,7 +18,6 @@ type Props = {
   // 現在のフォルダ（まだ保存先のない図の、保存のダイアログを開く場所）
   cwd: string;
   active: boolean;
-  toolbarSlot: HTMLElement | null;
   onDirtyChange: (dirty: boolean) => void;
   onFileChange: (file: DiagramFile) => void;
   // loop-canvas の図の文字パラメータの値（ワークスペースに入れるか聞く）
@@ -28,7 +27,7 @@ type Props = {
   onEval: (code: string) => Promise<string | undefined>;
 };
 
-export function DiagramDocument({ source, cwd, active, toolbarSlot, onDirtyChange, onFileChange, onParameters, workspaceVersion, onEval }: Props) {
+export function DiagramDocument({ source, cwd, active, onDirtyChange, onFileChange, onParameters, workspaceVersion, onEval }: Props) {
   const [loaded, setLoaded] = useState<Loaded | undefined>(() =>
     source ? undefined : { diagram: EMPTY_DIAGRAM, file: { name: DEFAULT_FILE_NAME, dir: cwd } },
   );
@@ -60,8 +59,6 @@ export function DiagramDocument({ source, cwd, active, toolbarSlot, onDirtyChang
           initialFile={loaded.file}
           folder={cwd}
           active={active}
-          toolbarSlot={toolbarSlot}
-          variablesSlot={null}
           onDirtyChange={onDirtyChange}
           onFileChange={onFileChange}
           workspaceVersion={workspaceVersion}

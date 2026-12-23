@@ -70,7 +70,7 @@ export function useDerivation(diagram: Diagram, workspaceVersion = 0) {
     let cancelled = false;
     diagramNumeric(serializeDiagram(diagram), input.id, target.ref).then(
       (view) => !cancelled && setNumericResult({ key: numericKey, view }),
-      (error: unknown) => !cancelled && setNumericResult({ key: numericKey, view: { tf: null, problems: [], error: messageOf(error) } }),
+      (error: unknown) => !cancelled && setNumericResult({ key: numericKey, view: { tf: null, problems: [], error: messageOf(error), variables: [] } }),
     );
     return () => {
       cancelled = true;

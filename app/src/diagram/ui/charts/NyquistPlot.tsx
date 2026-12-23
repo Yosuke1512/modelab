@@ -2,7 +2,9 @@
 // 原点を通る軸、単位円（|T| = 1）、-1 の点を目印として描く。
 
 import { useContext, type PointerEvent } from "react";
-import type { Extent, NyquistData } from "../../core/freq/nyquist";
+// ω > 0 の T(jω)（ω < 0 の部分は共役として描く）と、表示する範囲
+export type NyquistData = { w: number[]; re: number[]; im: number[] };
+export type Extent = { xMin: number; xMax: number; yMin: number; yMax: number };
 import { PlotWidthContext } from "./plotWidth";
 import { GENERIC_STEPS, formatNumber, niceTicks } from "./scale";
 

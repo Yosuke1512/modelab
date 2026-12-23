@@ -338,6 +338,29 @@ fn numeric_problems_by_block() {
     assert_eq!(g.tex(), "\\frac{2}{s + 2}");
 }
 
+#[test]
+fn response_panel_variables() {
+    // 応答パネルの入力欄に出す変数: 式に出てくる名前（関数と s は除く）を出てくる順に。まだ決まっていなければ値なし
+    let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../examples/phase3");
+    let text = std::fs::read_to_string(dir.join("pid.mld")).unwrap();
+    let mut d = diagram::parse(&text).unwrap();
+    let mut interp = Interp::new();
+    interp.set_cwd(&dir).unwrap();
+    let names = |vars: Vec<diagram::DiagramVariable>| vars.into_iter().map(|v| (v.name, v.value)).collect::<Vec<_>>();
+    assert_eq!(names(diagram::variables(&mut interp, &d)), [("Kp".into(), None), ("Ki".into(), None), ("Kd".into(), None)]);
+    // 式のないブロック（P）は、変数がスカラーのときだけ。伝達関数やベクトルの変数は出さない
+    run(&mut interp, "Kp = 2; Ki = [1 2]; P = 3;");
+    assert_eq!(names(diagram::variables(&mut interp, &d)), [("Kp".into(), Some(2.0)), ("Kd".into(), None), ("P".into(), Some(3.0))]);
+    run(&mut interp, "P = tf(1, [1 1]);");
+    assert!(!diagram::variables(&mut interp, &d).iter().any(|v| v.name == "P"));
+    // 関数（tf）と、離散時間の図の z は除く
+    if let Node::Block { expr, .. } = &mut d.nodes[2] {
+        *expr = Some("K*tf(1, [1 a]) + z".into());
+    }
+    d.ts = Some(0.1);
+    assert_eq!(names(diagram::variables(&mut interp, &d)), [("K".into(), None), ("a".into(), None)]);
+}
+
 // 表示を目で確かめる: cargo test -p modelab-lang --test diagram show -- --ignored --nocapture
 #[test]
 #[ignore]

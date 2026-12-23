@@ -1,5 +1,6 @@
 // modelab の言語。MATLAB 寄りの文法の行列言語を、字句解析・構文解析・評価する。
 
+pub mod analysis;
 mod ast;
 mod builtins;
 mod control;
