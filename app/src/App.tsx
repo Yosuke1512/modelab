@@ -1,5 +1,5 @@
-// メインウィンドウ。左に現在のフォルダ、中央の上に文書（ブロック線図・スクリプト・行列エディタ）のタブ、
-// 中央の下にコンソール、右に変数ブラウザを並べる（MATLAB のデスクトップと同じ並び）。ペインの境はドラッグで動かせる。
+// メインウィンドウ。左に現在のフォルダと、その下に変数ブラウザ（ワークスペース）、中央の上に文書（ブロック線図・スクリプト・行列エディタ）のタブ、
+// 中央の下にコンソールを並べる。ペインの境はドラッグで動かせる。
 
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
@@ -381,18 +381,24 @@ export function App() {
       {/* 信号線の矢印の定義だけを置く、見えない SVG */}
       <svg className="lc-defs" aria-hidden="true" dangerouslySetInnerHTML={{ __html: `<defs>${ARROW_MARKERS}</defs>` }} />
       <div className="ml-body">
-        <aside className="ml-folder" style={{ width: sizes.folder }} aria-label={tr("現在のフォルダ", "Current folder")}>
-          <FolderPanel
-            cwd={cwd}
-            refreshToken={version}
-            onChangeDir={(path) => void onChangeDir(path)}
-            onOpenFile={(path) => openFile(path)}
-            onCreateDiagram={createDiagram}
-            onRun={(code) => void run(code)}
-            onOpenSamples={() => void openSamples()}
-          />
+        <aside className="ml-side" style={{ width: sizes.folder }}>
+          <section className="ml-folder" aria-label={tr("現在のフォルダ", "Current folder")}>
+            <FolderPanel
+              cwd={cwd}
+              refreshToken={version}
+              onChangeDir={(path) => void onChangeDir(path)}
+              onOpenFile={(path) => openFile(path)}
+              onCreateDiagram={createDiagram}
+              onRun={(code) => void run(code)}
+              onOpenSamples={() => void openSamples()}
+            />
+          </section>
+          <Splitter axis="y" label={tr("ワークスペースの高さ", "Workspace height")} onStart={() => (dragStart.current = sizes)} onDrag={(d) => resize("workspaceHeight", dragStart.current.workspaceHeight - d)} />
+          <section className="ml-workspace-area" style={{ height: sizes.workspaceHeight }} aria-label={tr("ワークスペース", "Workspace")}>
+            <VariableBrowser variables={variables} onOpen={openMatrix} onRun={(code) => void run(code)} />
+          </section>
         </aside>
-        <Splitter axis="x" label={tr("現在のフォルダの幅", "Current folder width")} onStart={() => (dragStart.current = sizes)} onDrag={(d) => resize("folder", dragStart.current.folder + d)} />
+        <Splitter axis="x" label={tr("左の列の幅", "Left column width")} onStart={() => (dragStart.current = sizes)} onDrag={(d) => resize("folder", dragStart.current.folder + d)} />
         <main className="ml-center">
           <section className="ml-documents" aria-label={tr("文書", "Documents")}>
             <DocumentArea docs={docs} activeId={activeId} dirty={dirty} onSelect={setActiveId} onClose={(id) => void closeDoc(id)} render={renderDoc} onOpenSamples={() => void openSamples()} />
@@ -402,10 +408,6 @@ export function App() {
             <Console ref={consoleRef} onReply={onReply} onOpenLocation={(file, line) => openScript(file, line)} />
           </section>
         </main>
-        <Splitter axis="x" label={tr("ワークスペースの幅", "Workspace width")} onStart={() => (dragStart.current = sizes)} onDrag={(d) => resize("workspace", dragStart.current.workspace - d)} />
-        <aside className="ml-side" style={{ width: sizes.workspace }} aria-label={tr("ワークスペース", "Workspace")}>
-          <VariableBrowser variables={variables} onOpen={openMatrix} onRun={(code) => void run(code)} />
-        </aside>
       </div>
     </div>
   );

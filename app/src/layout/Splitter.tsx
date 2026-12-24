@@ -4,10 +4,11 @@ import { useCallback, useState, type PointerEvent } from "react";
 
 const STORAGE_KEY = "modelab.layout";
 
-export type PaneSizes = { folder: number; workspace: number; console: number };
+// folder は左の列（現在のフォルダとワークスペース）の幅、workspaceHeight と console は高さ
+export type PaneSizes = { folder: number; workspaceHeight: number; console: number };
 
-const DEFAULT_SIZES: PaneSizes = { folder: 240, workspace: 320, console: 260 };
-const LIMITS: Record<keyof PaneSizes, [number, number]> = { folder: [140, 600], workspace: [200, 700], console: [100, 900] };
+const DEFAULT_SIZES: PaneSizes = { folder: 300, workspaceHeight: 320, console: 260 };
+const LIMITS: Record<keyof PaneSizes, [number, number]> = { folder: [140, 600], workspaceHeight: [100, 900], console: [100, 900] };
 
 function load(): PaneSizes {
   try {

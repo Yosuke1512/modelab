@@ -60,6 +60,8 @@
   display: flex;
   flex: 1;
   min-height: 0;
+  /* 仕切りのつかめる範囲が端からはみ出して、画面にスクロールバーが出ないように */
+  overflow: clip;
 }
 
 .ml-center {
@@ -83,13 +85,28 @@
   min-height: 0;
 }
 
-.ml-side,
-.ml-folder {
+/* 左の列: 上に現在のフォルダ、下にワークスペース */
+.ml-side {
   display: flex;
   flex: none;
   flex-direction: column;
   min-width: 0;
+  min-height: 0;
   background: var(--lc-surface);
+}
+
+.ml-folder {
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  min-height: 120px;
+}
+
+/* 高さは仕切りで決める（style の height）。ウィンドウが低いときは縮める */
+.ml-workspace-area {
+  display: flex;
+  flex: 0 1 auto;
+  min-height: 80px;
 }
 
 /* ==== ペインの仕切り ==== */
