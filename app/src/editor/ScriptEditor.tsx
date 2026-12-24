@@ -3,7 +3,7 @@
 // Ctrl+Enter でカーソルのあるセクション（%% で区切った範囲）を実行する。
 // 外で書き換えられたファイルは、エディタを表示したときやウィンドウに戻ったときに、読み込み直すか聞く。
 
-import { indentSelection } from "@codemirror/commands";
+import { indentSelection, indentWithTab } from "@codemirror/commands";
 import { setDiagnostics, type Diagnostic } from "@codemirror/lint";
 import { EditorState, Prec } from "@codemirror/state";
 import { EditorView, keymap } from "@codemirror/view";
@@ -11,6 +11,8 @@ import { basicSetup } from "codemirror";
 import { useEffect, useImperativeHandle, useRef, useState, type Ref } from "react";
 import { baseName, checkSyntax, fileModified, readTextFile, samePath, writeTextFile, type EvalError } from "../backend";
 import { editorExtensions } from "./setup";
+import { completionExtensions } from "./completion";
+import { registerVimActions, setVimMode, useVimMode, vimCompartment, vimExtension, vimMode, vimNormalMode } from "./vimMode";
 import { runCommand, sectionAt } from "./text";
 import { tr, useLang } from "../i18n";
 import { recoveryWriter } from "../recovery";
@@ -32,6 +34,8 @@ type Props = {
   // code を実行する（echo はコンソールに書く入力）
   onRun: (code: string, echo: string) => Promise<unknown>;
   onSaved: () => void;
+  // タブを閉じる（Vim の :q）
+  onClose: () => void;
   // 復旧用のファイルの鍵（文書の ID）と、異常終了から復旧した中身（あれば、ファイルの中身の代わりに出し、保存していない変更にする）
   recoveryKey: string;
   recovered?: string;
@@ -45,8 +49,9 @@ function diagnosticsOf(view: EditorView, error: EvalError | null): Diagnostic[] 
   return [{ from, to: Math.min(from + 1, line.to), severity: "error", message: error.message }];
 }
 
-export function ScriptEditor({ ref, path, active, cwd, onDirtyChange, onRun, onSaved, recoveryKey, recovered }: Props) {
+export function ScriptEditor({ ref, path, active, cwd, onDirtyChange, onRun, onSaved, onClose, recoveryKey, recovered }: Props) {
   useLang();
+  const vimOn = useVimMode();
   const host = useRef<HTMLDivElement>(null);
   const view = useRef<EditorView | null>(null);
   const saved = useRef("");
@@ -55,8 +60,8 @@ export function ScriptEditor({ ref, path, active, cwd, onDirtyChange, onRun, onS
   const [status, setStatus] = useState<string>();
   const [loadError, setLoadError] = useState<string>();
   // コールバックは最新のものを使う（エディタは 1 度だけ作るので）
-  const latest = useRef({ cwd, onRun, onSaved, onDirtyChange });
-  latest.current = { cwd, onRun, onSaved, onDirtyChange };
+  const latest = useRef({ cwd, onRun, onSaved, onClose, onDirtyChange });
+  latest.current = { cwd, onRun, onSaved, onClose, onDirtyChange };
 
   const isDirty = () => view.current !== null && view.current.state.doc.toString() !== saved.current;
 
@@ -150,9 +155,13 @@ export function ScriptEditor({ ref, path, active, cwd, onDirtyChange, onRun, onS
           state: EditorState.create({
             doc: recovered ?? file.text,
             extensions: [
+              // Vim のキーは、ほかのキーの割り当てより先に見る
+              vimCompartment.of(vimExtension(vimMode())),
               keys,
+              completionExtensions(),
               basicSetup,
               ...editorExtensions(),
+              keymap.of([{ key: "Tab", run: vimNormalMode }, indentWithTab]),
               EditorView.updateListener.of((update) => {
                 if (!update.docChanged) return;
                 latest.current.onDirtyChange(isDirty());
@@ -161,6 +170,7 @@ export function ScriptEditor({ ref, path, active, cwd, onDirtyChange, onRun, onS
             ],
           }),
         });
+        registerVimActions(view.current, { save, close: () => latest.current.onClose() });
         // 復旧した中身は、保存していない変更として始める
         if (recovered !== undefined && recovered !== file.text) {
           latest.current.onDirtyChange(true);
@@ -202,6 +212,11 @@ export function ScriptEditor({ ref, path, active, cwd, onDirtyChange, onRun, onS
     return () => window.removeEventListener("focus", check);
   }, [active, path]);
 
+  // Vim のキー操作の切り替え（開いているすべてのエディタに効く）
+  useEffect(() => {
+    view.current?.dispatch({ effects: vimCompartment.reconfigure(vimExtension(vimOn)) });
+  }, [vimOn]);
+
   useEffect(() => {
     if (active) view.current?.focus();
   }, [active]);
@@ -220,6 +235,18 @@ export function ScriptEditor({ ref, path, active, cwd, onDirtyChange, onRun, onS
         </button>
         <button type="button" onClick={runSection} title={tr("カーソルのあるセクションを実行（Ctrl+Enter）", "Run the section at the cursor (Ctrl+Enter)")}>
           {tr("セクションを実行", "Run section")}
+        </button>
+        <button
+          type="button"
+          className="ml-vim-toggle"
+          aria-pressed={vimOn}
+          onClick={() => {
+            setVimMode(!vimOn);
+            view.current?.focus();
+          }}
+          title={vimOn ? tr("ふつうのキー操作に戻す", "Switch back to the standard keys") : tr("Vim のキー操作に切り替える（:w で保存、:q で閉じる）", "Switch to Vim keys (:w saves, :q closes)")}
+        >
+          Vim
         </button>
       </div>
       {loadError ? <p className="ml-empty">{loadError}</p> : <div className="ml-editor-host" ref={host} />}

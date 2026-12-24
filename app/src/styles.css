@@ -383,6 +383,13 @@
   background: var(--lc-surface-hover);
 }
 
+/* Vim のキー操作を使っている間は、ボタンを押した状態で見せる */
+.ml-editor-toolbar .ml-vim-toggle[aria-pressed="true"] {
+  border-color: var(--lc-accent);
+  background: var(--lc-accent);
+  color: var(--lc-surface);
+}
+
 .ml-editor-host {
   flex: 1;
   min-height: 0;

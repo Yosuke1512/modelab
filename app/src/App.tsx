@@ -320,6 +320,7 @@ export function App() {
             onDirtyChange={(isDirty) => setDocDirty(doc.id, isDirty)}
             onRun={run}
             onSaved={() => setVersion((v) => v + 1)}
+            onClose={() => void closeDoc(doc.id)}
             recoveryKey={doc.id}
             recovered={doc.recovered}
           />

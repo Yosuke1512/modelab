@@ -36,6 +36,14 @@ const theme = EditorView.theme({
   ".cm-activeLineGutter": { backgroundColor: "var(--ml-active-line)" },
   "&.cm-focused .cm-selectionBackground, .cm-selectionBackground, ::selection": { backgroundColor: "var(--ml-selection) !important" },
   ".cm-cursor": { borderLeftColor: "var(--lc-text)" },
+  // 下のパネル（Vim の : と検索）と補完の候補。CodeMirror の既定の背景は明るい色なので、ダークでは文字が見えなくなる
+  ".cm-panels": { backgroundColor: "var(--lc-surface-2)", color: "var(--lc-text)" },
+  ".cm-panels.cm-panels-bottom": { borderTop: "1px solid var(--lc-border)" },
+  ".cm-vim-panel, .cm-vim-panel input": { color: "var(--lc-text)", fontFamily: "var(--ml-mono)", fontSize: "13px" },
+  ".cm-textfield, .cm-button": { border: "1px solid var(--lc-border-strong)", background: "var(--lc-surface)", color: "var(--lc-text)" },
+  ".cm-tooltip": { border: "1px solid var(--lc-border-strong)", backgroundColor: "var(--lc-surface)", color: "var(--lc-text)" },
+  ".cm-tooltip.cm-tooltip-autocomplete > ul": { fontFamily: "var(--ml-mono)" },
+  ".cm-tooltip-autocomplete ul li[aria-selected]": { backgroundColor: "var(--lc-accent)", color: "var(--lc-surface)" },
   // %% の行の上に区切り線を引く
   ".cm-section-start": { borderTop: "1px solid var(--lc-accent)", backgroundColor: "var(--ml-section)" },
 });
