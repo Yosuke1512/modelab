@@ -1,10 +1,12 @@
-// help の説明。組み込み関数と文法のキーワードの説明は help/ja.txt に書き、プログラムに埋め込む。
-// 自分で書いた関数（.m）は、ファイルの先頭のコメントを説明にする（MATLAB と同じ）。
+// help の説明。組み込み関数と文法のキーワードの説明は help/ja.txt（日本語）と help/en.txt（英語。同じ項目を同じ順に）に書き、
+// プログラムに埋め込む。表示の言語の方を使う。自分で書いた関数（.m）は、ファイルの先頭のコメントを説明にする（MATLAB と同じ）。
 //
-// help/ja.txt の形: 「# 分類」で分類を始める。「## 名前」（別名はカンマで並べる）のあとの 1 行目が要約、残りが本文。
+// 説明のファイルの形: 「# 分類」で分類を始める。「## 名前」（別名はカンマで並べる）のあとの 1 行目が要約、残りが本文。
 // 「//」で始まる行は書き手のための注で、表示しない。
 
 use std::sync::OnceLock;
+
+use crate::lang::{self, Lang};
 use crate::tr;
 
 /// 説明の 1 項目
@@ -54,10 +56,22 @@ fn parse(text: &'static str) -> Vec<Entry> {
     entries
 }
 
-/// すべての説明（書いた順）
+/// 本文の「関連:」の行の見出し（[日本語, 英語]）
+pub const SEE_ALSO: [&str; 2] = ["関連:", "See also:"];
+
+/// ある言語のすべての説明（書いた順）
+pub fn catalog_for(language: Lang) -> &'static [Entry] {
+    static JA: OnceLock<Vec<Entry>> = OnceLock::new();
+    static EN: OnceLock<Vec<Entry>> = OnceLock::new();
+    match language {
+        Lang::Ja => JA.get_or_init(|| parse(include_str!("help/ja.txt"))),
+        Lang::En => EN.get_or_init(|| parse(include_str!("help/en.txt"))),
+    }
+}
+
+/// 表示の言語のすべての説明
 pub fn catalog() -> &'static [Entry] {
-    static CATALOG: OnceLock<Vec<Entry>> = OnceLock::new();
-    CATALOG.get_or_init(|| parse(include_str!("help/ja.txt")))
+    catalog_for(lang::language())
 }
 
 pub fn lookup(name: &str) -> Option<&'static Entry> {

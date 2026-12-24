@@ -3,7 +3,8 @@
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use modelab_lang::help::{self, KEYWORDS};
+use modelab_lang::help::{self, KEYWORDS, SEE_ALSO};
+use modelab_lang::lang::Lang;
 use modelab_lang::{Interp, Output, builtin_names};
 
 fn output(interp: &mut Interp, src: &str) -> String {
@@ -38,20 +39,48 @@ fn every_builtin_has_help() {
 
 #[test]
 fn related_names_exist() {
-    // 「関連:」に書いた名前は、説明があるもの
+    // 「関連:」（See also:）に書いた名前は、説明があるもの
     let mut broken = Vec::new();
-    for entry in help::catalog() {
-        for line in &entry.body {
-            if let Some(list) = line.trim().strip_prefix("関連:") {
-                for name in list.split(',').map(str::trim).filter(|n| !n.is_empty()) {
-                    if help::lookup(name).is_none() {
-                        broken.push(format!("{} → {name}", entry.names[0]));
+    for (language, heading) in [(Lang::Ja, SEE_ALSO[0]), (Lang::En, SEE_ALSO[1])] {
+        let catalog = help::catalog_for(language);
+        for entry in catalog {
+            for line in &entry.body {
+                if let Some(list) = line.trim().strip_prefix(heading) {
+                    for name in list.split(',').map(str::trim).filter(|n| !n.is_empty()) {
+                        if !catalog.iter().any(|e| e.names.contains(&name)) {
+                            broken.push(format!("{language:?} {} → {name}", entry.names[0]));
+                        }
                     }
                 }
             }
         }
     }
     assert!(broken.is_empty(), "説明のない関連: {broken:?}");
+}
+
+#[test]
+fn english_matches_japanese() {
+    // 英語の説明は、日本語と同じ項目を同じ順に、同じ分類の区切りで持つ。英語の文に日本語が混じらない
+    let (ja, en) = (help::catalog_for(Lang::Ja), help::catalog_for(Lang::En));
+    let names = |c: &[help::Entry]| c.iter().map(|e| e.names.clone()).collect::<Vec<_>>();
+    assert_eq!(names(ja), names(en));
+    let mut differ = Vec::new();
+    for (j, e) in ja.iter().zip(en) {
+        if ja.iter().position(|x| x.category == j.category) != en.iter().position(|x| x.category == e.category) {
+            differ.push(format!("{}: 分類の区切りが違う", j.names[0]));
+        }
+        if j.body.len() != e.body.len() {
+            differ.push(format!("{}: 本文の行の数が違う（{} と {}）", j.names[0], j.body.len(), e.body.len()));
+        }
+        let japanese = |s: &str| s.chars().any(|c| ('\u{3040}'..='\u{30ff}').contains(&c) || ('\u{4e00}'..='\u{9fff}').contains(&c));
+        if japanese(e.summary) || e.body.iter().any(|l| japanese(l)) || japanese(e.category) {
+            differ.push(format!("{}: 英語の説明に日本語がある", e.names[0]));
+        }
+        if e.body.last().is_some_and(|l| !l.starts_with(SEE_ALSO[1])) != j.body.last().is_some_and(|l| !l.starts_with(SEE_ALSO[0])) {
+            differ.push(format!("{}: 関連の行が合わない", j.names[0]));
+        }
+    }
+    assert!(differ.is_empty(), "{differ:#?}");
 }
 
 #[test]

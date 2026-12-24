@@ -1,0 +1,1498 @@
+// help text (English)
+//
+// Same format and the same entries in the same order as ja.txt (checked by tests/help.rs).
+// "# category" starts a category. After "## name" (aliases separated by commas), the first line is the summary and the rest is the body (shown as is).
+// Write only names that have entries on "See also:" lines. Lines starting with "//" are notes for writers and are not shown.
+
+# Language
+
+## if, elseif, else
+Conditional execution
+  if condition
+      …
+  elseif another_condition
+      …
+  else
+      …
+  end
+  A matrix condition is true when all its elements are true (nonzero). && and || evaluate from left to right and stop as soon as the result is known
+See also: switch, for, while
+
+## for
+Repeat a fixed number of times
+  for k = 1:10
+      …
+  end
+  If the right side is a matrix, k takes its columns one by one
+See also: while, break, continue
+
+## while
+Repeat while a condition is true
+  while condition
+      …
+  end
+  To stop an endless loop, press Stop in the console (Ctrl+C)
+See also: for, break, continue
+
+## switch, case, otherwise
+Choose by value
+  switch value
+      case 1
+          …
+      case {'a', 'b'}
+          …
+      otherwise
+          …
+  end
+  Text is compared as strings, numbers as scalars
+See also: if
+
+## try, catch
+Handle errors
+  try
+      …
+  catch err
+      disp(err.message)
+  end
+  You can read err.message and err.identifier
+See also: error, rethrow, lasterr
+
+## function
+Define a function
+  function y = f(x)
+  function [a, b] = g(x, y)
+  function h()
+  A file whose first function has the same name as the file can be called as a function. Functions after it can be used only inside that file (local functions).
+  The comments at the top of a function are shown by help
+See also: nargin, nargout, return
+
+## break
+Leave the innermost for or while loop
+See also: continue, for, while
+
+## continue
+Go to the next iteration of the innermost for or while loop
+See also: break, for, while
+
+## return
+Return from a function (or script)
+See also: function
+
+## end
+End of if, for, while, switch, try and function. Inside an index, the last position
+  x(end)       last element
+  A(end, :)    last row
+See also: if, for
+
+# Workspace and commands
+
+## clc
+Clear the console
+  clc
+See also: clear
+
+## clear
+Remove variables
+  clear              remove all variables
+  clear x y          remove x and y
+  clear all          remove all variables and forget loaded function files
+  clear functions    forget loaded function files (they are read again when called)
+See also: who, whos
+
+## who
+List variable names
+  who
+See also: whos, clear
+
+## whos
+List variable names, sizes, bytes and classes
+  whos
+See also: who, size, class
+
+## exist
+Check what a name refers to
+  exist('x')
+  The result is 1 for a variable, 2 for a file, 5 for a builtin function, 7 for a folder and 0 if not found
+See also: isempty, who
+
+## format
+Set the output display format
+  format long       show 15 digits
+  format short      show 4 digits (default)
+  format compact    suppress blank lines
+  format loose      add blank lines (default)
+  format            reset to the defaults (short and loose)
+See also: disp, num2str
+
+## disp
+Display a value (without the variable name)
+  disp(x)
+  disp('text')
+See also: display, fprintf, num2str
+
+## display
+Display a value with its variable name (the same as leaving out ; at the end of a statement)
+  display(x)
+See also: disp
+
+## tic, toc
+Measure elapsed time
+  tic
+  …
+  toc            display the elapsed seconds
+  t = toc;       store the elapsed seconds in t
+See also: pause
+
+## pause
+Wait for a number of seconds (redraws figures first; use it for animations)
+  pause(0.1)
+See also: drawnow, tic
+
+# Files and folders
+
+## cd
+Change the current folder
+  cd folder
+  cd ..          go up one folder
+  cd             display the current folder
+See also: pwd, ls
+
+## pwd
+Current folder
+  pwd
+  p = pwd;
+See also: cd
+
+## ls, dir
+List the contents of the current folder
+  ls
+  dir
+See also: cd, pwd
+
+## addpath
+Add a folder to the search path for functions
+  addpath folder
+See also: rmpath, path
+
+## rmpath
+Remove a folder from the search path for functions
+  rmpath folder
+See also: addpath, path
+
+## path
+Display the search path for functions
+  path
+See also: addpath, rmpath
+
+## run
+Run a script
+  run file.m
+  run('folder/file.m')
+See also: cd
+
+## open
+Open a file in a document tab (scripts in the editor, diagrams in the diagram editor)
+  open file.m
+  open diagram.mld
+  Without an extension, .m and then .mld are tried
+See also: edit, diagtf
+
+## edit
+Open a script in the editor (creates an empty file if it does not exist)
+  edit name
+  Without an extension, .m is used
+See also: open
+
+# Constants
+
+## pi
+The ratio of a circle's circumference to its diameter, π
+  pi
+See also: exp
+
+## Inf, inf
+Infinity
+  Inf
+  Inf(m, n)      m×n matrix of Inf
+See also: NaN, isinf
+
+## NaN, nan
+Not-a-Number (such as 0/0)
+  NaN
+  NaN(m, n)      m×n matrix of NaN
+See also: Inf, isnan
+
+## eps
+Distance from 1 to the next larger floating-point number (2.2204e-16)
+  eps
+  eps(x)         distance from x to the next larger number
+See also: Inf
+
+## true
+Logical true (1)
+  true
+  true(m, n)     m×n matrix of true
+See also: false, logical
+
+## false
+Logical false (0)
+  false
+  false(m, n)    m×n matrix of false
+See also: true, logical
+
+# Creating and reshaping matrices
+
+## zeros
+Matrix of zeros
+  zeros(n)          n×n
+  zeros(m, n)       m×n
+  zeros([m n])
+See also: ones, eye
+
+## ones
+Matrix of ones
+  ones(n)
+  ones(m, n)
+See also: zeros, eye
+
+## eye
+Identity matrix
+  eye(n)
+  eye(m, n)
+See also: zeros, diag
+
+## rand
+Uniformly distributed random numbers between 0 and 1
+  rand              one number
+  rand(n)           n×n
+  rand(m, n)        m×n
+See also: randn, rng
+
+## randn
+Normally distributed random numbers
+  randn
+  randn(n)
+  randn(m, n)
+See also: rand, rng
+
+## rng
+Set the seed of the random number generator (the same seed gives the same numbers)
+  rng(seed)
+  rng('default')
+See also: rand, randn
+
+## magic
+Magic square (all rows, columns and diagonals have the same sum)
+  magic(n)
+See also: sum
+
+## linspace
+Row vector of evenly spaced values
+  linspace(a, b)       100 points from a to b
+  linspace(a, b, n)    n points from a to b
+See also: logspace, colon
+
+## logspace
+Row vector of logarithmically spaced values
+  logspace(a, b)       50 points from 10^a to 10^b
+  logspace(a, b, n)    n points
+See also: linspace
+
+## colon
+Arithmetic sequence (the same as a:b and a:step:b)
+  colon(a, b)
+  colon(a, step, b)
+See also: linspace
+
+## diag
+Create a diagonal matrix or get diagonal elements
+  diag(v)        matrix with the vector v on the diagonal
+  diag(A)        diagonal elements of A (column vector)
+  diag(A, k)     k-th diagonal (k > 0 above, k < 0 below)
+See also: eye, trace
+
+## repmat
+Repeat a matrix in a grid
+  repmat(A, m, n)
+  repmat(A, [m n])
+  repmat(A, n)      n×n copies
+See also: kron, cat
+
+## reshape
+Change the shape, keeping the order of the elements (column by column)
+  reshape(A, m, n)
+  reshape(A, [m n])
+  reshape(A, [], n)   the number of rows follows from the number of elements
+See also: size, transpose
+
+## cat
+Concatenate matrices
+  cat(1, A, B)      vertically (the same as [A; B])
+  cat(2, A, B)      horizontally (the same as [A, B])
+See also: horzcat, vertcat
+
+## horzcat
+Concatenate horizontally (the same as [A, B])
+  horzcat(A, B, …)
+See also: vertcat, cat
+
+## vertcat
+Concatenate vertically (the same as [A; B])
+  vertcat(A, B, …)
+See also: horzcat, cat
+
+## transpose
+Transpose (the same as A.'; no complex conjugate)
+  transpose(A)
+  The conjugate transpose is A'
+See also: conj, reshape
+
+## fliplr
+Flip left to right
+  fliplr(A)
+See also: flipud, circshift
+
+## flipud
+Flip upside down
+  flipud(A)
+See also: fliplr, circshift
+
+## circshift
+Shift elements circularly
+  circshift(A, k)          shift by k along the first dimension (along a vector for vectors)
+  circshift(A, k, dim)     shift by k along dimension dim
+See also: fliplr
+
+## kron
+Kronecker product
+  kron(A, B)
+See also: repmat
+
+## size
+Size
+  size(A)           [number of rows, number of columns]
+  size(A, dim)      size along dimension dim
+  [m, n] = size(A)
+See also: numel, length, ndims
+
+## numel
+Number of elements
+  numel(A)
+See also: size, length
+
+## length
+Size of the longest dimension (0 if empty)
+  length(A)
+See also: size, numel
+
+## ndims
+Number of dimensions (always 2)
+  ndims(A)
+See also: size
+
+## find
+Positions of true (nonzero) elements
+  find(X)              positions (numbered column by column)
+  find(X, n)           the first n
+  [r, c] = find(X)     row and column numbers
+  [r, c, v] = find(X)  and the values
+See also: any, all, logical
+
+## sort
+Sort
+  sort(X)              ascending (column by column for matrices)
+  sort(X, dim)         along dimension dim
+  sort(X, 'descend')   descending
+  [B, I] = sort(…)     I gives the original positions (B = X(I))
+See also: unique, max, min
+
+## unique
+Sorted values without duplicates
+  unique(X)
+  [C, ia, ic] = unique(X)    C = X(ia) and X = C(ic)
+See also: sort
+
+# Tests and types
+
+## isempty
+Is it empty?
+  isempty(A)
+See also: numel, size
+
+## isscalar
+Is it 1×1?
+  isscalar(A)
+See also: isvector, ismatrix
+
+## isvector
+Is it 1×n or n×1?
+  isvector(A)
+See also: isrow, iscolumn
+
+## isrow
+Is it 1×n?
+  isrow(A)
+See also: iscolumn, isvector
+
+## iscolumn
+Is it n×1?
+  iscolumn(A)
+See also: isrow, isvector
+
+## ismatrix
+Is it a 2-D matrix? (always true)
+  ismatrix(A)
+See also: isscalar
+
+## isnumeric
+Is it numeric? (false for text and logical values)
+  isnumeric(A)
+See also: isfloat, ischar, islogical
+
+## isfloat
+Is it a floating-point number?
+  isfloat(A)
+See also: isnumeric
+
+## isreal
+Does it have no imaginary part?
+  isreal(A)
+See also: real, imag, complex
+
+## ischar
+Is it text?
+  ischar(A)
+See also: isnumeric
+
+## islogical
+Is it logical?
+  islogical(A)
+See also: logical
+
+## isa
+Is it of the given class?
+  isa(A, 'double')
+  isa(A, 'numeric')     numeric (double)?
+  isa(A, 'float')
+  isa(G, 'tf')          transfer function?
+See also: class
+
+## class
+Class name ('double', 'char', 'logical', 'function_handle', 'tf', 'struct' and so on)
+  class(A)
+See also: isa
+
+## isequal
+Are the sizes and all values equal?
+  isequal(A, B)
+  isequal(A, B, C, …)
+See also: strcmp
+
+## isnan
+Elements that are NaN
+  isnan(A)
+See also: isinf, isfinite
+
+## isinf
+Elements that are Inf or -Inf
+  isinf(A)
+See also: isnan, isfinite
+
+## isfinite
+Finite elements (neither Inf nor NaN)
+  isfinite(A)
+See also: isnan, isinf
+
+## any
+Is any element true? (column by column for matrices)
+  any(A)
+  any(A, dim)
+See also: all, find
+
+## all
+Are all elements true? (column by column for matrices)
+  all(A)
+  all(A, dim)
+See also: any
+
+## logical
+Convert to logical values (0 is false, everything else is true)
+  logical(A)
+See also: true, false, double
+
+## double
+Convert to numbers (double-precision floating point). Text becomes character codes
+  double(A)
+  double('a')     97
+See also: char, logical
+
+# Elementary functions
+
+## abs
+Absolute value (magnitude for complex numbers)
+  abs(x)
+See also: sign, angle
+
+## sign
+Sign (−1, 0 or 1 for real numbers; z/|z| for complex numbers)
+  sign(x)
+See also: abs
+
+## sqrt
+Square root (complex for negative numbers)
+  sqrt(x)
+See also: power, exp
+
+## exp
+Exponential e^x
+  exp(x)
+See also: log, expm
+
+## log
+Natural logarithm (complex for negative numbers)
+  log(x)
+See also: log10, log2, exp
+
+## log10
+Common logarithm (base 10)
+  log10(x)
+See also: log, log2
+
+## log2
+Base-2 logarithm
+  log2(x)
+See also: log, log10
+
+## sin
+Sine (radians)
+  sin(x)
+See also: cos, tan, asin
+
+## cos
+Cosine (radians)
+  cos(x)
+See also: sin, tan, acos
+
+## tan
+Tangent (radians)
+  tan(x)
+See also: sin, cos, atan
+
+## asin
+Inverse sine (complex for |x| > 1)
+  asin(x)
+See also: sin, acos
+
+## acos
+Inverse cosine (complex for |x| > 1)
+  acos(x)
+See also: cos, asin
+
+## atan
+Inverse tangent
+  atan(x)
+See also: atan2, tan
+
+## atan2
+Four-quadrant inverse tangent (the angle of the point (x, y), from −π to π)
+  atan2(y, x)
+See also: atan, angle
+
+## sinh
+Hyperbolic sine
+  sinh(x)
+See also: cosh, tanh
+
+## cosh
+Hyperbolic cosine
+  cosh(x)
+See also: sinh, tanh
+
+## tanh
+Hyperbolic tangent
+  tanh(x)
+See also: sinh, cosh
+
+## hypot
+√(a² + b²) (without overflow for large values)
+  hypot(a, b)
+See also: abs, sqrt
+
+## power
+Elementwise power (the same as a .^ b)
+  power(a, b)
+See also: sqrt, exp
+
+## mod
+Remainder after division (with the sign of the divisor)
+  mod(a, b)
+See also: rem, floor
+
+## rem
+Remainder after division (with the sign of the dividend)
+  rem(a, b)
+See also: mod, fix
+
+## round
+Round to the nearest integer (halves away from 0)
+  round(x)
+See also: fix, floor, ceil
+
+## fix
+Round toward 0
+  fix(x)
+See also: round, floor, ceil
+
+## floor
+Round toward −∞
+  floor(x)
+See also: ceil, round, fix
+
+## ceil
+Round toward +∞
+  ceil(x)
+See also: floor, round, fix
+
+## real
+Real part
+  real(z)
+See also: imag, abs, angle
+
+## imag
+Imaginary part
+  imag(z)
+See also: real, conj
+
+## conj
+Complex conjugate
+  conj(z)
+See also: real, imag
+
+## angle
+Phase angle (radians, from −π to π)
+  angle(z)
+See also: abs, atan2
+
+## complex
+Create complex numbers (a + b·i)
+  complex(a, b)
+See also: real, imag
+
+# Sums, products and statistics
+
+## sum
+Sum (column by column for matrices)
+  sum(A)
+  sum(A, dim)      along dimension dim
+  sum(A(:))        sum of all elements
+See also: prod, cumsum, mean
+
+## prod
+Product (column by column for matrices)
+  prod(A)
+  prod(A, dim)
+See also: sum, cumprod
+
+## cumsum
+Cumulative sum
+  cumsum(A)
+  cumsum(A, dim)
+See also: sum, cumprod
+
+## cumprod
+Cumulative product
+  cumprod(A)
+  cumprod(A, dim)
+See also: prod, cumsum
+
+## max
+Maximum (column by column for matrices)
+  max(A)
+  max(A, [], dim)       along dimension dim
+  [M, I] = max(A)       I gives the positions
+  max(A, B)             larger of each pair of elements
+See also: min, sort
+
+## min
+Minimum (column by column for matrices)
+  min(A)
+  min(A, [], dim)
+  [M, I] = min(A)
+  min(A, B)
+See also: max, sort
+
+## mean
+Mean (column by column for matrices)
+  mean(A)
+  mean(A, dim)
+See also: median, std, sum
+
+## median
+Median (column by column for matrices)
+  median(A)
+  median(A, dim)
+See also: mean
+
+## std
+Standard deviation (column by column for matrices; divides by n − 1 by default)
+  std(x)
+  std(A, w)          w = 1 divides by n
+  std(A, w, dim)
+See also: var, mean
+
+## var
+Variance (column by column for matrices; divides by n − 1 by default)
+  var(x)
+  var(A, w)          w = 1 divides by n
+  var(A, w, dim)
+See also: std, mean
+
+# Linear algebra
+
+## inv
+Matrix inverse (warns when the matrix is close to singular)
+  inv(A)
+  For the linear system A x = b, A\b is more accurate than inv(A)*b
+See also: pinv, det
+
+## det
+Determinant
+  det(A)
+See also: inv, rank
+
+## trace
+Sum of the diagonal elements
+  trace(A)
+See also: diag
+
+## rank
+Rank
+  rank(A)
+See also: svd, null
+
+## norm
+Norm
+  norm(v)          2-norm of a vector; 2-norm of a matrix (largest singular value)
+  norm(v, p)       p is 1, 2, Inf or -Inf, or any positive number for vectors
+  norm(A, 'fro')   Frobenius norm
+See also: abs, svd
+
+## null
+Orthonormal basis of the null space
+  null(A)
+See also: rank, svd
+
+## pinv
+Pseudoinverse
+  pinv(A)
+See also: inv, svd
+
+## eig
+Eigenvalues and eigenvectors
+  e = eig(A)
+  [V, D] = eig(A)    A*V = V*D
+See also: svd, poly
+
+## svd
+Singular value decomposition
+  s = svd(A)
+  [U, S, V] = svd(A)       A = U*S*V'
+  [U, S, V] = svd(A, 'econ')
+See also: eig, rank, norm
+
+## lu
+LU factorization
+  [L, U] = lu(A)        A = L*U (L is a row-permuted lower triangular matrix)
+  [L, U, P] = lu(A)     P*A = L*U
+See also: qr, chol
+
+## qr
+QR factorization
+  [Q, R] = qr(A)
+  [Q, R] = qr(A, 'econ')
+  R = qr(A)
+See also: lu, chol
+
+## chol
+Cholesky factorization
+  R = chol(A)          A = R'*R (R is upper triangular)
+  [R, p] = chol(A)     p > 0 if A is not positive definite (no error)
+See also: lu, qr
+
+## expm
+Matrix exponential e^A
+  expm(A)
+See also: exp
+
+# Polynomials
+// A polynomial is a row vector of coefficients in descending powers ([1 2 3] is x² + 2x + 3)
+
+## roots
+Roots of a polynomial
+  roots(p)
+  Example: roots([1 -3 2]) is [2; 1]
+See also: poly, polyval
+
+## poly
+Polynomial with the given roots; the characteristic polynomial for a square matrix
+  poly(r)
+  poly(A)
+See also: roots, eig
+
+## polyval
+Evaluate a polynomial
+  polyval(p, x)
+See also: polyfit, roots
+
+## conv
+Multiply polynomials (convolution)
+  conv(a, b)
+See also: deconv
+
+## deconv
+Divide polynomials
+  [q, r] = deconv(b, a)     b = conv(a, q) + r
+See also: conv, residue
+
+## polyfit
+Least-squares polynomial fit
+  p = polyfit(x, y, n)      coefficients of the polynomial of degree n
+See also: polyval
+
+## polyder
+Derivative of a polynomial
+  polyder(p)
+  polyder(a, b)             derivative of the product a·b
+  [q, d] = polyder(b, a)    derivative q/d of the quotient b/a
+See also: polyint
+
+## polyint
+Indefinite integral of a polynomial
+  polyint(p)
+  polyint(p, k)             with the constant term k (default 0)
+See also: polyder
+
+# Numerical methods
+
+## fzero
+Zero of a function of one variable
+  x = fzero(f, x0)          search near x0
+  x = fzero(f, [a b])       search in an interval where f(a) and f(b) have different signs
+  [x, fval, exitflag] = fzero(…)
+  Example: fzero(@(t) t^2 - 2, 1)
+See also: fminsearch, roots
+
+## fminsearch
+Minimum of a function of several variables (Nelder–Mead method)
+  x = fminsearch(f, x0)
+  [x, fval] = fminsearch(…)
+See also: fzero
+
+## integral
+Numerical integration
+  q = integral(f, a, b)
+  q = integral(f, a, b, 'RelTol', r, 'AbsTol', t)
+  f must take a vector and return the elementwise values (use .^ as in @(t) t.^2)
+See also: polyint
+
+# Text
+
+## sprintf
+Format text
+  s = sprintf('%d items of %s', n, name)
+  Formats: %d (integer), %f (fixed point), %e (exponential), %g (shorter of the two), %s (text), %c (character), %% (a % sign), \n (newline)
+See also: fprintf, num2str
+
+## fprintf
+Write formatted text to the console or a file
+  fprintf('x = %.3f\n', x)
+  fprintf(fid, '%d\n', v)      write to a file opened with fopen
+  The formats are the same as in sprintf. Elements of matrix arguments are used in order
+See also: sprintf, disp, fopen
+
+## num2str
+Convert numbers to text
+  num2str(x)
+  num2str(x, n)          n significant digits
+  num2str(x, '%10.5f')   with a format
+See also: int2str, mat2str, sprintf
+
+## int2str
+Round to integers and convert to text
+  int2str(x)
+See also: num2str
+
+## mat2str
+Convert a matrix to text that can be read back as an expression ('[1 2;3 4]')
+  mat2str(A)
+  mat2str(A, n)          n significant digits
+See also: num2str, str2num
+
+## str2num
+Evaluate text as an expression and convert it to numbers
+  str2num('[1 2 3]')
+See also: str2double, mat2str
+
+## str2double
+Convert text to a single number (NaN if it cannot be read)
+  str2double('3.5')
+See also: str2num
+
+## strcat
+Concatenate text (trailing spaces of text arguments are removed)
+  strcat('a', 'b', 'c')
+  To keep spaces, use ['a ', 'b']
+See also: horzcat
+
+## strcmp
+Is the text equal?
+  strcmp(a, b)
+See also: strcmpi, isequal
+
+## strcmpi
+Is the text equal, ignoring case?
+  strcmpi(a, b)
+See also: strcmp
+
+## strrep
+Replace text
+  strrep(s, 'old', 'new')
+See also: strtrim
+
+## strtrim
+Remove leading and trailing spaces
+  strtrim(s)
+See also: strrep, blanks
+
+## upper
+Convert to uppercase
+  upper(s)
+See also: lower
+
+## lower
+Convert to lowercase
+  lower(s)
+See also: upper
+
+## blanks
+Text of spaces
+  blanks(n)
+See also: strtrim
+
+## char
+Convert to text. Numbers are taken as character codes
+  char(65)          'A'
+  char([72 105])    'Hi'
+See also: double
+
+## newline
+Newline character
+  ['line 1', newline, 'line 2']
+See also: sprintf
+
+# Functions and errors
+
+## feval
+Call a function (by name or function handle)
+  feval(@sin, x)
+  feval('sin', x)
+See also: str2func, func2str
+
+## func2str
+Convert a function handle to text
+  func2str(@(t) t.^2)      '@(t) t.^2'
+See also: str2func
+
+## str2func
+Create a function handle from text
+  f = str2func('sin')
+  f = str2func('@(t) t.^2')
+See also: func2str, feval
+
+## arrayfun
+Call a function for each element (each result is one number, arranged in the shape of A)
+  arrayfun(@(t) t^2, A)
+  arrayfun(f, A, B)        call with pairs of elements of A and B
+See also: feval
+
+## nargin
+Number of arguments passed to a function (use inside the function)
+  nargin
+See also: nargout, function
+
+## nargout
+Number of outputs requested from a function (use inside the function)
+  nargout
+See also: nargin, function
+
+## error
+Raise an error and stop
+  error('message')
+  error('format %d', x)
+  error('id:part', 'message %s', s)     with an identifier (read err.identifier in catch)
+See also: warning, try, rethrow
+
+## warning
+Display a warning (execution continues)
+  warning('message')
+  warning('id:part', 'format %d', x)
+  warning off      do not show warnings
+  warning on       show warnings
+See also: error
+
+## rethrow
+Raise an error caught with catch again
+  rethrow(err)
+See also: error, try
+
+## lasterr
+Message of the last error
+  lasterr
+See also: error, try
+
+# File input and output
+
+## save
+Save variables to a MAT file (v5)
+  save                    all variables to matlab.mat
+  save file               all variables to file.mat
+  save file A B           only A and B
+  save file A -append     add to an existing file
+  save file A -ascii      as space-separated text (16 digits with -double)
+  Transfer functions are saved as structs with num, den and Ts (loaded back as transfer functions in this app)
+See also: load, writematrix
+
+## load
+Load variables from a MAT file
+  load                    from matlab.mat
+  load file
+  load file A B           only A and B
+  A file that is not a MAT file (a table of numbers) is loaded into a variable named after the file
+See also: save, readmatrix
+
+## readmatrix
+Read a table of numbers such as a CSV file
+  A = readmatrix(file)
+  A = readmatrix(file, 'Delimiter', 'tab', 'NumHeaderLines', 1)
+  The delimiter (, tab ; space |) and header lines are detected if not given. Values that are not numbers become NaN
+See also: writematrix, csvread, load
+
+## writematrix
+Write a matrix to a CSV file (with enough digits to read back the same values)
+  writematrix(A, file)
+  writematrix(A, file, 'Delimiter', 'tab')
+See also: readmatrix, csvwrite, save
+
+## csvread
+Read a CSV file
+  csvread(file)
+  csvread(file, r, c)     starting at row r and column c (counted from 0)
+See also: readmatrix, csvwrite
+
+## csvwrite
+Write a CSV file
+  csvwrite(file, M)
+See also: writematrix, csvread
+
+## dlmread
+Read a delimited table of numbers
+  dlmread(file)
+  dlmread(file, delimiter)
+See also: readmatrix, dlmwrite
+
+## dlmwrite
+Write a delimited table of numbers
+  dlmwrite(file, M)
+  dlmwrite(file, M, delimiter)
+See also: writematrix, dlmread
+
+## fopen
+Open a file
+  fid = fopen(file)          for reading
+  fid = fopen(file, 'w')     for writing ('a' appends)
+  [fid, msg] = fopen(…)      if the file cannot be opened, fid is -1 and msg gives the reason
+See also: fclose, fgetl, fprintf
+
+## fclose
+Close an open file
+  fclose(fid)
+  fclose('all')
+See also: fopen
+
+## fgetl
+Read a line (without the newline). -1 at the end of the file
+  line = fgetl(fid)
+See also: fgets, feof, fopen
+
+## fgets
+Read a line (with the newline). -1 at the end of the file
+  line = fgets(fid)
+See also: fgetl, feof
+
+## feof
+Is it the end of the file?
+  feof(fid)
+See also: fgetl, fopen
+
+# Graphics
+
+## figure
+Open or select a figure window
+  figure          new figure
+  figure(n)       figure n (created if it does not exist)
+  h = figure;     figure number
+See also: gcf, clf, close
+
+## gcf
+Current figure number (creates a figure if there is none)
+  gcf
+See also: figure
+
+## plot
+Line plot
+  plot(y)
+  plot(x, y)
+  plot(x, y, 'r--o')          line style: colors r g b c m y k w, lines - -- : -., markers o + * . x s d ^ v > < p h
+  plot(x1, y1, x2, y2, …)
+  If y is a matrix, one line per column. With hold off, the plot is redrawn
+See also: semilogx, stem, hold, legend
+
+## semilogx
+Line plot with a logarithmic x-axis
+  semilogx(x, y)
+See also: semilogy, loglog, plot
+
+## semilogy
+Line plot with a logarithmic y-axis
+  semilogy(x, y)
+See also: semilogx, loglog, plot
+
+## loglog
+Line plot with logarithmic axes
+  loglog(x, y)
+See also: semilogx, semilogy, plot
+
+## stem
+Vertical lines with markers (discrete-time signals)
+  stem(y)
+  stem(x, y)
+See also: stairs, plot
+
+## stairs
+Stairstep plot (each value is held until the next point)
+  stairs(y)
+  stairs(x, y)
+See also: stem, plot
+
+## subplot
+Divide a figure into a grid and select where to plot
+  subplot(m, n, p)     the p-th cell of an m×n grid (left to right, row by row)
+  subplot(211)
+See also: figure, plot
+
+## hold
+Add lines or redraw
+  hold on       the next plot adds lines
+  hold off      the next plot redraws (default)
+See also: plot, clf
+
+## title
+Title of the plot
+  title('title')
+See also: xlabel, ylabel
+
+## xlabel
+Label of the x-axis
+  xlabel('Time [s]')
+See also: ylabel, title
+
+## ylabel
+Label of the y-axis
+  ylabel('Output')
+See also: xlabel, title
+
+## legend
+Legend
+  legend('a', 'b', …)
+  legend show
+  legend off
+See also: plot, title
+
+## grid
+Grid lines
+  grid on
+  grid off
+See also: axis
+
+## axis
+Axis limits and aspect ratio
+  axis([xmin xmax ymin ymax])
+  axis auto        automatic limits
+  axis tight       limits that fit the data
+  axis equal       equal unit lengths on both axes
+  axis normal      free aspect ratio (default)
+See also: xlim, ylim
+
+## xlim
+Limits of the x-axis
+  xlim([a b])
+  xlim auto
+See also: ylim, axis
+
+## ylim
+Limits of the y-axis
+  ylim([a b])
+  ylim auto
+See also: xlim, axis
+
+## clf
+Clear the current figure
+  clf
+See also: figure, close
+
+## close
+Close figure windows
+  close           the current figure
+  close(n)        figure n
+  close all       all figures
+See also: figure, clf
+
+## drawnow
+Redraw figures while code is running (for animations and so on)
+  drawnow
+See also: pause, plot
+
+# Control: transfer functions
+
+## tf
+Create a transfer function (single input, single output, real coefficients)
+  G = tf(num, den)          num and den are coefficients in descending powers of s
+  G = tf(num, den, Ts)      discrete time (sample time Ts; Ts = 0 means continuous time)
+  s = tf('s')               then create expressions such as G = 1/(s^2 + 2*s + 1)
+  z = tf('z', Ts)
+  Read the coefficients and sample time with G.num, G.den and G.Ts. Operators: + - * / \ and integer ^ (no cancellation)
+  Example: G = tf(1, [1 2 1])
+See also: zpk, tfdata, feedback, minreal
+
+## zpk
+Create a transfer function from zeros, poles and gain (returns a tf)
+  G = zpk(z, p, k)
+  G = zpk(z, p, k, Ts)
+  Complex zeros and poles must come in conjugate pairs
+See also: tf, pole, zero
+
+## tfdata
+Get the coefficients of a transfer function
+  [num, den, Ts] = tfdata(G)
+  [num, den] = tfdata(G, 'v')
+See also: tf
+
+## isdt
+Is it a discrete-time transfer function?
+  isdt(G)
+See also: isct, c2d
+
+## isct
+Is it a continuous-time transfer function?
+  isct(G)
+See also: isdt
+
+## feedback
+Feedback connection
+  feedback(G, H)          negative feedback G/(1 + G·H)
+  feedback(G, H, +1)      positive feedback G/(1 − G·H)
+  Example: T = feedback(2*G, 1)
+See also: series, parallel
+
+## series
+Series connection (G2·G1)
+  series(G1, G2)
+See also: parallel, feedback
+
+## parallel
+Parallel connection (G1 + G2)
+  parallel(G1, G2)
+See also: series, feedback
+
+## minreal
+Cancel nearby poles and zeros (makes the leading denominator coefficient 1)
+  minreal(G)
+  minreal(G, tol)         tolerance (default √eps)
+See also: pole, zero
+
+# Control: analysis
+
+## pole
+Poles
+  pole(G)
+See also: zero, damp, pzmap
+
+## zero
+Zeros
+  zero(G)
+  [z, k] = zero(G)        k is the gain
+See also: pole, pzmap
+
+## dcgain
+DC gain (G(0) in continuous time, G(1) in discrete time)
+  dcgain(G)
+See also: freqresp, step
+
+## isstable
+Is it stable? (all poles have negative real parts in continuous time; all poles have magnitude less than 1 in discrete time)
+  isstable(G)
+See also: pole, margin
+
+## damp
+Damping ratio and natural frequency of each pole
+  damp(G)                       display a table
+  [wn, zeta, p] = damp(G)
+See also: pole
+
+## residue
+Partial fraction expansion b/a = Σ r/(s − p) + k
+  [r, p, k] = residue(b, a)
+  Repeated poles are ordered as (s − p), (s − p)², …
+See also: deconv, roots
+
+## tf2ss
+Convert a transfer function to state-space matrices (controllable canonical form)
+  [A, B, C, D] = tf2ss(num, den)
+  [A, B, C, D] = tf2ss(G)
+See also: ss2tf
+
+## ss2tf
+Convert state-space matrices to transfer function coefficients (single input, single output)
+  [num, den] = ss2tf(A, B, C, D)
+See also: tf2ss, tf
+
+# Control: frequency response
+
+## freqresp
+Frequency response G(jω)
+  H = freqresp(G, w)
+  [H, w] = freqresp(G)
+See also: evalfr, bode
+
+## evalfr
+Value of a transfer function at a point (may be complex)
+  evalfr(G, x)
+See also: freqresp
+
+## bode
+Bode plot
+  bode(G)
+  bode(G1, 'r', G2, 'b--')      overlay plots
+  bode(G, w)                    at the angular frequencies w [rad/s]
+  [mag, phase, w] = bode(G)     return values without plotting (mag as a ratio, phase in degrees)
+  Zooming and panning the x-axis is linked between the magnitude and phase plots
+See also: margin, nyquist, freqresp
+
+## nyquist
+Nyquist plot (also draws ω < 0 and marks −1)
+  nyquist(G)
+  nyquist(G1, G2, w)
+  [re, im, w] = nyquist(G)
+See also: bode, margin
+
+## margin
+Gain margin and phase margin
+  margin(G)                         Bode plot annotated with the margins
+  [Gm, Pm, Wcg, Wcp] = margin(G)    Gm as a ratio, Pm in degrees. Inf and NaN if there is no crossing
+See also: allmargin, bode
+
+## allmargin
+All stability margins (struct)
+  S = allmargin(G)
+  S.GainMargin, S.GMFrequency, S.PhaseMargin, S.PMFrequency, S.DelayMargin, S.DMFrequency, S.Stable
+See also: margin
+
+## bandwidth
+Bandwidth (the first frequency where the gain drops 3 dB below the DC gain)
+  bandwidth(G)
+  bandwidth(G, dbdrop)
+See also: bode, dcgain
+
+# Control: time response
+
+## step
+Step response
+  step(G)
+  step(G1, 'r', G2)          overlay plots
+  step(G, Tfinal)            from 0 to Tfinal
+  step(G, t)                 at the times t
+  [y, t] = step(G)           return values without plotting
+  The Characteristics button in the figure window shows the peak, rise time, settling time and final value
+See also: stepinfo, impulse, ramp, lsim
+
+## impulse
+Impulse response (without the impulse component at t = 0 in continuous time)
+  impulse(G)
+  [y, t] = impulse(G)
+See also: step
+
+## ramp
+Ramp response (input r(t) = t; the plot also shows the input as a dotted line)
+  ramp(G)
+  [y, t] = ramp(G)
+See also: step
+
+## lsim
+Response to an arbitrary input (linear between samples)
+  lsim(G, u, t)
+  [y, t] = lsim(G, u, t)
+See also: step
+
+## stepinfo
+Step response characteristics (struct)
+  S = stepinfo(G)
+  S = stepinfo(y, t)                     from data
+  S = stepinfo(G, 'SettlingTimeThreshold', 0.05, 'RiseTimeLimits', [0.05 0.95])
+  S.RiseTime (10% → 90%), S.SettlingTime (±2%), S.Overshoot (%), S.Peak, S.PeakTime and so on
+See also: step
+
+## pzmap
+Pole-zero map (poles as ×, zeros as ○)
+  pzmap(G)
+  [p, z] = pzmap(G)
+See also: pole, zero
+
+# Control: discretization and block diagrams
+
+## c2d
+Convert a continuous-time transfer function to discrete time
+  c2d(G, Ts)                     zero-order hold
+  c2d(G, Ts, 'foh')              first-order hold (also 'tustin' and 'matched')
+  c2d(G, Ts, 'prewarp', wc)      bilinear transform matching at the frequency wc
+See also: d2c
+
+## d2c
+Convert a discrete-time transfer function to continuous time
+  d2c(Gd)
+  d2c(Gd, 'tustin')              also 'prewarp' and 'matched'
+See also: c2d
+
+## diagtf
+Transfer function of a block diagram (.mld)
+  T = diagtf('diagram.mld', 'R', 'Y')                 numeric form, with block expressions evaluated using workspace variables
+  s = diagtf('diagram.mld', 'R', 'Y', 'symbolic')     symbolic form in the block symbols (Mason's gain formula)
+  The input and output are terminal labels ('R(s)' or 'R'). The output may also be a labeled signal
+See also: open, tf
+
+# Help
+
+## help
+Help for functions
+  help            list of functions
+  help name       help for a builtin function; for your own functions, the comments at the top of the file
+See also: lookfor, doc
+
+## doc
+Help for functions (the same as help)
+  doc name
+See also: help
+
+## lookfor
+Find functions whose name or summary contains a word
+  lookfor word
+See also: help

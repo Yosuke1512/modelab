@@ -102,3 +102,17 @@ fn diagram_messages() {
     let issues: Vec<String> = derivation.issues.iter().map(|i| format!("{} {} {}", i.subject, i.label.clone().unwrap_or_default(), i.message)).collect();
     assert!(issues.iter().any(|i| i == "Output terminal Y(s) has an unconnected input"), "{issues:?}");
 }
+
+#[test]
+fn help_in_english() {
+    let (text, _) = run("help bode");
+    assert!(text.starts_with(" bode - Bode plot\n\n  bode(G)\n"), "{text}");
+    assert!(text.contains("See also: margin, nyquist, freqresp"), "{text}");
+    let (text, _) = run("help");
+    assert!(text.starts_with("Functions (type \"help name\" for help on a function, or \"lookfor word\" to search)\n"), "{text}");
+    assert!(text.contains("\nControl: frequency response\n") && text.contains("  zeros "), "{text}");
+    let (text, _) = run("lookfor margin");
+    assert!(text.contains("margin") && text.contains("allmargin") && text.contains("Gain margin"), "{text}");
+    let (text, _) = run("lookfor zzz");
+    assert_eq!(text, "No functions found for 'zzz'.\n");
+}
