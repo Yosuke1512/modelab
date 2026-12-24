@@ -16,11 +16,22 @@ jobs:
     steps:
       # Windows のマシンは既定で改行を CRLF にして取り出すので、リポジトリのまま（LF）にする
       - run: git config --global core.autocrlf false
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - name: 言語とアプリのテスト
-        run: cargo test -p modelab-lang -p modelab-app
+        shell: bash
+        run: |
+          set -o pipefail
+          cargo test -p modelab-lang -p modelab-app --no-fail-fast 2>&1 | tee test-output.txt
+      # ログは GitHub にログインしないと読めないので、失敗したテストとコンパイルのエラーを注釈（実行のページに出る）にも書く
+      - name: 失敗したテストを注釈に出す
+        if: failure()
+        shell: bash
+        run: |
+          grep -E -B2 -A15 "panicked at|^error(\[|:)|^failures:" test-output.txt | head -c 30000 > failures.txt || true
+          message=$(sed -e 's/%/%25/g' -e 's/\r$//' failures.txt | awk 'BEGIN { ORS = "%0A" } { print }')
+          echo "::error title=失敗したテスト::${message}"
       - uses: pnpm/action-setup@v4
         with:
           package_json_file: app/package.json
@@ -44,7 +55,7 @@ jobs:
       contents: write
     steps:
       - run: git config --global core.autocrlf false
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - uses: pnpm/action-setup@v4
