@@ -148,6 +148,13 @@ Wait for a number of seconds (redraws figures first; use it for animations)
   pause(0.1)
 See also: drawnow, tic
 
+## exit, quit
+Quit modelab
+  exit
+  quit
+  If there are unsaved documents, you are asked before quitting. In a script or function, execution stops there and modelab quits
+See also: clear, close
+
 # Files and folders
 
 ## cd

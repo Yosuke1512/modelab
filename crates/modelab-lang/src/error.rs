@@ -51,9 +51,12 @@ pub struct ErrorInfo {
     pub location: Option<Location>,
     // 呼び出しの経路（内側から外側へ）
     pub stack: Vec<Location>,
-    // Ctrl+C での中断（try では受けない）
+    // Ctrl+C での中断と exit（try では受けない）
     #[serde(skip)]
     pub interrupted: bool,
+    // exit・quit で、アプリの終了を頼まれた（エラーとしては見せない）
+    #[serde(skip)]
+    pub exit: bool,
     // 場所を付けたときの呼び出しの深さ（呼び出し元で経路を足すのに使う）
     #[serde(skip)]
     pub(crate) depth: Option<usize>,
@@ -82,6 +85,7 @@ impl Error {
             location: None,
             stack: Vec::new(),
             interrupted: false,
+            exit: false,
             depth: None,
         }))
     }
@@ -95,6 +99,14 @@ impl Error {
     pub fn with_identifier(mut self, identifier: impl Into<String>) -> Self {
         self.identifier = identifier.into();
         self
+    }
+
+    /// exit・quit。その後ろの文は実行せず（try でも受けない）、画面にアプリの終了を頼む
+    pub fn exit() -> Self {
+        let mut error = Self::new("exit");
+        error.interrupted = true;
+        error.exit = true;
+        error
     }
 
     pub fn interrupted() -> Self {

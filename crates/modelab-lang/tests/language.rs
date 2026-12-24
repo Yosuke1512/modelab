@@ -308,3 +308,20 @@ fn shift_jis_files() {
     interp.set_cwd(&dir).unwrap();
     assert_eq!(run_in(&mut interp, "sjis; disp(msg)"), "漢字\n");
 }
+
+#[test]
+fn exit_requests_quit() {
+    // exit・quit は、後ろの文を実行せず（try でも受けない）、画面に終了を頼む。エラーとしては見せない
+    let mut interp = Interp::new();
+    let outcome = interp.eval("x = 1; exit; x = 2;");
+    assert!(outcome.exit && outcome.error.is_none());
+    let outcome = interp.eval("y = x");
+    assert!(!outcome.exit, "終了の頼みは、次の実行に持ち越さない");
+    assert!(outcome.error.is_none());
+    assert_eq!(interp.eval("disp(x)").output.len(), 1);
+    let outcome = interp.eval("try\n quit\ncatch\n z = 1;\nend\nw = 1;");
+    assert!(outcome.exit && outcome.error.is_none());
+    assert!(interp.eval("exist('z') + exist('w')").output.iter().any(|o| matches!(o, Output::Text(t) if t.contains("0"))));
+    assert!(interp.eval("exit(0)").exit);
+    assert!(interp.eval("exit force").exit);
+}

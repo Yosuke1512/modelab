@@ -19,6 +19,8 @@ export type EvalReply = {
   cwd: string;
   // open・edit で開くファイル
   open: string[];
+  // exit・quit で、アプリの終了を頼まれた（保存していない文書を確かめてから閉じる）
+  exit: boolean;
 };
 // 実行中に送られる出力のかたまり。seq は 0 から順に増える
 export type OutputChunk = { seq: number; items: OutputItem[] };

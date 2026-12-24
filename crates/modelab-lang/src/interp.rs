@@ -66,6 +66,8 @@ pub struct EvalOutcome {
     pub figures: Vec<FigureEvent>,
     // open・edit で開くよう頼まれたファイル（画面が文書のタブで開く）
     pub open: Vec<PathBuf>,
+    // exit・quit で、アプリの終了を頼まれた（画面が、保存していない文書を確かめてから閉じる）
+    pub exit: bool,
 }
 
 /// 変数ブラウザの 1 行
@@ -297,12 +299,14 @@ impl Interp {
         for event in std::mem::take(&mut self.figure_events) {
             figures.insert(event.id(), event);
         }
+        let exit = matches!(&result, Err(error) if error.exit);
         EvalOutcome {
             output: std::mem::take(&mut self.out),
-            error: result.err(),
+            error: result.err().filter(|error| !error.exit),
             clear_console: std::mem::take(&mut self.clear_console),
             figures: figures.into_values().collect(),
             open: std::mem::take(&mut self.open_requests),
+            exit,
         }
     }
 

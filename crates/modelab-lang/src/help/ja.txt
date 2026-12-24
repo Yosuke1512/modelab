@@ -147,6 +147,13 @@ if・for・while・switch・try・function の終わり。添字の中では最�
   pause(0.1)
 関連: drawnow, tic
 
+## exit, quit
+modelab を終了する
+  exit
+  quit
+  保存していない文書があれば、終了する前に確かめる。スクリプトや関数の中で実行すると、そこで止まって終了する
+関連: clear, close
+
 # ファイルとフォルダ
 
 ## cd

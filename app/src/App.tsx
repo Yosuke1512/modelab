@@ -85,6 +85,8 @@ export function App() {
     setCwd(reply.cwd);
     setVersion((v) => v + 1);
     for (const path of reply.open) openFileRef.current(path);
+    // exit・quit: ウィンドウの × と同じく、保存していない文書があれば確かめてから閉じる（onCloseRequested）
+    if (reply.exit) void getCurrentWindow().close();
   }, []);
 
   const run = useCallback((code: string, echo?: string) => consoleRef.current?.run(code, echo) ?? Promise.resolve(undefined), []);

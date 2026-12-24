@@ -57,6 +57,8 @@ pub(super) const TABLE: &[(&str, Builtin)] = &[
     ("tic", tic),
     ("toc", toc),
     ("pause", pause),
+    ("exit", exit),
+    ("quit", exit),
 ];
 
 fn constant(name: &str, args: &[Value], v: f64) -> Result<Vec<Value>> {
@@ -459,6 +461,13 @@ fn toc(interp: &mut Interp, args: Vec<Value>, nargout: usize) -> Result<Vec<Valu
     }
     interp.print(tr!("経過時間は {seconds:.6} 秒です。\n", "Elapsed time is {seconds:.6} seconds.\n"));
     none()
+}
+
+// exit、quit。後ろの文は実行せず、画面にアプリの終了を頼む（保存していない文書があれば、画面が確かめる）。
+// exit(code)、exit force などの引数は受け付けるだけ
+fn exit(_: &mut Interp, args: Vec<Value>, _: usize) -> Result<Vec<Value>> {
+    arity("exit", &args, 0, 2)?;
+    Err(Error::exit())
 }
 
 fn pause(interp: &mut Interp, args: Vec<Value>, _: usize) -> Result<Vec<Value>> {

@@ -27,6 +27,8 @@ pub struct EvalReply {
     pub cwd: String,
     // open・edit で開くファイル
     pub open: Vec<String>,
+    // exit・quit で、アプリの終了を頼まれた
+    pub exit: bool,
 }
 
 /// 画面に送る図。revision は更新のたびに増える（古いデータで上書きしないように）
@@ -338,6 +340,7 @@ fn evaluate(interp: &mut Interp, code: &str) -> Evaluated {
                 variables: interp.variables(),
                 cwd: interp.cwd().display().to_string(),
                 open: Vec::new(),
+                exit: false,
             };
             return Evaluated { reply, figures: Vec::new() };
         }
@@ -358,6 +361,7 @@ fn evaluate(interp: &mut Interp, code: &str) -> Evaluated {
         variables: interp.variables(),
         cwd: interp.cwd().display().to_string(),
         open: outcome.open.iter().map(|p| p.display().to_string()).collect(),
+        exit: outcome.exit,
     };
     Evaluated { reply, figures }
 }
