@@ -24,13 +24,14 @@ export type Settings = {
   colors: { light: Palette; dark: Palette };
   editor: { vim?: boolean | null; tab_size?: number | null; line_wrap?: boolean | null; auto_close?: boolean | null; completion?: boolean | null };
   console: { auto_close?: boolean | null };
+  plot: { digits?: number | null };
   startup: { folder?: string | null; path: string[]; commands: string[] };
 };
 
 export type SettingsError = { message: string; line: number; column: number };
 export type LoadedSettings = { path: string; settings: Settings | null; error: SettingsError | null };
 
-export const DEFAULTS: Settings = { appearance: {}, colors: { light: {}, dark: {} }, editor: {}, console: {}, startup: { path: [], commands: [] } };
+export const DEFAULTS: Settings = { appearance: {}, colors: { light: {}, dark: {} }, editor: {}, console: {}, plot: {}, startup: { path: [], commands: [] } };
 
 type State = {
   settings: Settings;

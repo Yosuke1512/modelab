@@ -12,6 +12,8 @@ import { svgToPng } from "../diagram/io/png";
 import { marksPlugin } from "./extras";
 import { plotConfig } from "./plotConfig";
 import { figureToSvg, formatTick, type AxesRange } from "./svgExport";
+import { DEFAULT_DIGITS, DIGIT_CHOICES } from "./ticks";
+import { useSettings } from "../settings";
 import { tr, useLang } from "../i18n";
 
 export function FigurePane({ figure }: { figure: FigureView }) {
@@ -23,6 +25,10 @@ export function FigurePane({ figure }: { figure: FigureView }) {
   const grid = useRef<HTMLDivElement>(null);
   // 特性値の点を出すか
   const [showMarks, setShowMarks] = useState(false);
+  // 目盛りの数値の有効数字。この図で選んでいなければ、設定ファイルの値
+  const [chosenDigits, setChosenDigits] = useState<number>();
+  const { settings } = useSettings();
+  const digits = chosenDigits ?? settings.plot.digits ?? DEFAULT_DIGITS;
   // 横軸を連動させている途中（ほかの軸に合わせた変更で、また合わせ直さないように）
   const syncing = useRef(false);
 
@@ -56,7 +62,7 @@ export function FigurePane({ figure }: { figure: FigureView }) {
     const area = grid.current;
     const width = Math.round(area?.clientWidth ?? 800);
     const height = Math.round(area?.clientHeight ?? 600);
-    const image = figureToSvg(figure, currentRanges(), width, height, showMarks);
+    const image = figureToSvg(figure, currentRanges(), width, height, showMarks, digits);
     try {
       const bytes = format === "svg" ? new TextEncoder().encode(image.svg) : new Uint8Array(await (await svgToPng(image, 2)).arrayBuffer());
       await writeBinaryFile(path, bytes);
@@ -80,6 +86,16 @@ export function FigurePane({ figure }: { figure: FigureView }) {
         <button type="button" onClick={resetZoom} title={tr("拡大・移動を戻す（ダブルクリックでも戻る）", "Reset zoom and pan (or double-click)")}>
           {tr("全体表示", "Reset view")}
         </button>
+        <label className="ml-figure-digits" title={tr("目盛りの数値の有効数字。既定は設定ファイルの [plot] digits（目盛りを区別できないときは、桁を増やして表示）", "Significant digits of the axis numbers. The default is digits under [plot] in the settings file (more digits are shown when ticks would look the same)")}>
+          {tr("有効数字", "Digits")}
+          <select value={digits} onChange={(e) => setChosenDigits(Number(e.target.value))}>
+            {DIGIT_CHOICES.map((n) => (
+              <option key={n} value={n}>
+                {n}
+              </option>
+            ))}
+          </select>
+        </label>
         {hasMarks && (
           <button
             type="button"
@@ -108,6 +124,7 @@ export function FigurePane({ figure }: { figure: FigureView }) {
               axes={axes}
               revision={figure.revision}
               showMarks={showMarks}
+              digits={digits}
               onChart={(u) => (u ? charts.current.set(i, u) : charts.current.delete(i))}
               onReadout={setReadout}
               onXScale={(min, max) => syncX(i, min, max)}
@@ -123,22 +140,23 @@ type PlotProps = {
   axes: Axes;
   revision: number;
   showMarks: boolean;
+  digits: number;
   onChart: (u: uPlot | undefined) => void;
   onReadout: (text: string | undefined) => void;
   // 横軸の範囲が変わった（拡大・移動・全体表示）
   onXScale: (min: number, max: number) => void;
 };
 
-function Plot({ axes, revision, showMarks, onChart, onReadout, onXScale }: PlotProps) {
+function Plot({ axes, revision, showMarks, digits, onChart, onReadout, onXScale }: PlotProps) {
   const ref = useRef<HTMLDivElement>(null);
   const chartRef = useRef<uPlot>(undefined);
-  const latest = useRef({ onChart, onReadout, onXScale, showMarks });
-  latest.current = { onChart, onReadout, onXScale, showMarks };
+  const latest = useRef({ onChart, onReadout, onXScale, showMarks, digits });
+  latest.current = { onChart, onReadout, onXScale, showMarks, digits };
 
   useEffect(() => {
     const element = ref.current;
     if (!element) return;
-    const config = plotConfig(axes, element.clientWidth, element.clientHeight);
+    const config = plotConfig(axes, element.clientWidth, element.clientHeight, () => latest.current.digits);
     const link: uPlot.Plugin = {
       hooks: {
         setScale: (u, key) => {
@@ -169,6 +187,9 @@ function Plot({ axes, revision, showMarks, onChart, onReadout, onXScale }: PlotP
 
   // 特性値の点の出し入れは、描き直すだけ
   useEffect(() => chartRef.current?.redraw(false), [showMarks]);
+
+  // 有効数字を変えたら、軸の数値を作り直す（範囲はそのまま）
+  useEffect(() => chartRef.current?.redraw(false, true), [digits]);
 
   return <div className="ml-plot" ref={ref} />;
 }

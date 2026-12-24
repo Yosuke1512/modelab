@@ -6,6 +6,7 @@
 import uPlot from "uplot";
 import type { Axes, LineStyle } from "../backend";
 import { degreeTicks, equalRanges } from "./extras";
+import { DEFAULT_DIGITS, linearTicks, multiples, TICK_STEPS, tickLabels } from "./ticks";
 import { MARKER_RADIUS, markerPaths, markerShape } from "./markers";
 
 // MATLAB の既定の色の順番
@@ -30,6 +31,8 @@ const TITLE_HEIGHT = 20;
 // 軸の目盛りの数と名前の高さ。文書の領域が低くても、グラフを広く描けるように詰める
 const X_AXIS_SIZE = 26;
 const LABEL_SIZE = 18;
+// 横軸の「×10ᵏ」の段の高さ
+const SCALE_HEIGHT = 14;
 const LEGEND_HEIGHT = 30;
 
 export function strictlyIncreasing(xs: readonly (number | null)[]): boolean {
@@ -95,7 +98,19 @@ export function dataRange(axes: Axes, y: boolean): [number, number] {
 
 export type PlotConfig = { options: uPlot.Options; data: uPlot.AlignedData; mode: 1 | 2 };
 
-export function plotConfig(axes: Axes, width: number, height: number): PlotConfig {
+const TICK_FONT = '12px system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, "Noto Sans", sans-serif';
+
+// 目盛りの数値の幅 [px]
+function labelWidth(u: uPlot, labels: readonly string[]): number {
+  u.ctx.save();
+  u.ctx.font = TICK_FONT;
+  const width = Math.max(0, ...labels.map((s) => u.ctx.measureText(s).width));
+  u.ctx.restore();
+  return Math.ceil(width);
+}
+
+/** digits は目盛りの数値の有効数字（描くたびに読むので、変えたら u.redraw(false, true) で描き直せる） */
+export function plotConfig(axes: Axes, width: number, height: number, digits: () => number = () => DEFAULT_DIGITS): PlotConfig {
   const logX = axes.xscale === "log";
   const logY = axes.yscale === "log";
   const series = axes.series.map((s) => ({
@@ -149,7 +164,29 @@ export function plotConfig(axes: Axes, width: number, height: number): PlotConfi
   }
   const grid = { show: axes.grid, stroke: "#e5e5e5", width: 1 };
 
+  // 数の軸（対数でない軸）の目盛りと数値
+  // scales10 は、軸の端にまとめて書く「×10ᵏ」（横、縦）。目盛りの数値を作るたびに変わる
+  const scales10 = ["", ""];
+  const numeric: uPlot.Axis = {
+    font: TICK_FONT,
+    incrs: () => TICK_STEPS,
+    splits: (_u, _i, min, max, step) => multiples(min, max, step),
+    values: (_u, splits, axis) => {
+      const { labels, scale } = tickLabels(splits, digits());
+      scales10[axis] = scale;
+      return labels;
+    },
+  };
+
+  const xLabelWidth = (u: uPlot, min: number, max: number) => labelWidth(u, tickLabels(linearTicks(min, max), digits()).labels);
+  // 横軸の右端の数値（中央ぞろえ）が切れないように、右を空ける
+  const rightPadding = (u: uPlot) => {
+    const { min, max } = u.scales.x;
+    return logX || min == null || max == null ? 16 : Math.max(16, Math.ceil(xLabelWidth(u, min, max) / 2) + 4);
+  };
+
   const options: uPlot.Options = {
+    padding: [null, rightPadding, null, null],
     mode,
     width,
     height: plotHeight,
@@ -157,7 +194,18 @@ export function plotConfig(axes: Axes, width: number, height: number): PlotConfi
     scales,
     series: [mode === 2 ? null : { label: "x" }, ...uSeries] as uPlot.Series[],
     axes: [
-      { label: axes.xlabel || undefined, size: X_AXIS_SIZE, labelSize: LABEL_SIZE, gap: 3, stroke: "#333", grid, ticks: { stroke: "#999", width: 1, size: 5 } },
+      {
+        label: axes.xlabel || undefined,
+        // 名前がなければ、「×10ᵏ」を書く段を足す（名前があれば、同じ段の右端に書く）
+        size: () => X_AXIS_SIZE + (scales10[0] && !axes.xlabel ? SCALE_HEIGHT : 0),
+        labelSize: LABEL_SIZE,
+        gap: 3,
+        stroke: "#333",
+        grid,
+        ticks: { stroke: "#999", width: 1, size: 5 },
+        // 隣の数値と重ならないように、長いときは目盛りの間を空ける
+        ...(logX ? {} : { ...numeric, space: (u: uPlot, _i: number, min: number, max: number) => Math.max(50, xLabelWidth(u, min, max) + 16) }),
+      },
       {
         label: axes.ylabel || undefined,
         labelSize: LABEL_SIZE,
@@ -166,10 +214,35 @@ export function plotConfig(axes: Axes, width: number, height: number): PlotConfi
         stroke: "#333",
         grid,
         ticks: { stroke: "#999", width: 1 },
+        // 数値が長ければ、その分だけ左を空ける（決まるまでに何度か呼ばれるので、2 度目からは広げるだけ）
+        size: (u: uPlot, values: string[] | null, i: number, cycle: number) => {
+          const needed = Math.max(50, labelWidth(u, values ?? []) + 17);
+          const now = (u.axes[i] as { _size?: number })._size ?? 0;
+          return cycle > 1 ? Math.max(needed, now) : needed;
+        },
+        ...(logY ? {} : numeric),
         // 角度向きの目盛り（ボード線図の位相）
         ...(axes.ytickDegrees && !logY ? { splits: (_u: uPlot, _i: number, min: number, max: number) => degreeTicks(min, max) } : {}),
       },
     ],
+    // 「×10ᵏ」を、縦軸は上の端、横軸は右の端の下に書く
+    hooks: {
+      draw: [
+        (u) => {
+          const ratio = uPlot.pxRatio;
+          const { ctx, bbox } = u;
+          ctx.save();
+          ctx.font = TICK_FONT.replace("12px", `${12 * ratio}px`);
+          ctx.fillStyle = "#333";
+          ctx.textBaseline = "alphabetic";
+          ctx.textAlign = "left";
+          if (scales10[1]) ctx.fillText(scales10[1], bbox.left, bbox.top - 5 * ratio);
+          ctx.textAlign = "right";
+          if (scales10[0]) ctx.fillText(scales10[0], bbox.left + bbox.width, bbox.top + bbox.height + (X_AXIS_SIZE + 11) * ratio);
+          ctx.restore();
+        },
+      ],
+    },
     legend: { show: showLegend, live: mode === 1 },
     cursor: { drag: { x: true, y: true, uni: 20 } },
   };

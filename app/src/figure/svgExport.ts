@@ -5,28 +5,17 @@ import type { Axes, Figure } from "../backend";
 import { decadeExponents, formatDecade } from "../diagram/ui/charts/scale";
 import { MARKER_RADIUS, markerShape, markerSvg } from "./markers";
 import { degreeTicks, equalRanges, marksSvg } from "./extras";
+import { DEFAULT_DIGITS, linearTicks, tickLabels } from "./ticks";
 import { colorOf, DASHES, dataRange, seriesLabel } from "./plotConfig";
 
 export type AxesRange = { x: [number, number]; y: [number, number] };
 
 const FONT = "Segoe UI, Hiragino Sans, Noto Sans JP, sans-serif";
-const STEPS = [1, 2, 2.5, 5];
 
 const escape = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 const round = (v: number) => Math.round(v * 100) / 100;
 
-/** 範囲 [min, max] の中の、きりのよい目盛り（7 個まで） */
-export function linearTicks(min: number, max: number): number[] {
-  const span = max - min;
-  if (!(span > 0) || !Number.isFinite(span)) return [min];
-  const magnitude = 10 ** Math.floor(Math.log10(span / 7));
-  const step = STEPS.map((s) => s * magnitude).find((s) => span / s <= 7) ?? 10 * magnitude;
-  const ticks: number[] = [];
-  // k × step の浮動小数点の誤差（0.6000000000000001 など）は丸める
-  for (let k = Math.ceil(min / step - 1e-9); k * step <= max + step * 1e-9; k++) ticks.push(k === 0 ? 0 : Number((k * step).toPrecision(12)));
-  return ticks;
-}
-
+/** カーソルの位置の値（有効数字 4 桁） */
 export function formatTick(v: number): string {
   if (v === 0) return "0";
   const a = Math.abs(v);
@@ -34,14 +23,23 @@ export function formatTick(v: number): string {
   return String(Number(v.toPrecision(4)));
 }
 
-function renderAxes(axes: Axes, given: AxesRange, left: number, top: number, width: number, height: number, clipId: string, showMarks: boolean): string {
-  const margin = { left: 64, right: 16, top: axes.title ? 30 : 12, bottom: axes.xlabel ? 46 : 30 };
+function renderAxes(axes: Axes, given: AxesRange, left: number, top: number, width: number, height: number, clipId: string, showMarks: boolean, digits: number): string {
+  const logX = axes.xscale === "log";
+  const logY = axes.yscale === "log";
+  const yTicksOf = (min: number, max: number) =>
+    logY ? decadeExponents(min, max).map((k) => 10 ** k) : axes.ytickDegrees ? degreeTicks(min, max) : linearTicks(min, max);
+  const labelsOf = (ticks: number[], log: boolean) => (log ? { labels: ticks.map((v) => formatDecade(Math.round(Math.log10(v)))), scale: "" } : tickLabels(ticks, digits));
+  // 縦軸の数値が長ければ、その分だけ左を空ける
+  const yNumbers = labelsOf(yTicksOf(given.y[0], given.y[1]), logY);
+  const longest = Math.max(0, ...yNumbers.labels.map((s) => s.length));
+  // 横軸の右端の数値（中央ぞろえ）が切れないように、右を空ける
+  const xNumbers = logX ? { labels: [], scale: "" } : tickLabels(linearTicks(given.x[0], given.x[1]), digits);
+  const longestX = Math.max(0, ...xNumbers.labels.map((s) => s.length));
+  const margin = { left: Math.max(64, Math.ceil(longest * 7) + 8 + (axes.ylabel ? 24 : 4)), right: Math.max(16, Math.ceil(longestX * 3.5) + 4), top: axes.title ? 30 : yNumbers.scale ? 20 : 12, bottom: axes.xlabel ? 46 : xNumbers.scale ? 42 : 30 };
   const x0 = left + margin.left;
   const y0 = top + margin.top;
   const w = Math.max(10, width - margin.left - margin.right);
   const h = Math.max(10, height - margin.top - margin.bottom);
-  const logX = axes.xscale === "log";
-  const logY = axes.yscale === "log";
   // axis equal: 画面と縦横の比が違うので、SVG の領域に合わせて範囲を広げ直す
   const range = axes.equal && !logX && !logY ? equalRanges(given.x, given.y, w, h) : given;
   const tx = (v: number) => (logX ? Math.log10(v) : v);
@@ -54,26 +52,25 @@ function renderAxes(axes: Axes, given: AxesRange, left: number, top: number, wid
 
   // 目盛り（対数の軸は 10 のべき乗）
   const xTicks = logX ? decadeExponents(range.x[0], range.x[1]).map((k) => 10 ** k) : linearTicks(range.x[0], range.x[1]);
-  const yTicks = logY
-    ? decadeExponents(range.y[0], range.y[1]).map((k) => 10 ** k)
-    : axes.ytickDegrees
-      ? degreeTicks(range.y[0], range.y[1])
-      : linearTicks(range.y[0], range.y[1]);
-  const xLabel = (v: number) => (logX ? formatDecade(Math.round(Math.log10(v))) : formatTick(v));
-  const yLabel = (v: number) => (logY ? formatDecade(Math.round(Math.log10(v))) : formatTick(v));
+  const yTicks = yTicksOf(range.y[0], range.y[1]);
+  const { labels: xLabels, scale: xScale } = labelsOf(xTicks, logX);
+  const { labels: yLabels, scale: yScale } = labelsOf(yTicks, logY);
+  // 「×10ᵏ」は、縦軸は上の端、横軸は右の端の下に 1 度だけ書く
+  if (yScale) out.push(`<text x="${x0}" y="${y0 - 6}">${yScale}</text>`);
+  if (xScale) out.push(`<text x="${x0 + w}" y="${y0 + h + 36}" text-anchor="end">${xScale}</text>`);
   if (axes.grid) {
     for (const v of xTicks) out.push(`<line x1="${round(px(v))}" y1="${y0}" x2="${round(px(v))}" y2="${y0 + h}" stroke="#e5e5e5"/>`);
     for (const v of yTicks) out.push(`<line x1="${x0}" y1="${round(py(v))}" x2="${x0 + w}" y2="${round(py(v))}" stroke="#e5e5e5"/>`);
   }
-  for (const v of xTicks) {
+  for (const [i, v] of xTicks.entries()) {
     const x = round(px(v));
     out.push(`<line x1="${x}" y1="${y0 + h}" x2="${x}" y2="${y0 + h + 5}" stroke="#333"/>`);
-    out.push(`<text x="${x}" y="${y0 + h + 18}" text-anchor="middle">${escape(xLabel(v))}</text>`);
+    out.push(`<text x="${x}" y="${y0 + h + 18}" text-anchor="middle">${escape(xLabels[i])}</text>`);
   }
-  for (const v of yTicks) {
+  for (const [i, v] of yTicks.entries()) {
     const y = round(py(v));
     out.push(`<line x1="${x0 - 5}" y1="${y}" x2="${x0}" y2="${y}" stroke="#333"/>`);
-    out.push(`<text x="${x0 - 8}" y="${y + 4}" text-anchor="end">${escape(yLabel(v))}</text>`);
+    out.push(`<text x="${x0 - 8}" y="${y + 4}" text-anchor="end">${escape(yLabels[i])}</text>`);
   }
 
   // 線（軸の範囲の外は切り取る）
@@ -142,15 +139,15 @@ function renderAxes(axes: Axes, given: AxesRange, left: number, top: number, wid
   return out.join("\n");
 }
 
-/** 図全体の SVG。ranges は軸ごとの今の範囲（なければデータの範囲）。showMarks は特性値の点を描くか */
-export function figureToSvg(figure: Figure, ranges: (AxesRange | undefined)[], width = 800, height = 600, showMarks = false) {
+/** 図全体の SVG。ranges は軸ごとの今の範囲（なければデータの範囲）。showMarks は特性値の点を描くか、digits は目盛りの数値の有効数字 */
+export function figureToSvg(figure: Figure, ranges: (AxesRange | undefined)[], width = 800, height = 600, showMarks = false, digits = DEFAULT_DIGITS) {
   const cellW = width / figure.cols;
   const cellH = height / figure.rows;
   const parts = figure.axes.map((axes, i) => {
     const row = Math.floor((axes.position - 1) / figure.cols);
     const col = (axes.position - 1) % figure.cols;
     const range = ranges[i] ?? { x: dataRange(axes, false), y: dataRange(axes, true) };
-    return renderAxes(axes, range, col * cellW, row * cellH, cellW, cellH, `clip-${figure.id}-${i}`, showMarks);
+    return renderAxes(axes, range, col * cellW, row * cellH, cellW, cellH, `clip-${figure.id}-${i}`, showMarks, digits);
   });
   const svg = [
     `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" font-family="${FONT}" font-size="12" fill="#111">`,

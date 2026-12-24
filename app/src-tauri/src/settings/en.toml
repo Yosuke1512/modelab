@@ -98,6 +98,10 @@
 ## Insert closing brackets and quotes automatically
 # auto_close = true
 
+[plot]
+## Significant digits of the axis numbers in figures (1 to 8). Change it for one figure with "Digits" above it
+# digits = 2
+
 ## What to do at startup (takes effect the next time you start modelab)
 [startup]
 ## Current folder. Write Windows paths with \ inside '…' (for example 'C:\Users\name\work')

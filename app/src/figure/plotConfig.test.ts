@@ -3,7 +3,8 @@ import type { Axes, Figure, Series } from "../backend";
 import { COLOR_ORDER, colorOf, plotConfig, stemPaths, strictlyIncreasing } from "./plotConfig";
 import { markerShape, markerSvg } from "./markers";
 import { degreeTicks, equalRanges } from "./extras";
-import { figureToSvg, formatTick, linearTicks } from "./svgExport";
+import { figureToSvg, formatTick } from "./svgExport";
+import { linearTicks, tickLabels } from "./ticks";
 
 const style = { color: null, line: "-", marker: null };
 const line = (x: (number | null)[], y: (number | null)[], extra: Partial<Series> = {}): Series => ({ x, y, style, kind: "line", label: null, ...extra });
@@ -163,5 +164,55 @@ describe("角度の目盛り・縦横の比・特性値の点", () => {
     expect(plain).toContain(">-135<");
     expect(plain).not.toContain("最大値 1");
     expect(figureToSvg(figure, [{ x: [0, 2], y: [-180, 0] }], 400, 300, true).svg).toContain("最大値 1");
+  });
+});
+
+describe("tickLabels", () => {
+  const range = (min: number, max: number, digits = 2) => tickLabels(linearTicks(min, max), digits).labels;
+
+  it("いちばん大きい目盛りを有効数字 2 桁にし、小数点以下の桁をそろえる", () => {
+    expect(range(0, 1)).toEqual(["0", "0.2", "0.4", "0.6", "0.8", "1.0"]);
+    expect(range(-0.05, 0.05)).toEqual(["-0.040", "-0.020", "0", "0.020", "0.040"]);
+    expect(range(0, 12)).toEqual(["0", "2", "4", "6", "8", "10", "12"]);
+    expect(range(0, 86400)).toEqual(["0", "20000", "40000", "60000", "80000"]);
+  });
+
+  it("桁数を変えられる", () => {
+    expect(range(0, 5, 1)).toEqual(["0", "1", "2", "3", "4", "5"]);
+    expect(range(0, 5, 2)).toEqual(["0", "1.0", "2.0", "3.0", "4.0", "5.0"]);
+    expect(range(0, 1, 3)).toEqual(["0", "0.20", "0.40", "0.60", "0.80", "1.00"]);
+  });
+
+  it("大きい値と小さい値は、10 のべき乗を軸でまとめる", () => {
+    expect(tickLabels(linearTicks(0, 3e5), 2)).toEqual({ labels: ["0", "0.5", "1.0", "1.5", "2.0", "2.5", "3.0"], scale: "×10⁵" });
+    expect(tickLabels(linearTicks(0, 4e-5), 2)).toEqual({ labels: ["0", "1.0", "2.0", "3.0", "4.0"], scale: "×10⁻⁵" });
+    expect(tickLabels(linearTicks(0, 86400), 2).scale).toBe("");
+  });
+
+  it("指定の桁では区別できない目盛りは、足りる分だけ桁を増やす", () => {
+    expect(range(100, 101)).toEqual(["100.0", "100.2", "100.4", "100.6", "100.8", "101.0"]);
+    expect(range(1000000, 1000010)).toEqual(["1000000", "1000002", "1000004", "1000006", "1000008", "1000010"]);
+    expect(tickLabels([-180, -135, -90, -45, 0], 2).labels).toEqual(["-180", "-135", "-90", "-45", "0"]);
+  });
+
+  it("どの範囲でも、目盛りの数値は互いに違い、位置と合う", () => {
+    for (let k = -12; k <= 12; k++)
+      for (const [lo, hi] of [[0, 1], [-3, 7], [1, 1.01], [9.99, 10.02], [0, 3.7]] as const)
+        for (const digits of [1, 2, 5]) {
+          const ticks = linearTicks(lo * 10 ** k, hi * 10 ** k);
+          const { labels, scale } = tickLabels(ticks, digits);
+          expect(new Set(labels).size).toBe(ticks.length);
+          const power = scale && Number([...scale.slice(3)].map((c) => (c === "⁻" ? "-" : "⁰¹²³⁴⁵⁶⁷⁸⁹".indexOf(c))).join(""));
+          const back = labels.map((s) => Number(`${s}e${power || 0}`));
+          back.forEach((v, i) => expect(Math.abs(v - ticks[i])).toBeLessThan((hi - lo) * 10 ** k * 1e-3));
+        }
+  });
+
+  it("SVG の目盛りにも使う", () => {
+    const figure = { id: 1, rows: 1, cols: 1, axes: [axes([line([0, 1], [0, 3e5])])] } as unknown as Figure;
+    const svg = figureToSvg(figure, []).svg;
+    expect(svg).toContain(">1.5<");
+    expect(svg.match(/×10/g)).toHaveLength(1);
+    expect(figureToSvg(figure, [], 800, 600, false, 3).svg).toContain(">1.50<");
   });
 });

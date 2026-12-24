@@ -21,6 +21,7 @@ pub struct Settings {
     colors: Colors,
     editor: Editor,
     console: Console,
+    plot: Plot,
     startup: Startup,
 }
 
@@ -114,6 +115,13 @@ struct Console {
 
 #[derive(Debug, Default, PartialEq, Deserialize, Serialize)]
 #[serde(default, deny_unknown_fields)]
+struct Plot {
+    #[serde(deserialize_with = "digits")]
+    digits: Option<f64>,
+}
+
+#[derive(Debug, Default, PartialEq, Deserialize, Serialize)]
+#[serde(default, deny_unknown_fields)]
 struct Startup {
     folder: Option<String>,
     path: Vec<String>,
@@ -138,7 +146,15 @@ fn zoom<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option<f64>, D::Er
 }
 
 fn tab_size<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option<f64>, D::Error> {
-    let value = in_range(deserializer, 1.0, 8.0)?;
+    whole_in_range(deserializer, 1.0, 8.0)
+}
+
+fn digits<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option<f64>, D::Error> {
+    whole_in_range(deserializer, 1.0, 8.0)
+}
+
+fn whole_in_range<'de, D: Deserializer<'de>>(deserializer: D, min: f64, max: f64) -> Result<Option<f64>, D::Error> {
+    let value = in_range(deserializer, min, max)?;
     match value {
         Some(v) if v.fract() != 0.0 => Err(D::Error::custom(tr!("{v} は使えません。整数で書いてください", "{v} is not a whole number"))),
         _ => Ok(value),
@@ -244,6 +260,7 @@ mod tests {
         assert_eq!(at("[editor]\nvim = \"yes\"\n"), (2, 7));
         assert_eq!(at("[editor]\ntab_size = 20\n"), (2, 12));
         assert_eq!(at("[editor]\ntab_size = 2.5\n"), (2, 12));
+        assert_eq!(at("[plot]\ndigits = 0\n"), (2, 10));
         assert_eq!(at("[editor]\nvimm = true\n"), (2, 1));
         assert_eq!(at("[colors.dark]\n# 色\naccent = \"red\"\n"), (3, 10));
         assert_eq!(at("[editor]\nvim = \n").0, 2);

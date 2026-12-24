@@ -939,6 +939,19 @@
   background: var(--lc-surface-hover);
 }
 
+.ml-figure-digits {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  color: var(--lc-muted);
+  white-space: nowrap;
+}
+
+.ml-figure-digits select {
+  font: inherit;
+}
+
 /* 押している切り替え（特性値） */
 .ml-figure-toolbar button[aria-pressed="true"] {
   border-color: var(--lc-accent);
@@ -955,19 +968,20 @@
   color-scheme: light;
 }
 
+/* 余白はここに付ける（.ml-plot の大きさをそのままグラフの大きさにするので、そちらには付けない） */
 .ml-plot-cell {
   display: flex;
   min-width: 0;
   min-height: 0;
+  padding: 4px 8px 2px;
+  box-sizing: border-box;
 }
 
 .ml-plot {
   flex: 1;
   min-width: 0;
   min-height: 0;
-  padding: 4px 8px 2px;
   overflow: hidden;
-  box-sizing: border-box;
 }
 
 /* 高さは plotConfig.ts の TITLE_HEIGHT と合わせる */
