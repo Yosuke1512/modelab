@@ -95,3 +95,10 @@
 - サンプルはインストーラーに入れる（`bundle.resources`）。文書がないときの案内と、現在のフォルダの右クリックの「**授業のサンプルを開く**」で、ドキュメントの `modelab\samples` に写して、そこを現在のフォルダにする。もうあるファイルは上書きしない（書き換えたサンプルを消さない。Tauri のコマンド `open_samples`）
 - `docs/tutorial.md`: 手順を追うチュートリアル（画面の見方、コンソール、スクリプト、伝達関数、ステップ応答と図の窓、周波数応答、ブロック線図の描き方と伝達関数のパネル、応答パネルのスライドバー、diagtf、離散時間、保存と書き出し、MATLAB との違い）。各章でサンプルを使う
 - テスト: `lesson_samples`、`copy_missing`（書き換えたサンプルを上書きしない）
+
+## v0.1.0 のリリース
+
+- タグ `v0.1.0` を push して、GitHub Actions（`.github/workflows/windows.yml`）で Windows のテストとインストーラーを作り、リリースの下書き（説明は `docs/releases/v0.1.0.md`）を作った。公開は GitHub の画面で中身を確かめてから
+- 初めて CI を動かしたら、Windows で modelab-lang のテストがリンクできなかった。`.cargo/config.toml` で全部のパッケージに足していた `ucrt.lib`（WSL からのクロスビルドで、Tauri の「UCRT は OS のものを使う」の指示と lld-link の組み合わせのために要る）が、静的な UCRT を使うパッケージでは同じ関数を 2 つにしていた。`ucrt.lib` はアプリ本体の `build.rs` でだけ足すようにした
+- CI のテストが失敗したら、失敗したテストとリンクのエラーを注釈（ログインしなくても実行のページで読める）にも出す。Windows 向けのテストは、WSL から `cargo xwin test --release --no-run` で作り、cmd の `pushd \\wsl.localhost\<ディストリビューション>\` で一時的なドライブにして実行すると、手元の Windows でも確かめられる（テストが `/home/...` のパスでサンプルを探すため）
+- テストが通らなければ、ビルドとリリースの下書きはしない（`needs: test`）
