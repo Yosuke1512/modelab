@@ -12,7 +12,8 @@ import { svgToPng } from "../diagram/io/png";
 import { marksPlugin } from "./extras";
 import { plotConfig } from "./plotConfig";
 import { figureToSvg, formatTick, type AxesRange } from "./svgExport";
-import { DEFAULT_DIGITS, DIGIT_CHOICES } from "./ticks";
+import { figureDigits, registerFigureView, type ChosenDigits } from "./exportRequests";
+import { DIGIT_CHOICES } from "./ticks";
 import { useSettings } from "../settings";
 import { tr, useLang } from "../i18n";
 
@@ -25,10 +26,10 @@ export function FigurePane({ figure }: { figure: FigureView }) {
   const grid = useRef<HTMLDivElement>(null);
   // 特性値の点を出すか
   const [showMarks, setShowMarks] = useState(false);
-  // 目盛りの数値の有効数字。この図で選んでいなければ、設定ファイルの値
-  const [chosenDigits, setChosenDigits] = useState<number>();
+  // 目盛りの数値の有効数字。figdigits をまた実行するまでは、ここで選んだ値を使う
+  const [chosenDigits, setChosenDigits] = useState<ChosenDigits>();
   const { settings } = useSettings();
-  const digits = chosenDigits ?? settings.plot.digits ?? DEFAULT_DIGITS;
+  const digits = figureDigits(figure, chosenDigits, settings.plot.digits);
   // 横軸を連動させている途中（ほかの軸に合わせた変更で、また合わせ直さないように）
   const syncing = useRef(false);
 
@@ -55,6 +56,9 @@ export function FigurePane({ figure }: { figure: FigureView }) {
       if (x?.min == null || x.max == null || y?.min == null || y.max == null) return undefined;
       return { x: [x.min, x.max], y: [y.min, y.max] };
     });
+
+  // saveas・exportgraphics のときに、今の様子を使えるようにする（軸の中身ができた後に覚える）
+  useEffect(() => registerFigureView(figure.id, { revision: figure.revision, showMarks, chosen: chosenDigits, ranges: currentRanges }));
 
   const exportImage = async (format: "png" | "svg") => {
     const path = await save({ defaultPath: `figure${figure.id}.${format}`, filters: [{ name: format.toUpperCase(), extensions: [format] }] });
@@ -88,7 +92,7 @@ export function FigurePane({ figure }: { figure: FigureView }) {
         </button>
         <label className="ml-figure-digits" title={tr("目盛りの数値の有効数字。既定は設定ファイルの [plot] digits（目盛りを区別できないときは、桁を増やして表示）", "Significant digits of the axis numbers. The default is digits under [plot] in the settings file (more digits are shown when ticks would look the same)")}>
           {tr("有効数字", "Digits")}
-          <select value={digits} onChange={(e) => setChosenDigits(Number(e.target.value))}>
+          <select value={digits} onChange={(e) => setChosenDigits({ digits: Number(e.target.value), digitsSet: figure.digitsSet })}>
             {DIGIT_CHOICES.map((n) => (
               <option key={n} value={n}>
                 {n}

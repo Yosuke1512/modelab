@@ -52,6 +52,9 @@ export type Axes = {
   xlink: number | null;
   // 縦軸の目盛りを角度向き（15・30・45・90・180° の倍数）にする
   ytickDegrees: boolean;
+  // 目盛りの数値の書式（xtickformat・ytickformat）。null なら有効数字で決める
+  xtickFormat: string | null;
+  ytickFormat: string | null;
   // 縦と横の 1 目盛りの長さをそろえる（axis equal）
   equal: boolean;
   // 特性値の点（ステップ応答）。series は色をそろえる線の番号
@@ -59,7 +62,10 @@ export type Axes = {
 };
 
 export type Mark = { x: number; y: number; label: string; series: number };
-export type Figure = { id: number; rows: number; cols: number; axes: Axes[]; current: number };
+// digits は figdigits で決めた有効数字（null なら設定ファイルの値）、digitsSet は figdigits を実行した回数
+export type Figure = { id: number; rows: number; cols: number; axes: Axes[]; current: number; digits: number | null; digitsSet: number };
+// saveas・exportgraphics で頼まれた図の画像。revision が画面の図と同じなら、画面で見えている範囲で描く
+export type FigureExportRequest = { request: number; revision: number; figure: Figure; format: "png" | "svg"; resolution: number };
 // revision は更新のたびに増える
 export type FigureView = Figure & { revision: number };
 
@@ -95,6 +101,7 @@ export const variableSlice = (name: string, row: number, col: number, rows: numb
   invoke<VariableSlice | null>("variable_slice", { name, row, col, rows, cols });
 export const getCwd = () => invoke<string>("get_cwd");
 export const setCwd = (path: string) => invoke<string>("set_cwd", { path });
+export const figureExported = (request: number, bytes: Uint8Array | null, error: string | null) => invoke<void>("figure_exported", { request, bytes: bytes && Array.from(bytes), error });
 export const listFigures = () => invoke<FigureView[]>("list_figures");
 export const closeFigure = (id: number) => invoke<void>("close_figure", { id });
 /** 表示の言語（エラー・警告・help の言語）を Rust の側に伝える */

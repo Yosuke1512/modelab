@@ -415,6 +415,8 @@ loop-canvas で確かめた方法を Rust に移す。
 - 図は文書の領域のタブに出す（2026-12-25 に、別のウィンドウから変えた）。`figure` で新しい図、`figure(n)` で n 番の図を前に出す
 - `plot` `semilogx` `semilogy` `loglog` `stem` `stairs`、`hold on / off`、`subplot`
 - `xlabel` `ylabel` `title` `legend` `grid` `axis` `xlim` `ylim`、`close` `clf`
+- 目盛りの数値: `figdigits(n)`（図全体の有効数字。modelab だけの関数）、`xtickformat` `ytickformat`（`'%.2f'` などの書式。`usd` `degrees` `percentage` なども使える）。書式を指定しても `×10ᵏ` でまとめるが、`%d` `%.0f` `%e` と桁区切り（`%,.0f`）では値をそのまま書く
+- 画像の保存: `saveas(gcf, 'a.png')` と `exportgraphics(gcf, 'a.png', 'Resolution', 300)`。PNG と SVG。大きさは 800×600、PNG は 150 dpi（`Resolution` で変えられる）。描くのは画面側なので、アプリの中でだけ使える
 - 線の書式は MATLAB と同じ文字で指定する（`'r--'`、`'bo'`）
 - 図では、拡大・縮小、移動、点の値の表示、全体表示ができる
 - PNG と SVG で書き出せる。書き出しは画面の配色によらず白地にする（loop-canvas と同じ）

@@ -1285,6 +1285,41 @@ CSV に書く
   drawnow
 関連: pause, plot
 
+## figdigits
+今の図の、目盛りの数値の有効数字
+  figdigits(n)     n 桁（1〜8）にする
+  figdigits auto   設定ファイルの [plot] digits の桁数に戻す
+  目盛りを区別できないときは、足りる分だけ桁を増やす
+関連: xtickformat, ytickformat
+
+## xtickformat
+横軸の目盛りの数値の書式
+  xtickformat('%.2f')   小数点以下 2 桁（%d、%g、%e、%,.0f なども使える）
+  xtickformat('%g kg')  単位などの文字を付ける
+  xtickformat auto      元に戻す（plot で描き直しても戻る）
+  usd、eur、gbp、jpy、degrees、percentage も使える
+関連: ytickformat, figdigits
+
+## ytickformat
+縦軸の目盛りの数値の書式（書き方は xtickformat と同じ）
+  ytickformat('%.2f')
+  ytickformat auto
+関連: xtickformat, figdigits
+
+## saveas
+図を画像のファイルに保存する（PNG か SVG）
+  saveas(gcf, 'a.png')      今の図を
+  saveas(2, 'a.svg')        図 2 を
+  saveas(gcf, 'a', 'png')   形式を指定する
+  大きさは 800×600、PNG は 150 dpi。同じ名前のファイルには上書きする
+関連: exportgraphics, gcf, save
+
+## exportgraphics
+図を画像のファイルに保存する。PNG の解像度を指定できる
+  exportgraphics(gcf, 'a.png')
+  exportgraphics(gcf, 'a.png', 'Resolution', 300)
+関連: saveas, gcf
+
 # 制御系: 伝達関数
 
 ## tf

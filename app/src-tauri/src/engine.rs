@@ -6,10 +6,11 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, mpsc};
 use std::thread;
+use std::time::{Duration, Instant};
 
 use modelab_lang::diagram::{self, BlockProblem, DiagramVariable, NumericError, Place, SignalRef};
 use modelab_lang::lang::pick;
-use modelab_lang::{Class, Error, Figure, FigureEvent, FigureSink, FigureUpdate, Interp, Output, OutputSink, Value, VarInfo, fmt_g, tr, value_preview, value_text};
+use modelab_lang::{Class, Error, Figure, FigureEvent, FigureExport, FigureExporter, FigureSink, FigureUpdate, Interp, Output, OutputSink, Value, VarInfo, fmt_g, tr, value_preview, value_text};
 use serde::Serialize;
 use tokio::sync::oneshot;
 
@@ -94,6 +95,11 @@ impl FigureStore {
         self.lock().remove(&id);
     }
 
+    /// 今の revision（まだ画面に送っていなければ 0）
+    pub fn revision(&self, id: u32) -> u64 {
+        self.lock().get(&id).map_or(0, |view| view.revision)
+    }
+
     pub fn all(&self) -> Vec<FigureView> {
         self.lock().values().cloned().collect()
     }
@@ -103,13 +109,57 @@ impl FigureStore {
     }
 }
 
+/// 画面に頼んでいる、図の画像。できたら figure_exported で届く
+#[derive(Default)]
+pub struct PendingExports {
+    waiting: Mutex<HashMap<u64, mpsc::Sender<Result<Vec<u8>, String>>>>,
+    next: AtomicU64,
+}
+
+// 画面から返事がないとき、あきらめるまでの時間
+const EXPORT_TIMEOUT: Duration = Duration::from_secs(60);
+
+impl PendingExports {
+    fn lock(&self) -> std::sync::MutexGuard<'_, HashMap<u64, mpsc::Sender<Result<Vec<u8>, String>>>> {
+        self.waiting.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    /// 画面からの返事を、待っている側に渡す（もう待っていなければ捨てる）
+    pub fn finish(&self, request: u64, result: Result<Vec<u8>, String>) {
+        if let Some(sender) = self.lock().remove(&request) {
+            let _ = sender.send(result);
+        }
+    }
+
+    /// send で画面に頼み、画像ができるまで待つ。Ctrl+C で待つのをやめる
+    fn run(&self, interrupt: &AtomicBool, timeout: Duration, send: impl FnOnce(u64)) -> Result<Vec<u8>, String> {
+        let request = self.next.fetch_add(1, Ordering::Relaxed);
+        let (sender, receiver) = mpsc::channel();
+        self.lock().insert(request, sender);
+        send(request);
+        let start = Instant::now();
+        let result = loop {
+            match receiver.recv_timeout(Duration::from_millis(50)) {
+                Ok(result) => break result,
+                Err(_) if interrupt.load(Ordering::Relaxed) => break Err(String::new()),
+                Err(_) if start.elapsed() > timeout => {
+                    break Err(pick("図を画像にできませんでした（画面から返事がありません）。", "Could not create the image (no reply from the window).").to_string());
+                }
+                Err(_) => {}
+            }
+        };
+        self.lock().remove(&request);
+        result
+    }
+}
+
 pub struct Evaluated {
     pub reply: EvalReply,
     pub figures: Vec<FigureChange>,
 }
 
 enum Job {
-    Eval { code: String, sink: OutputSink, figure_sink: FigureSink, streamed: Arc<AtomicU64>, reply: oneshot::Sender<Evaluated> },
+    Eval { code: String, sink: OutputSink, figure_sink: FigureSink, exporter: FigureExporter, streamed: Arc<AtomicU64>, reply: oneshot::Sender<Evaluated> },
     Variables { reply: oneshot::Sender<Vec<VarInfo>> },
     Complete { prefix: String, reply: oneshot::Sender<Vec<String>> },
     CompletePath { token: String, dirs_only: bool, reply: oneshot::Sender<Vec<String>> },
@@ -152,6 +202,7 @@ pub struct Engine {
     // 実行中の処理を止める合図（キューを通さずに立てる）
     interrupt: Arc<AtomicBool>,
     figures: Arc<FigureStore>,
+    exports: Arc<PendingExports>,
 }
 
 fn stopped() -> String {
@@ -175,7 +226,7 @@ impl Engine {
                 }
             })
             .expect("インタプリタのスレッドを起動できません (cannot start the interpreter thread)");
-        Self { jobs, interrupt, figures: Arc::default() }
+        Self { jobs, interrupt, figures: Arc::default(), exports: Arc::default() }
     }
 
     async fn request<T>(&self, job: impl FnOnce(oneshot::Sender<T>) -> Job) -> Result<T, String> {
@@ -185,12 +236,14 @@ impl Engine {
     }
 
     /// on_output は、実行中にたまった出力を受け取る（かたまりの番号つき）。
-    /// on_figures は、実行中に drawnow や pause で描き直す図を受け取る
+    /// on_figures は、実行中に drawnow や pause で描き直す図を受け取る。
+    /// on_export は、画像にする図を受け取って画面に頼む（返事は exports の finish に渡す）
     pub async fn eval(
         &self,
         code: String,
         mut on_output: impl FnMut(usize, Vec<Output>) + Send + 'static,
         mut on_figures: impl FnMut(Vec<FigureChange>) + Send + 'static,
+        mut on_export: impl FnMut(u64, FigureExport) + Send + 'static,
     ) -> Result<Evaluated, String> {
         let streamed = Arc::new(AtomicU64::new(0));
         let counter = streamed.clone();
@@ -199,7 +252,9 @@ impl Engine {
             on_output(seq, chunk);
         });
         let figure_sink: FigureSink = Box::new(move |updates| on_figures(updates.into_iter().map(FigureChange::from).collect()));
-        self.request(|reply| Job::Eval { code, sink, figure_sink, streamed, reply }).await
+        let (exports, interrupt) = (self.exports.clone(), self.interrupt.clone());
+        let exporter: FigureExporter = Box::new(move |export| exports.run(&interrupt, EXPORT_TIMEOUT, |request| on_export(request, export)));
+        self.request(|reply| Job::Eval { code, sink, figure_sink, exporter, streamed, reply }).await
     }
 
     /// 図（JSON）の入力から出力への伝達関数を、ワークスペースの変数で数値の形にする
@@ -211,6 +266,10 @@ impl Engine {
     /// 図（JSON）をシミュレーションして、To Workspace の変数をワークスペースに入れる
     pub async fn simulate(&self, diagram: String, place: Place) -> Result<SimulationView, String> {
         self.request(|reply| Job::Simulate { diagram, place, reply }).await?
+    }
+
+    pub fn exports(&self) -> &PendingExports {
+        &self.exports
     }
 
     pub fn figure_store(&self) -> Arc<FigureStore> {
@@ -256,12 +315,14 @@ impl Engine {
 
 fn run_job(interp: &mut Interp, job: Job) {
     match job {
-        Job::Eval { code, sink, figure_sink, streamed, reply } => {
+        Job::Eval { code, sink, figure_sink, exporter, streamed, reply } => {
             interp.set_output_sink(Some(sink));
             interp.set_figure_sink(Some(figure_sink));
+            interp.set_figure_exporter(Some(exporter));
             let mut evaluated = evaluate(interp, &code);
             interp.set_output_sink(None);
             interp.set_figure_sink(None);
+            interp.set_figure_exporter(None);
             evaluated.reply.streamed = streamed.load(Ordering::SeqCst) as usize;
             let _ = reply.send(evaluated);
         }
@@ -409,5 +470,27 @@ fn diagram_numeric(interp: &mut Interp, text: &str, input: &str, target: &Signal
         Ok(g) => NumericView { tf: Some(TfView { tex: g.tex(), num: g.num.clone(), den: g.den.clone(), ts: g.ts }), problems: Vec::new(), error: None, variables },
         Err(NumericError::Blocks(problems)) => NumericView { tf: None, problems, error: None, variables },
         Err(NumericError::Failed(error)) => failed(error, variables),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn exports_wait_for_the_window() {
+        let exports = Arc::new(PendingExports::default());
+        let running = AtomicBool::new(false);
+        let window = exports.clone();
+        let done = exports.run(&running, EXPORT_TIMEOUT, |request| {
+            thread::spawn(move || window.finish(request, Ok(vec![1, 2])));
+        });
+        assert_eq!(done, Ok(vec![1, 2]));
+        // 返事がない・止められた
+        assert!(exports.run(&running, Duration::ZERO, |_| {}).unwrap_err().contains("画面から返事がありません"));
+        assert_eq!(exports.run(&AtomicBool::new(true), EXPORT_TIMEOUT, |_| {}), Err(String::new()));
+        assert!(exports.lock().is_empty());
+        // 待つのをやめた後の返事は捨てる
+        exports.finish(1, Ok(Vec::new()));
     }
 }

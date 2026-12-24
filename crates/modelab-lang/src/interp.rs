@@ -15,7 +15,7 @@ use crate::ast::{AnonFn, BinOp, Block, Expr, Function, LValue, PostOp, Program, 
 use crate::builtins::{self, Builtin};
 use crate::display::{self, Format};
 use crate::error::{Error, Location, Result, Span, bail};
-use crate::figure::{Figure, FigureEvent, Figures};
+use crate::figure::{Figure, FigureEvent, FigureExport, Figures};
 use crate::index::{self, Sub};
 use crate::ops::{self, RangeSpec};
 use crate::parser::parse;
@@ -50,6 +50,9 @@ pub enum FigureUpdate {
 
 /// 実行中の図の変化を受け取る先
 pub type FigureSink = Box<dyn FnMut(Vec<FigureUpdate>) + Send>;
+
+/// 図を画像（PNG・SVG）にする先。できるまで待ち、中身か、できなかった理由を返す
+pub type FigureExporter = Box<dyn FnMut(FigureExport) -> std::result::Result<Vec<u8>, String> + Send>;
 
 // 実行中の出力を送る間隔
 const FLUSH_INTERVAL: std::time::Duration = std::time::Duration::from_millis(50);
@@ -148,6 +151,7 @@ pub struct Interp {
     // fopen で開いたファイル
     pub(crate) open_files: builtins::io::OpenFiles,
     figure_sink: Option<FigureSink>,
+    figure_exporter: Option<FigureExporter>,
 }
 
 impl Default for Interp {
@@ -202,12 +206,29 @@ impl Interp {
             last_flush: Instant::now(),
             open_files: Default::default(),
             figure_sink: None,
+            figure_exporter: None,
         }
     }
 
     /// 実行中の図の変化を受け取る先を決める。実行の終わりに残った変化は EvalOutcome で返す
     pub fn set_figure_sink(&mut self, sink: Option<FigureSink>) {
         self.figure_sink = sink;
+    }
+
+    /// 図を画像にする先を決める（saveas・exportgraphics が使う）
+    pub fn set_figure_exporter(&mut self, exporter: Option<FigureExporter>) {
+        self.figure_exporter = exporter;
+    }
+
+    /// 図を画像にする。先に、たまった図の変化を画面に送っておく
+    pub(crate) fn export_figure(&mut self, export: FigureExport) -> Result<Vec<u8>> {
+        self.flush_figures();
+        let Some(exporter) = &mut self.figure_exporter else {
+            bail!("図を画像にできるのは、アプリの画面から実行したときだけです。", "Figures can be saved as images only when running in the app.");
+        };
+        let result = exporter(export);
+        self.check_interrupt()?;
+        result.map_err(Error::new)
     }
 
     /// drawnow: たまった出力と図の変化を、待たずに送る

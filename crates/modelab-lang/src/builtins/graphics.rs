@@ -1,9 +1,11 @@
 // 図の組み込み関数。描くのは画面側で、ここでは図のデータを変えて知らせるだけ。
 // plot の仲間（semilogx・semilogy・loglog・stem・stairs）は、hold off なら軸の書式を決め直す。
 
+use super::files::resolve_path;
+use super::io::write_atomically;
 use super::{Builtin, array, arity, count, is_text, none, one, text, texts};
 use crate::error::{Result, bail};
-use crate::figure::{Axes, FigureEvent, LineStyle, Scale, SeriesKind, parse_style, series_of};
+use crate::figure::{Axes, FigureEvent, FigureExport, ImageFormat, LineStyle, Scale, SeriesKind, parse_style, series_of};
 use crate::interp::Interp;
 use crate::value::{Array, Value};
 use crate::lang::pick;
@@ -31,6 +33,11 @@ pub(super) const TABLE: &[(&str, Builtin)] = &[
     ("clf", clf),
     ("close", close),
     ("drawnow", drawnow),
+    ("figdigits", figdigits),
+    ("xtickformat", xtickformat),
+    ("ytickformat", ytickformat),
+    ("saveas", saveas),
+    ("exportgraphics", exportgraphics),
 ];
 
 // 今の図の、今の軸を変えて、図が変わったことを知らせる
@@ -370,4 +377,156 @@ fn drawnow(interp: &mut Interp, args: Vec<Value>, _: usize) -> Result<Vec<Value>
     let _ = texts("drawnow", &args)?;
     interp.flush_figures();
     none()
+}
+
+// figdigits(n)、figdigits auto: 今の図の、目盛りの数値の有効数字（auto なら設定ファイルの値）
+fn figdigits(interp: &mut Interp, args: Vec<Value>, _: usize) -> Result<Vec<Value>> {
+    arity("figdigits", &args, 1, 1)?;
+    let digits = if is_text(&args[0]) {
+        match text(&args[0], "")?.to_lowercase().as_str() {
+            "auto" => None,
+            // figdigits 3 の形
+            word => Some(word.parse::<f64>().unwrap_or(f64::NAN)),
+        }
+    } else {
+        Some(array(&args, 0)?).map(|a| if a.numel() == 1 { a.data[0] } else { f64::NAN })
+    };
+    if digits.is_some_and(|d| !(1.0..=8.0).contains(&d) || d.fract() != 0.0) {
+        bail!("figdigits の桁数は 1 から 8 までの整数か 'auto' にしてください。", "The number of digits for figdigits must be a whole number from 1 to 8, or 'auto'.");
+    }
+    let figure = interp.figures.current();
+    figure.digits = digits.map(|d| d as u32);
+    figure.digits_set += 1;
+    let id = figure.id;
+    interp.figure_events.push(FigureEvent::Updated { id });
+    none()
+}
+
+// 数字を読み飛ばす。2 けたまでなら真（長すぎる桁数の指定で画面が固まらないように）
+fn short_number(chars: &mut std::iter::Peekable<std::str::Chars>) -> bool {
+    let mut length = 0;
+    while chars.next_if(char::is_ascii_digit).is_some() {
+        length += 1;
+    }
+    length <= 2
+}
+
+// 目盛りの書式を確かめて、printf の形にそろえる。変換（%f など）は 1 つだけ
+fn tick_format(name: &str, format: &str) -> Result<String> {
+    let full = match format.to_lowercase().as_str() {
+        "usd" => "$%,.2f",
+        "eur" => "€%,.2f",
+        "gbp" => "£%,.2f",
+        "jpy" => "¥%,d",
+        "degrees" => "%g°",
+        "percentage" => "%g%%",
+        _ => format,
+    };
+    let mut conversions = 0;
+    let mut chars = full.chars().peekable();
+    while let Some(c) = chars.next() {
+        if c != '%' || chars.next_if_eq(&'%').is_some() {
+            continue;
+        }
+        while chars.next_if(|c| "-+ 0#,".contains(*c)).is_some() {}
+        let mut valid = short_number(&mut chars);
+        if chars.next_if_eq(&'.').is_some() {
+            valid &= short_number(&mut chars);
+        }
+        if !valid || !chars.next().is_some_and(|c| "difgGeE".contains(c)) {
+            conversions = 0;
+            break;
+        }
+        conversions += 1;
+    }
+    if conversions != 1 {
+        bail!(
+            "{name} の書式「{format}」は使えません。'%.2f'、'%g'、'%d'、'%.1e' のように、数の書式を 1 つ入れてください。",
+            "Invalid format '{format}' for {name}. Use exactly one number format, such as '%.2f', '%g', '%d' or '%.1e'."
+        );
+    }
+    Ok(full.to_string())
+}
+
+// xtickformat('%.2f')、xtickformat auto。引数がなければ、今の書式を返す
+fn set_tick_format(interp: &mut Interp, name: &str, args: &[Value], field: fn(&mut Axes) -> &mut Option<String>) -> Result<Vec<Value>> {
+    arity(name, args, 0, 1)?;
+    let Some(arg) = args.first() else {
+        let current = field(interp.figures.current().current_axes_mut()).clone();
+        return one(Array::text(&current.unwrap_or_else(|| "%g".into())));
+    };
+    let format = text(arg, &tr!("{name} の書式", "the format in {name}"))?;
+    let format = if format.eq_ignore_ascii_case("auto") { None } else { Some(tick_format(name, &format)?) };
+    with_axes(interp, |axes| {
+        *field(axes) = format;
+        Ok(())
+    })?;
+    none()
+}
+
+fn xtickformat(interp: &mut Interp, args: Vec<Value>, _: usize) -> Result<Vec<Value>> {
+    set_tick_format(interp, "xtickformat", &args, |axes| &mut axes.xtick_format)
+}
+
+fn ytickformat(interp: &mut Interp, args: Vec<Value>, _: usize) -> Result<Vec<Value>> {
+    set_tick_format(interp, "ytickformat", &args, |axes| &mut axes.ytick_format)
+}
+
+const DEFAULT_RESOLUTION: f64 = 150.0;
+
+// 図 number を画像にして、file に書く。形式は format、なければ拡張子で決める
+fn write_image(interp: &mut Interp, name: &str, number: &Value, file: &Value, format: Option<String>, resolution: f64) -> Result<Vec<Value>> {
+    let id = if is_text(number) {
+        bail!("{name} の 1 つ目の引数は図にしてください（{name}(gcf, 'a.png') など）。", "The first argument of {name} must be a figure (such as {name}(gcf, 'a.png')).")
+    } else {
+        figure_number(number)?
+    };
+    let file = text(file, pick("ファイルの名前", "the file name"))?;
+    let mut path = resolve_path(interp, &file);
+    let extension = path.extension().map(|e| e.to_string_lossy().into_owned());
+    let kind = format.clone().or_else(|| extension.clone()).unwrap_or_default();
+    let image = match kind.to_lowercase().as_str() {
+        "png" => ImageFormat::Png,
+        "svg" => ImageFormat::Svg,
+        "" => bail!("{name} のファイルの名前には .png か .svg を付けてください。", "Add .png or .svg to the file name for {name}."),
+        other => bail!("{name} で「{other}」の形式には保存できません（png か svg）。", "{name} cannot save in the '{other}' format (png or svg)."),
+    };
+    if extension.is_none() {
+        path.set_extension(kind.to_lowercase());
+    }
+    let Some(figure) = interp.figures.get(id).cloned() else {
+        bail!("図 {id} がありません。", "Figure {id} does not exist.");
+    };
+    let bytes = interp.export_figure(FigureExport { figure, format: image, resolution })?;
+    write_atomically(&path, &bytes)?;
+    none()
+}
+
+// saveas(fig, 'a.png')、saveas(fig, 'a', 'png')
+fn saveas(interp: &mut Interp, args: Vec<Value>, _: usize) -> Result<Vec<Value>> {
+    arity("saveas", &args, 2, 3)?;
+    let format = args.get(2).map(|a| text(a, pick("saveas の形式", "the format for saveas"))).transpose()?;
+    write_image(interp, "saveas", &args[0], &args[1], format, DEFAULT_RESOLUTION)
+}
+
+// exportgraphics(fig, 'a.png', 'Resolution', 300)
+fn exportgraphics(interp: &mut Interp, args: Vec<Value>, _: usize) -> Result<Vec<Value>> {
+    arity("exportgraphics", &args, 2, usize::MAX)?;
+    let mut resolution = DEFAULT_RESOLUTION;
+    for pair in args[2..].chunks(2) {
+        let option = text(&pair[0], pick("exportgraphics の設定の名前", "the option name for exportgraphics"))?;
+        let [_, value] = pair else {
+            bail!("exportgraphics の「{option}」に値がありません。", "The option '{option}' for exportgraphics has no value.");
+        };
+        if option.eq_ignore_ascii_case("resolution") {
+            let a = value.array()?;
+            if a.numel() != 1 || is_text(value) || !(10.0..=1200.0).contains(&a.data[0]) {
+                bail!("exportgraphics の Resolution は 10 から 1200 までの数にしてください。", "Resolution for exportgraphics must be a number from 10 to 1200.");
+            }
+            resolution = a.data[0];
+        } else {
+            interp.warn(tr!("exportgraphics の「{option}」はまだ使えないので、無視しました。", "Ignored the option '{option}' for exportgraphics: it is not supported yet."));
+        }
+    }
+    write_image(interp, "exportgraphics", &args[0], &args[1], None, resolution)
 }

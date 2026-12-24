@@ -118,4 +118,4 @@
 
 - 印の形は丸だけ（'x'・'+'・'s' なども丸で描く）
 - axis equal・axis square、文字の TeX（'\omega' など）、凡例の位置の指定
-- 図の保存を言語から行う saveas・print・exportgraphics（描くのが画面側なので、フェーズ 2 以降で考える）
+- 図の保存を言語から行う saveas・print・exportgraphics（描くのが画面側なので、フェーズ 2 以降で考える。saveas と exportgraphics は 2026-12-25 に足した）

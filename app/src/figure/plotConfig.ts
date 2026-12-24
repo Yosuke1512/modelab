@@ -6,7 +6,7 @@
 import uPlot from "uplot";
 import type { Axes, LineStyle } from "../backend";
 import { degreeTicks, equalRanges } from "./extras";
-import { DEFAULT_DIGITS, linearTicks, multiples, TICK_STEPS, tickLabels } from "./ticks";
+import { DEFAULT_DIGITS, formatValue, linearTicks, multiples, TICK_STEPS, tickLabels } from "./ticks";
 import { MARKER_RADIUS, markerPaths, markerShape } from "./markers";
 
 // MATLAB の既定の色の順番
@@ -96,6 +96,14 @@ export function dataRange(axes: Axes, y: boolean): [number, number] {
   return [lo, hi];
 }
 
+/** 拡大していないときに画面に出る範囲。横はデータの幅いっぱい、縦は少し余白を取る（uPlot と同じ） */
+export function defaultRange(axes: Axes): { x: [number, number]; y: [number, number] } {
+  const [x, y] = [dataRange(axes, false), dataRange(axes, true)];
+  if (axes.ylim || axes.equal) return { x, y };
+  const padded = axes.yscale === "log" ? uPlot.rangeLog(y[0], y[1], 10, true) : uPlot.rangeNum(y[0], y[1], 0.1, true);
+  return { x, y: [padded[0] ?? y[0], padded[1] ?? y[1]] };
+}
+
 export type PlotConfig = { options: uPlot.Options; data: uPlot.AlignedData; mode: 1 | 2 };
 
 const TICK_FONT = '12px system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, "Noto Sans", sans-serif';
@@ -164,6 +172,9 @@ export function plotConfig(axes: Axes, width: number, height: number, digits: ()
   }
   const grid = { show: axes.grid, stroke: "#e5e5e5", width: 1 };
 
+  // 目盛りの数値の書式（横、縦）。対数の軸でも、書式があればそれで書く
+  const formats = [axes.xtickFormat, axes.ytickFormat];
+  const formatted = (format: string | null): uPlot.Axis => (format ? { values: (_u, splits) => splits.map((v) => (v == null ? "" : formatValue(format, v))) } : {});
   // 数の軸（対数でない軸）の目盛りと数値
   // scales10 は、軸の端にまとめて書く「×10ᵏ」（横、縦）。目盛りの数値を作るたびに変わる
   const scales10 = ["", ""];
@@ -172,17 +183,20 @@ export function plotConfig(axes: Axes, width: number, height: number, digits: ()
     incrs: () => TICK_STEPS,
     splits: (_u, _i, min, max, step) => multiples(min, max, step),
     values: (_u, splits, axis) => {
-      const { labels, scale } = tickLabels(splits, digits());
+      const { labels, scale } = tickLabels(splits, digits(), formats[axis]);
       scales10[axis] = scale;
       return labels;
     },
   };
 
-  const xLabelWidth = (u: uPlot, min: number, max: number) => labelWidth(u, tickLabels(linearTicks(min, max), digits()).labels);
+  const xLabelWidth = (u: uPlot, min: number, max: number) => labelWidth(u, tickLabels(linearTicks(min, max), digits(), axes.xtickFormat).labels);
   // 横軸の右端の数値（中央ぞろえ）が切れないように、右を空ける
   const rightPadding = (u: uPlot) => {
     const { min, max } = u.scales.x;
-    return logX || min == null || max == null ? 16 : Math.max(16, Math.ceil(xLabelWidth(u, min, max) / 2) + 4);
+    if (min == null || max == null) return 16;
+    // 対数の軸の数値は、書式がなければ短い（0.01、100 など）
+    const width = !logX ? xLabelWidth(u, min, max) : axes.xtickFormat ? labelWidth(u, [min, max].map((v) => formatValue(axes.xtickFormat!, v))) : 0;
+    return Math.max(16, Math.ceil(width / 2) + 4);
   };
 
   const options: uPlot.Options = {
@@ -204,7 +218,7 @@ export function plotConfig(axes: Axes, width: number, height: number, digits: ()
         grid,
         ticks: { stroke: "#999", width: 1, size: 5 },
         // 隣の数値と重ならないように、長いときは目盛りの間を空ける
-        ...(logX ? {} : { ...numeric, space: (u: uPlot, _i: number, min: number, max: number) => Math.max(50, xLabelWidth(u, min, max) + 16) }),
+        ...(logX ? formatted(axes.xtickFormat) : { ...numeric, space: (u: uPlot, _i: number, min: number, max: number) => Math.max(50, xLabelWidth(u, min, max) + 16) }),
       },
       {
         label: axes.ylabel || undefined,
@@ -220,7 +234,7 @@ export function plotConfig(axes: Axes, width: number, height: number, digits: ()
           const now = (u.axes[i] as { _size?: number })._size ?? 0;
           return cycle > 1 ? Math.max(needed, now) : needed;
         },
-        ...(logY ? {} : numeric),
+        ...(logY ? formatted(axes.ytickFormat) : numeric),
         // 角度向きの目盛り（ボード線図の位相）
         ...(axes.ytickDegrees && !logY ? { splits: (_u: uPlot, _i: number, min: number, max: number) => degreeTicks(min, max) } : {}),
       },

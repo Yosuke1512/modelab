@@ -41,7 +41,7 @@ fn is_mat(path: &Path) -> bool {
     path.extension().is_some_and(|e| e.eq_ignore_ascii_case("mat"))
 }
 
-fn write_atomically(path: &Path, bytes: &[u8]) -> Result<()> {
+pub(super) fn write_atomically(path: &Path, bytes: &[u8]) -> Result<()> {
     let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
     let temp = path.with_file_name(format!(".{name}.modelab-tmp"));
     std::fs::write(&temp, bytes).or_else(|e| bail!("ファイル「{}」に書けません: {e}", "Cannot write the file '{}': {e}", path.display()))?;

@@ -1286,6 +1286,41 @@ Redraw figures while code is running (for animations and so on)
   drawnow
 See also: pause, plot
 
+## figdigits
+Significant digits of the axis numbers in the current figure
+  figdigits(n)     use n digits (1 to 8)
+  figdigits auto   go back to digits under [plot] in the settings file
+  More digits are shown when ticks would look the same
+See also: xtickformat, ytickformat
+
+## xtickformat
+Format of the x-axis numbers
+  xtickformat('%.2f')   2 decimal places (%d, %g, %e, %,.0f and so on also work)
+  xtickformat('%g kg')  add text such as a unit
+  xtickformat auto      go back to the default (plot also resets it)
+  usd, eur, gbp, jpy, degrees and percentage also work
+See also: ytickformat, figdigits
+
+## ytickformat
+Format of the y-axis numbers (written the same way as for xtickformat)
+  ytickformat('%.2f')
+  ytickformat auto
+See also: xtickformat, figdigits
+
+## saveas
+Save a figure as an image file (PNG or SVG)
+  saveas(gcf, 'a.png')      the current figure
+  saveas(2, 'a.svg')        figure 2
+  saveas(gcf, 'a', 'png')   give the format
+  The size is 800×600, and PNG uses 150 dpi. An existing file is overwritten
+See also: exportgraphics, gcf, save
+
+## exportgraphics
+Save a figure as an image file. The PNG resolution can be set
+  exportgraphics(gcf, 'a.png')
+  exportgraphics(gcf, 'a.png', 'Resolution', 300)
+See also: saveas, gcf
+
 # Control: transfer functions
 
 ## tf

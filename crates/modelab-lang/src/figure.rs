@@ -18,6 +18,27 @@ pub struct Figure {
     pub axes: Vec<Axes>,
     // 今の軸（axes の添字）
     pub current: usize,
+    // 目盛りの数値の有効数字（figdigits。None なら設定ファイルの値）
+    pub digits: Option<u32>,
+    // figdigits を実行した回数。画面のツールバーで選んだ桁数より、後から実行した figdigits を優先するのに使う
+    pub digits_set: u32,
+}
+
+/// 画像の形式（saveas・exportgraphics）
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum ImageFormat {
+    Png,
+    Svg,
+}
+
+/// 図を画像にする依頼。描くのは画面側
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct FigureExport {
+    pub figure: Figure,
+    pub format: ImageFormat,
+    // PNG の解像度 [dpi]
+    pub resolution: f64,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -50,6 +71,9 @@ pub struct Axes {
     pub xlink: Option<u32>,
     // 縦軸の目盛りを角度向き（15・30・45・90・180° の倍数）にする（ボード線図の位相）
     pub ytick_degrees: bool,
+    // 目盛りの数値の書式（xtickformat・ytickformat。'%.2f' など）
+    pub xtick_format: Option<String>,
+    pub ytick_format: Option<String>,
     // 縦と横の 1 目盛りの長さをそろえる（axis equal。ナイキスト線図、極と零点）
     pub equal: bool,
     // 特性値の点（ステップ応答の最大値・立ち上がり・整定・定常値）。図のウィンドウの「特性値」で出し入れする
@@ -82,6 +106,8 @@ impl Axes {
             ylim: None,
             xlink: None,
             ytick_degrees: false,
+            xtick_format: None,
+            ytick_format: None,
             equal: false,
             marks: Vec::new(),
         }
@@ -205,7 +231,7 @@ impl FigureEvent {
 
 impl Figure {
     fn new(id: u32) -> Self {
-        Self { id, rows: 1, cols: 1, axes: vec![Axes::new(1)], current: 0 }
+        Self { id, rows: 1, cols: 1, axes: vec![Axes::new(1)], current: 0, digits: None, digits_set: 0 }
     }
 
     pub fn current_axes(&self) -> &Axes {
@@ -244,7 +270,8 @@ impl Figure {
 
     /// clf: 図を空にする
     pub fn clear(&mut self) {
-        *self = Self::new(self.id);
+        let digits_set = self.digits_set + 1;
+        *self = Self { digits_set, ..Self::new(self.id) };
     }
 }
 

@@ -2,6 +2,7 @@
 
 import { listen } from "@tauri-apps/api/event";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { listenFigureExports } from "./exportRequests";
 import { closeFigure, listFigures, type FigureView } from "../backend";
 
 export type Figures = ReadonlyMap<number, FigureView>;
@@ -48,6 +49,8 @@ export function useFigures(handlers: Handlers) {
       void closed.then((off) => off());
     };
   }, []);
+
+  useEffect(listenFigureExports, []);
 
   // 手で閉じたら、インタプリタからも図を消す（次の plot は新しい図に描く）
   const close = useCallback((id: number) => {

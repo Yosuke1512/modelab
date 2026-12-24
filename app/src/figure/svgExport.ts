@@ -5,8 +5,8 @@ import type { Axes, Figure } from "../backend";
 import { decadeExponents, formatDecade } from "../diagram/ui/charts/scale";
 import { MARKER_RADIUS, markerShape, markerSvg } from "./markers";
 import { degreeTicks, equalRanges, marksSvg } from "./extras";
-import { DEFAULT_DIGITS, linearTicks, tickLabels } from "./ticks";
-import { colorOf, DASHES, dataRange, seriesLabel } from "./plotConfig";
+import { DEFAULT_DIGITS, formatValue, linearTicks, tickLabels } from "./ticks";
+import { colorOf, DASHES, defaultRange, seriesLabel } from "./plotConfig";
 
 export type AxesRange = { x: [number, number]; y: [number, number] };
 
@@ -28,12 +28,12 @@ function renderAxes(axes: Axes, given: AxesRange, left: number, top: number, wid
   const logY = axes.yscale === "log";
   const yTicksOf = (min: number, max: number) =>
     logY ? decadeExponents(min, max).map((k) => 10 ** k) : axes.ytickDegrees ? degreeTicks(min, max) : linearTicks(min, max);
-  const labelsOf = (ticks: number[], log: boolean) => (log ? { labels: ticks.map((v) => formatDecade(Math.round(Math.log10(v)))), scale: "" } : tickLabels(ticks, digits));
+  const labelsOf = (ticks: number[], log: boolean, format: string | null) => (log ? { labels: ticks.map((v) => (format ? formatValue(format, v) : formatDecade(Math.round(Math.log10(v))))), scale: "" } : tickLabels(ticks, digits, format));
   // 縦軸の数値が長ければ、その分だけ左を空ける
-  const yNumbers = labelsOf(yTicksOf(given.y[0], given.y[1]), logY);
+  const yNumbers = labelsOf(yTicksOf(given.y[0], given.y[1]), logY, axes.ytickFormat);
   const longest = Math.max(0, ...yNumbers.labels.map((s) => s.length));
   // 横軸の右端の数値（中央ぞろえ）が切れないように、右を空ける
-  const xNumbers = logX ? { labels: [], scale: "" } : tickLabels(linearTicks(given.x[0], given.x[1]), digits);
+  const xNumbers = logX ? { labels: axes.xtickFormat ? given.x.map((v) => formatValue(axes.xtickFormat!, v)) : [], scale: "" } : tickLabels(linearTicks(given.x[0], given.x[1]), digits, axes.xtickFormat);
   const longestX = Math.max(0, ...xNumbers.labels.map((s) => s.length));
   const margin = { left: Math.max(64, Math.ceil(longest * 7) + 8 + (axes.ylabel ? 24 : 4)), right: Math.max(16, Math.ceil(longestX * 3.5) + 4), top: axes.title ? 30 : yNumbers.scale ? 20 : 12, bottom: axes.xlabel ? 46 : xNumbers.scale ? 42 : 30 };
   const x0 = left + margin.left;
@@ -53,8 +53,8 @@ function renderAxes(axes: Axes, given: AxesRange, left: number, top: number, wid
   // 目盛り（対数の軸は 10 のべき乗）
   const xTicks = logX ? decadeExponents(range.x[0], range.x[1]).map((k) => 10 ** k) : linearTicks(range.x[0], range.x[1]);
   const yTicks = yTicksOf(range.y[0], range.y[1]);
-  const { labels: xLabels, scale: xScale } = labelsOf(xTicks, logX);
-  const { labels: yLabels, scale: yScale } = labelsOf(yTicks, logY);
+  const { labels: xLabels, scale: xScale } = labelsOf(xTicks, logX, axes.xtickFormat);
+  const { labels: yLabels, scale: yScale } = labelsOf(yTicks, logY, axes.ytickFormat);
   // 「×10ᵏ」は、縦軸は上の端、横軸は右の端の下に 1 度だけ書く
   if (yScale) out.push(`<text x="${x0}" y="${y0 - 6}">${yScale}</text>`);
   if (xScale) out.push(`<text x="${x0 + w}" y="${y0 + h + 36}" text-anchor="end">${xScale}</text>`);
@@ -139,14 +139,14 @@ function renderAxes(axes: Axes, given: AxesRange, left: number, top: number, wid
   return out.join("\n");
 }
 
-/** 図全体の SVG。ranges は軸ごとの今の範囲（なければデータの範囲）。showMarks は特性値の点を描くか、digits は目盛りの数値の有効数字 */
+/** 図全体の SVG。ranges は軸ごとの今の範囲（なければ、拡大していないときの範囲）。showMarks は特性値の点を描くか、digits は目盛りの数値の有効数字 */
 export function figureToSvg(figure: Figure, ranges: (AxesRange | undefined)[], width = 800, height = 600, showMarks = false, digits = DEFAULT_DIGITS) {
   const cellW = width / figure.cols;
   const cellH = height / figure.rows;
   const parts = figure.axes.map((axes, i) => {
     const row = Math.floor((axes.position - 1) / figure.cols);
     const col = (axes.position - 1) % figure.cols;
-    const range = ranges[i] ?? { x: dataRange(axes, false), y: dataRange(axes, true) };
+    const range = ranges[i] ?? defaultRange(axes);
     return renderAxes(axes, range, col * cellW, row * cellH, cellW, cellH, `clip-${figure.id}-${i}`, showMarks, digits);
   });
   const svg = [

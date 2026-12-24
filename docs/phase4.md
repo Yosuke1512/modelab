@@ -228,3 +228,11 @@
 - 数の軸の目盛りの数値を、いちばん大きい目盛りが指定の有効数字（既定は 2 桁）になるように、小数点以下の桁をそろえて書く（`figure/ticks.ts`）。目盛りを区別できないときは、足りる分だけ桁を増やす。10 万以上か 0.001 未満の軸は、`×10⁵` を軸の端（縦軸は上、横軸は右下）に 1 度だけ書く
 - 既定は設定ファイルの `[plot]` の `digits`、図ごとには図のツールバーの「有効数字」で変える。SVG・PNG にも同じ桁で書く。対数の軸（10 のべき乗）と、カーソルの位置の値（4 桁）は変えない
 - 目盛りの間隔は 1・2・5 × 10^k だけにした（2.5 刻みは 12.5 のように桁が増えるため）
+
+## 図のコマンド: figdigits・xtickformat・ytickformat・saveas・exportgraphics（v0.2.0 のあと）
+
+- `figdigits` は図の `digits` を決める。ツールバーの「有効数字」とは、後から決めた方を使う（`digitsSet` が figdigits の回数。`exportRequests.ts` の `figureDigits`）
+- 書式の確認は Rust（`tick_format`）、書くのは画面側（`ticks.ts` の `formatValue`。coreutils の `printf` と比べたテストがある）
+- `saveas`・`exportgraphics` は、実行の途中で画面に描いてもらう。Rust が `figure-export` を送って待ち、画面が `figure_exported` で画像を返し、Rust がファイルに書く。そのため、書けないときのエラーが出て、次の文ではもうファイルがある。Ctrl+C で待つのをやめ、60 秒返事がなければエラーにする
+- 図のタブが開いていて、その後で図が変わっていなければ、拡大した範囲と「特性値」の点も画像に入る
+- 拡大していない図の範囲は、縦に少し余白を取る（`defaultRange`。uPlot と同じ計算）

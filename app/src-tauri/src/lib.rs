@@ -12,10 +12,19 @@ use std::sync::{Arc, Mutex};
 use engine::{Engine, EvalReply, FigureChange, FigureStore, FigureView, NumericView, SimulationView, VariableSlice};
 use modelab_lang::diagram::{Derivation, Place, SignalRef};
 use modelab_lang::lang::{self, Lang};
-use modelab_lang::{Output, Tf, VarInfo, analysis, tr};
+use modelab_lang::{FigureExport, Output, Tf, VarInfo, analysis, tr};
 use serde::{Deserialize, Serialize};
 use tauri::ipc::Channel;
 use tauri::{AppHandle, Emitter, Manager, State, WindowEvent};
+
+/// 画面に頼む、図の画像。revision が画面の図と同じなら、画面で見えている範囲で描く
+#[derive(Clone, Serialize)]
+struct ExportRequest {
+    request: u64,
+    revision: u64,
+    #[serde(flatten)]
+    export: FigureExport,
+}
 
 /// 実行中に送る出力のかたまり。seq は 0 から順に増える
 #[derive(Clone, Serialize)]
@@ -28,6 +37,8 @@ struct OutputChunk {
 async fn eval(code: String, output: Channel<OutputChunk>, engine: State<'_, Engine>, app: AppHandle) -> Result<EvalReply, String> {
     let store = engine.figure_store();
     let figure_app = app.clone();
+    let export_store = store.clone();
+    let export_app = app.clone();
     let evaluated = engine
         .eval(
             code,
@@ -39,6 +50,11 @@ async fn eval(code: String, output: Channel<OutputChunk>, engine: State<'_, Engi
                 for change in changes {
                     let _ = apply_figure_change(&figure_app, &store, change);
                 }
+            },
+            // saveas・exportgraphics: 画面に描いてもらう（できたら figure_exported で返る）
+            move |request, export| {
+                let revision = export_store.revision(export.figure.id);
+                let _ = export_app.emit_to("main", "figure-export", ExportRequest { request, revision, export });
             },
         )
         .await?;
@@ -158,6 +174,12 @@ fn list_figures(engine: State<'_, Engine>) -> Vec<FigureView> {
     engine.figure_store().all()
 }
 
+/// 頼まれた図の画像ができた（できなければ error に理由）
+#[tauri::command]
+fn figure_exported(request: u64, bytes: Option<Vec<u8>>, error: Option<String>, engine: State<'_, Engine>) {
+    engine.exports().finish(request, bytes.ok_or_else(|| error.unwrap_or_default()));
+}
+
 /// 図を手で閉じた
 #[tauri::command]
 fn close_figure(id: u32, engine: State<'_, Engine>) {
@@ -272,6 +294,7 @@ pub fn run() {
             set_cwd,
             list_figures,
             close_figure,
+            figure_exported,
             set_language,
             take_startup_files,
             open_samples,
