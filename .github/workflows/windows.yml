@@ -86,6 +86,8 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           draft: true
+          # 0.x の間は Pre-release として出す
+          prerelease: ${{ startsWith(github.ref_name, 'v0.') }}
           name: modelab ${{ github.ref_name }}
           body_path: docs/releases/${{ github.ref_name }}.md
           files: target/release/bundle/nsis/*-setup.exe
