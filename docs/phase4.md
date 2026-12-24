@@ -146,3 +146,7 @@
 - 何を補うかは `app/src/console/complete.ts`（今の文、文字列の中か、コマンド形式か）、ファイル・フォルダの候補は `Interp::path_completions`（Tauri のコマンド `complete_path`）。候補が複数なら共通の部分まで補い、最後の `/` の後ろの名前だけを並べる
 - フォルダの後ろの区切りは、打った区切りに合わせる（Windows で `C:\Users\yo` → `C:\Users\yosuk\`。`/` で打てば `/`）。Windows 版で試して、`\` と `/` が混ざるのに気づいた
 - テスト: `complete.test.ts`、`tests/files.rs` の `path_completions`（`\` の区切りは Windows だけ）
+
+## v0.1.2 のリリース
+
+- v0.1.1 のあとの、コンソールの操作を Linux のシェルに近づけた変更（Tab でファイルとフォルダの名前を補う、`exit`・`quit`、`cd`）をまとめた版（リリースノートは `docs/releases/v0.1.2.md`）。チュートリアルの Tab の説明にも、ファイルとフォルダを足した
