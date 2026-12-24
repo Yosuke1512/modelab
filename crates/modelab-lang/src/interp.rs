@@ -267,6 +267,39 @@ impl Interp {
         names.into_iter().collect()
     }
 
+    /// パスの補完の候補（Linux のシェルと同じく、token の最後の / の後ろで始まるファイル・フォルダの名前。token の前の部分を付けて返す）。
+    /// フォルダには「/」を付ける。「.」で始まる名前は、token の名前も「.」で始まるときだけ。dirs_only ならフォルダだけ
+    pub fn path_completions(&self, token: &str, dirs_only: bool) -> Vec<String> {
+        // ~ だけなら ~/ にする
+        if token == "~" {
+            return vec!["~/".into()];
+        }
+        let (dir_part, base) = match token.rfind(['/', '\\']) {
+            Some(i) => (&token[..=i], &token[i + 1..]),
+            None => ("", token),
+        };
+        let dir = if dir_part.is_empty() { self.cwd.clone() } else { builtins::resolve_path(self, dir_part) };
+        let Ok(entries) = std::fs::read_dir(&dir) else { return Vec::new() };
+        // Windows のファイル名は大文字と小文字を区別しない
+        let matches = |name: &str| if cfg!(windows) { name.to_lowercase().starts_with(&base.to_lowercase()) } else { name.starts_with(base) };
+        let mut names: Vec<String> = entries
+            .flatten()
+            .filter_map(|entry| {
+                let name = entry.file_name().to_string_lossy().into_owned();
+                if !matches(&name) || (name.starts_with('.') && !base.starts_with('.')) {
+                    return None;
+                }
+                let is_dir = entry.path().is_dir();
+                if dirs_only && !is_dir {
+                    return None;
+                }
+                Some(format!("{dir_part}{name}{}", if is_dir { "/" } else { "" }))
+            })
+            .collect();
+        names.sort();
+        names
+    }
+
     /// 実行を止める合図。ほかのスレッドから true にすると、実行中の処理を中断する
     pub fn interrupt_flag(&self) -> Arc<AtomicBool> {
         self.cancel.clone()

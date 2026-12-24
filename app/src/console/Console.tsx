@@ -3,9 +3,10 @@
 // エディタなどからの実行（run）も、ここで順に実行して結果を出す。
 
 import { useImperativeHandle, useLayoutEffect, useRef, useState, type KeyboardEvent, type Ref } from "react";
-import { complete, evaluate, interrupt, type ErrorLocation, type EvalError, type EvalReply, type OutputItem } from "../backend";
+import { complete, completePath, evaluate, interrupt, type ErrorLocation, type EvalError, type EvalReply, type OutputItem } from "../backend";
 import { StreamAssembler } from "./stream";
 import { tr, useLang } from "../i18n";
+import { completionContext } from "./complete";
 
 type Entry =
   | { id: number; kind: "input" | "text" | "warning" | "hint"; text: string }
@@ -195,23 +196,26 @@ export function Console({ ref, onReply, onOpenLocation }: Props) {
     return h[i];
   };
 
-  // Tab: カーソルの前の名前を補う。候補が複数なら、共通の部分まで補って候補を並べる
+  // Tab: カーソルの前の名前を補う。コマンドの引数（cd Doc）と文字列の中（load('da）は、ファイル・フォルダの名前を補う（console/complete.ts）。
+  // 候補が複数なら、共通の部分まで補って候補を並べる（パスは、最後の / の後ろの名前だけを並べる）
   const completeAtCursor = async (target: HTMLTextAreaElement) => {
     const caret = target.selectionStart;
     const before = input.slice(0, caret);
-    const prefix = /[A-Za-z_]\w*$/.exec(before)?.[0];
-    if (!prefix) return;
-    const candidates = await complete(prefix);
+    const context = completionContext(before);
+    if (!context) return;
+    const typed = context.kind === "name" ? context.prefix : context.token;
+    const candidates = context.kind === "name" ? await complete(context.prefix) : await completePath(context.token, context.dirsOnly);
     if (candidates.length === 0) return;
     const common = candidates.length === 1 ? candidates[0] : commonPrefix(candidates);
-    if (common.length > prefix.length) {
-      const next = before.slice(0, caret - prefix.length) + common + input.slice(caret);
+    if (common.length > typed.length) {
+      const next = before.slice(0, caret - typed.length) + common + input.slice(caret);
       setInput(next);
-      const position = caret - prefix.length + common.length;
+      const position = caret - typed.length + common.length;
       requestAnimationFrame(() => target.setSelectionRange(position, position));
     }
     if (candidates.length > 1) {
-      const shown = candidates.slice(0, MAX_CANDIDATES).join("  ");
+      const dirLength = context.kind === "path" ? typed.search(/[^/\\]*$/) : 0;
+      const shown = candidates.slice(0, MAX_CANDIDATES).map((c) => c.slice(dirLength)).join("  ");
       const more = candidates.length > MAX_CANDIDATES ? tr(`  …（ほか ${candidates.length - MAX_CANDIDATES} 個）`, `  … (${candidates.length - MAX_CANDIDATES} more)`) : "";
       append([{ id: newId(), kind: "hint", text: `${shown}${more}\n` }]);
     }

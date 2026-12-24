@@ -216,3 +216,29 @@ fn cd_like_the_shell() {
     }
     std::fs::remove_dir_all(&base).unwrap();
 }
+
+// コンソールの Tab のパスの補完（Linux のシェルと同じく、フォルダには / を付け、「.」で始まる名前は「.」を打ったときだけ）
+#[test]
+fn path_completions() {
+    let base = std::env::temp_dir().join(format!("modelab-complete-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&base);
+    for dir in ["Documents", "Downloads", "sub"] {
+        std::fs::create_dir_all(base.join(dir)).unwrap();
+    }
+    for file in ["data.csv", ".hidden", "sub/inner.m"] {
+        std::fs::write(base.join(file), "").unwrap();
+    }
+    let mut interp = Interp::new();
+    interp.set_cwd(&base).unwrap();
+    assert_eq!(interp.path_completions("", false), ["Documents/", "Downloads/", "data.csv", "sub/"]);
+    assert_eq!(interp.path_completions("Do", true), ["Documents/", "Downloads/"]);
+    assert_eq!(interp.path_completions("da", false), ["data.csv"]);
+    assert!(interp.path_completions("da", true).is_empty());
+    assert_eq!(interp.path_completions("sub/in", false), ["sub/inner.m"]);
+    assert_eq!(interp.path_completions(".h", false), [".hidden"]);
+    assert_eq!(interp.path_completions("~", true), ["~/"]);
+    interp.set_cwd(base.join("sub")).unwrap();
+    assert_eq!(interp.path_completions("../Doc", true), ["../Documents/"]);
+    assert!(interp.path_completions("nosuch/x", false).is_empty());
+    std::fs::remove_dir_all(&base).unwrap();
+}

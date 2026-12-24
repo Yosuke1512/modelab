@@ -139,3 +139,9 @@
 - 値を受けるときは MATLAB と同じ（`p = cd` は今のフォルダでフォルダは変えない、`old = cd(フォルダ)` は移る前のフォルダ）
 - コマンド形式: 名前・空白のあとの演算子の後ろが文の終わりまで空白だけなら、式としては必ず誤りなので、コマンドの引数として読む（`cd -` は `cd('-')`。前は `cd - …` の式として読んでエラーになった）
 - テスト: `tests/files.rs` の `cd_like_the_shell`、字句解析の `command_syntax`
+
+## コンソールの Tab の補完でファイルとフォルダを補う（v0.1.1 のあと）
+
+- 前は関数・変数・スクリプトの名前だけを補っていた。コマンド形式の引数（`cd Doc` → `cd Documents/`、`open sa`、`run ../les`）と、文字列の中（`load('da`）では、ファイル・フォルダの名前を補う（Linux のシェルと同じく、フォルダには `/` を付け、`.` で始まる名前は `.` を打ったときだけ。`~/`、`../` から始めてよい。Windows は大文字と小文字を区別しない）。`cd`・`addpath`・`rmpath` はフォルダだけ。`help`・`doc`・`clear`・`exist` の引数は名前を補う
+- 何を補うかは `app/src/console/complete.ts`（今の文、文字列の中か、コマンド形式か）、ファイル・フォルダの候補は `Interp::path_completions`（Tauri のコマンド `complete_path`）。候補が複数なら共通の部分まで補い、最後の `/` の後ろの名前だけを並べる
+- テスト: `complete.test.ts`、`tests/files.rs` の `path_completions`

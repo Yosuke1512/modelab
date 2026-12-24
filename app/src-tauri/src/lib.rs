@@ -121,6 +121,12 @@ async fn complete(prefix: String, engine: State<'_, Engine>) -> Result<Vec<Strin
     engine.complete(prefix).await
 }
 
+/// パスの補完（コンソールの Tab。cd Doc → cd Documents/）
+#[tauri::command]
+async fn complete_path(token: String, dirs_only: bool, engine: State<'_, Engine>) -> Result<Vec<String>, String> {
+    engine.complete_path(token, dirs_only).await
+}
+
 #[tauri::command]
 async fn variable_slice(
     name: String,
@@ -279,6 +285,7 @@ pub fn run() {
             interrupt,
             variables,
             complete,
+            complete_path,
             variable_slice,
             get_cwd,
             set_cwd,

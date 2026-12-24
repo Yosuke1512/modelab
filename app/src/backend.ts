@@ -86,6 +86,8 @@ export function evaluate(code: string, onChunk: (chunk: OutputChunk) => void = (
 export const interrupt = () => invoke<void>("interrupt");
 export const listVariables = () => invoke<VarInfo[]>("variables");
 export const complete = (prefix: string) => invoke<string[]>("complete", { prefix });
+/** パスの補完の候補（token の最後の / の後ろで始まるファイル・フォルダ。フォルダには / が付く） */
+export const completePath = (token: string, dirsOnly: boolean) => invoke<string[]>("complete_path", { token, dirsOnly });
 export const variableSlice = (name: string, row: number, col: number, rows: number, cols: number) =>
   invoke<VariableSlice | null>("variable_slice", { name, row, col, rows, cols });
 export const getCwd = () => invoke<string>("get_cwd");

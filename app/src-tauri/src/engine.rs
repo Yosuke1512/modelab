@@ -110,6 +110,7 @@ enum Job {
     Eval { code: String, sink: OutputSink, figure_sink: FigureSink, streamed: Arc<AtomicU64>, reply: oneshot::Sender<Evaluated> },
     Variables { reply: oneshot::Sender<Vec<VarInfo>> },
     Complete { prefix: String, reply: oneshot::Sender<Vec<String>> },
+    CompletePath { token: String, dirs_only: bool, reply: oneshot::Sender<Vec<String>> },
     Slice { name: String, row: usize, col: usize, rows: usize, cols: usize, reply: oneshot::Sender<Option<VariableSlice>> },
     SetCwd { path: String, reply: oneshot::Sender<Result<String, String>> },
     Cwd { reply: oneshot::Sender<String> },
@@ -209,6 +210,11 @@ impl Engine {
         self.request(|reply| Job::Complete { prefix, reply }).await
     }
 
+    /// パスの補完の候補（現在のフォルダから。フォルダには / を付ける）
+    pub async fn complete_path(&self, token: String, dirs_only: bool) -> Result<Vec<String>, String> {
+        self.request(|reply| Job::CompletePath { token, dirs_only, reply }).await
+    }
+
     pub async fn slice(&self, name: String, row: usize, col: usize, rows: usize, cols: usize) -> Result<Option<VariableSlice>, String> {
         self.request(|reply| Job::Slice { name, row, col, rows, cols, reply }).await
     }
@@ -253,6 +259,9 @@ fn run_job(interp: &mut Interp, job: Job) {
         }
         Job::DiagramNumeric { diagram, input, target, place, reply } => {
             let _ = reply.send(diagram_numeric(interp, &diagram, &input, &target, &place));
+        }
+        Job::CompletePath { token, dirs_only, reply } => {
+            let _ = reply.send(interp.path_completions(&token, dirs_only));
         }
         Job::Complete { prefix, reply } => {
             let _ = reply.send(interp.completions(&prefix));

@@ -18,6 +18,8 @@ mod reduce;
 pub(crate) mod strings;
 mod time;
 
+pub(crate) use files::resolve_path;
+
 use std::collections::HashMap;
 use std::sync::OnceLock;
 
