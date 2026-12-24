@@ -1,0 +1,1497 @@
+// help の説明（日本語）
+//
+// 形: 「# 分類」で分類を始める。「## 名前」（別名はカンマで並べる）のあとの 1 行目が要約、残りが本文（そのまま表示する）。
+// 本文の「関連:」の行には、このファイルにある名前だけを書く（テストで確かめる）。「//」で始まる行は書き手のための注で、表示しない。
+
+# 文法
+
+## if, elseif, else
+条件で分ける
+  if 条件
+      …
+  elseif 別の条件
+      …
+  else
+      …
+  end
+  条件が行列なら、すべての要素が真（0 でない）のときに真。&& と || は左から順に調べ、決まった所で止める
+関連: switch, for, while
+
+## for
+決まった回数だけくり返す
+  for k = 1:10
+      …
+  end
+  右辺が行列なら、列を 1 つずつ k に入れる
+関連: while, break, continue
+
+## while
+条件が真の間くり返す
+  while 条件
+      …
+  end
+  止まらなくなったら、コンソールの「中断」（Ctrl+C）で止める
+関連: for, break, continue
+
+## switch, case, otherwise
+値で分ける
+  switch 値
+      case 1
+          …
+      case {'a', 'b'}
+          …
+      otherwise
+          …
+  end
+  文字は文字列として、数値はスカラーとして比べる
+関連: if
+
+## try, catch
+エラーを受け止める
+  try
+      …
+  catch err
+      disp(err.message)
+  end
+  err.message と err.identifier を読める
+関連: error, rethrow, lasterr
+
+## function
+関数を定義する
+  function y = f(x)
+  function [a, b] = g(x, y)
+  function h()
+  ファイルの名前と同じ名前の関数を先頭に書くと、そのファイルを関数として呼べる。後ろに書いた関数は、そのファイルの中だけで使える（ローカル関数）。
+  関数の先頭のコメントが help の説明になる
+関連: nargin, nargout, return
+
+## break
+いちばん内側の for・while を抜ける
+関連: continue, for, while
+
+## continue
+いちばん内側の for・while の、次のくり返しへ進む
+関連: break, for, while
+
+## return
+関数（スクリプト）から戻る
+関連: function
+
+## end
+if・for・while・switch・try・function の終わり。添字の中では最後の位置
+  x(end)       最後の要素
+  A(end, :)    最後の行
+関連: if, for
+
+# ワークスペースとコマンド
+
+## clc
+コンソールを消す
+  clc
+関連: clear
+
+## clear
+変数を消す
+  clear              すべての変数を消す
+  clear x y          x と y を消す
+  clear all          すべての変数を消し、読んだ関数のファイルも忘れる
+  clear functions    読んだ関数のファイルを忘れる（次に呼ぶときに読み直す）
+関連: who, whos
+
+## who
+変数の名前を並べる
+  who
+関連: whos, clear
+
+## whos
+変数の名前・大きさ・バイト数・型を並べる
+  whos
+関連: who, size, class
+
+## exist
+名前の種類を調べる
+  exist('x')
+  結果は 1 が変数、2 がファイル、5 が組み込み関数、7 がフォルダ、0 がない
+関連: isempty, who
+
+## format
+数値の表示の形を変える
+  format long       15 桁で表示する
+  format short      4 桁で表示する（既定）
+  format compact    空行を詰める
+  format loose      空行を入れる（既定）
+  format            既定（short と loose）に戻す
+関連: disp, num2str
+
+## disp
+値を表示する（変数の名前は出さない）
+  disp(x)
+  disp('文字')
+関連: display, fprintf, num2str
+
+## display
+変数の名前つきで値を表示する（文の最後に ; を付けないときと同じ）
+  display(x)
+関連: disp
+
+## tic, toc
+経過時間を測る
+  tic
+  …
+  toc            経過した秒数を表示する
+  t = toc;       経過した秒数を t に入れる
+関連: pause
+
+## pause
+決めた秒数だけ待つ（その前に図を描き直す。アニメーションに使う）
+  pause(0.1)
+関連: drawnow, tic
+
+# ファイルとフォルダ
+
+## cd
+現在のフォルダを変える
+  cd フォルダ
+  cd ..          上のフォルダへ
+  cd             今のフォルダを表示する
+関連: pwd, ls
+
+## pwd
+現在のフォルダを返す
+  pwd
+  p = pwd;
+関連: cd
+
+## ls, dir
+現在のフォルダの中身を並べる
+  ls
+  dir
+関連: cd, pwd
+
+## addpath
+関数を探すフォルダを足す
+  addpath フォルダ
+関連: rmpath, path
+
+## rmpath
+関数を探すフォルダから外す
+  rmpath フォルダ
+関連: addpath, path
+
+## path
+関数を探すフォルダを表示する
+  path
+関連: addpath, rmpath
+
+## run
+スクリプトを実行する
+  run ファイル.m
+  run('フォルダ/ファイル.m')
+関連: cd
+
+## open
+ファイルを文書のタブで開く（スクリプトはエディタ、図は図のエディタ）
+  open ファイル.m
+  open 図.mld
+  拡張子を省くと .m、.mld の順に探す
+関連: edit, diagtf
+
+## edit
+スクリプトをエディタで開く（なければ空のファイルを作る）
+  edit 名前
+  拡張子を省くと .m
+関連: open
+
+# 定数
+
+## pi
+円周率 π
+  pi
+関連: exp
+
+## Inf, inf
+無限大
+  Inf
+  Inf(m, n)      すべて Inf の m×n の行列
+関連: NaN, isinf
+
+## NaN, nan
+非数（数でない値。0/0 など）
+  NaN
+  NaN(m, n)      すべて NaN の m×n の行列
+関連: Inf, isnan
+
+## eps
+1 と、その次に大きい浮動小数点の数との差（2.2204e-16）
+  eps
+  eps(x)         x と、その次に大きい数との差
+関連: Inf
+
+## true
+論理値の真（1）
+  true
+  true(m, n)     すべて真の m×n の行列
+関連: false, logical
+
+## false
+論理値の偽（0）
+  false
+  false(m, n)    すべて偽の m×n の行列
+関連: true, logical
+
+# 行列を作る・形を変える
+
+## zeros
+すべて 0 の行列
+  zeros(n)          n×n
+  zeros(m, n)       m×n
+  zeros([m n])
+関連: ones, eye
+
+## ones
+すべて 1 の行列
+  ones(n)
+  ones(m, n)
+関連: zeros, eye
+
+## eye
+単位行列
+  eye(n)
+  eye(m, n)
+関連: zeros, diag
+
+## rand
+0 と 1 の間の一様な乱数
+  rand              1 つ
+  rand(n)           n×n
+  rand(m, n)        m×n
+関連: randn, rng
+
+## randn
+標準正規分布の乱数
+  randn
+  randn(n)
+  randn(m, n)
+関連: rand, rng
+
+## rng
+乱数の種を決める（同じ種なら同じ乱数の列になる）
+  rng(seed)
+  rng('default')
+関連: rand, randn
+
+## magic
+魔方陣（どの行・列・対角線の和も同じ）
+  magic(n)
+関連: sum
+
+## linspace
+等間隔の行ベクトル
+  linspace(a, b)       a から b までの 100 点
+  linspace(a, b, n)    a から b までの n 点
+関連: logspace, colon
+
+## logspace
+対数で等間隔の行ベクトル
+  logspace(a, b)       10^a から 10^b までの 50 点
+  logspace(a, b, n)    n 点
+関連: linspace
+
+## colon
+等差数列（a:b、a:step:b と同じ）
+  colon(a, b)
+  colon(a, step, b)
+関連: linspace
+
+## diag
+対角行列を作る・対角成分を取り出す
+  diag(v)        ベクトル v を対角に並べた行列
+  diag(A)        行列 A の対角成分（列ベクトル）
+  diag(A, k)     k 番目の対角（k > 0 は上、k < 0 は下）
+関連: eye, trace
+
+## repmat
+行列をくり返して並べる
+  repmat(A, m, n)
+  repmat(A, [m n])
+  repmat(A, n)      n×n に並べる
+関連: kron, cat
+
+## reshape
+要素の並び（列の順）を保ったまま、形を変える
+  reshape(A, m, n)
+  reshape(A, [m n])
+  reshape(A, [], n)   行の数は要素の数から決める
+関連: size, transpose
+
+## cat
+行列をつなぐ
+  cat(1, A, B)      縦に（[A; B] と同じ）
+  cat(2, A, B)      横に（[A, B] と同じ）
+関連: horzcat, vertcat
+
+## horzcat
+横につなぐ（[A, B] と同じ）
+  horzcat(A, B, …)
+関連: vertcat, cat
+
+## vertcat
+縦につなぐ（[A; B] と同じ）
+  vertcat(A, B, …)
+関連: horzcat, cat
+
+## transpose
+転置（A.' と同じ。複素数でも共役にしない）
+  transpose(A)
+  共役転置は A'
+関連: conj, reshape
+
+## fliplr
+左右を入れ替える
+  fliplr(A)
+関連: flipud, circshift
+
+## flipud
+上下を入れ替える
+  flipud(A)
+関連: fliplr, circshift
+
+## circshift
+要素をずらして回す
+  circshift(A, k)          最初の次元（ベクトルならその向き）に k ずらす
+  circshift(A, k, dim)     次元 dim に k ずらす
+関連: fliplr
+
+## kron
+クロネッカー積
+  kron(A, B)
+関連: repmat
+
+## size
+大きさ
+  size(A)           [行の数, 列の数]
+  size(A, dim)      次元 dim の大きさ
+  [m, n] = size(A)
+関連: numel, length, ndims
+
+## numel
+要素の数
+  numel(A)
+関連: size, length
+
+## length
+いちばん長い次元の大きさ（空なら 0）
+  length(A)
+関連: size, numel
+
+## ndims
+次元の数（いつも 2）
+  ndims(A)
+関連: size
+
+## find
+真（0 でない）の要素の位置
+  find(X)              位置（列の順に数えた番号）
+  find(X, n)           はじめの n 個
+  [r, c] = find(X)     行と列の番号
+  [r, c, v] = find(X)  値も
+関連: any, all, logical
+
+## sort
+並べ替える
+  sort(X)              小さい順（行列は列ごと）
+  sort(X, dim)         次元 dim に沿って
+  sort(X, 'descend')   大きい順
+  [B, I] = sort(…)     I は元の位置（B = X(I)）
+関連: unique, max, min
+
+## unique
+重複を除いて並べ替える
+  unique(X)
+  [C, ia, ic] = unique(X)    C = X(ia)、X = C(ic)
+関連: sort
+
+# 判定と型
+
+## isempty
+空か
+  isempty(A)
+関連: numel, size
+
+## isscalar
+1×1 か
+  isscalar(A)
+関連: isvector, ismatrix
+
+## isvector
+1×n か n×1 か
+  isvector(A)
+関連: isrow, iscolumn
+
+## isrow
+1×n か
+  isrow(A)
+関連: iscolumn, isvector
+
+## iscolumn
+n×1 か
+  iscolumn(A)
+関連: isrow, isvector
+
+## ismatrix
+2 次元の行列か（いつも真）
+  ismatrix(A)
+関連: isscalar
+
+## isnumeric
+数値か（文字や論理値は偽）
+  isnumeric(A)
+関連: isfloat, ischar, islogical
+
+## isfloat
+浮動小数点の数か
+  isfloat(A)
+関連: isnumeric
+
+## isreal
+虚部がないか
+  isreal(A)
+関連: real, imag, complex
+
+## ischar
+文字か
+  ischar(A)
+関連: isnumeric
+
+## islogical
+論理値か
+  islogical(A)
+関連: logical
+
+## isa
+型が合うか
+  isa(A, 'double')
+  isa(A, 'numeric')     数値（double）か
+  isa(A, 'float')
+  isa(G, 'tf')          伝達関数か
+関連: class
+
+## class
+型の名前（'double'、'char'、'logical'、'function_handle'、'tf'、'struct' など）
+  class(A)
+関連: isa
+
+## isequal
+大きさと値がすべて同じか
+  isequal(A, B)
+  isequal(A, B, C, …)
+関連: strcmp
+
+## isnan
+NaN の要素
+  isnan(A)
+関連: isinf, isfinite
+
+## isinf
+Inf・-Inf の要素
+  isinf(A)
+関連: isnan, isfinite
+
+## isfinite
+有限の要素（Inf でも NaN でもない）
+  isfinite(A)
+関連: isnan, isinf
+
+## any
+真の要素があるか（行列は列ごと）
+  any(A)
+  any(A, dim)
+関連: all, find
+
+## all
+すべての要素が真か（行列は列ごと）
+  all(A)
+  all(A, dim)
+関連: any
+
+## logical
+論理値にする（0 は偽、それ以外は真）
+  logical(A)
+関連: true, false, double
+
+## double
+数値（倍精度の浮動小数点）にする。文字は文字コードになる
+  double(A)
+  double('a')     97
+関連: char, logical
+
+# 初等関数
+
+## abs
+絶対値（複素数は大きさ）
+  abs(x)
+関連: sign, angle
+
+## sign
+符号（実数は −1・0・1、複素数は z/|z|）
+  sign(x)
+関連: abs
+
+## sqrt
+平方根（負の数は複素数になる）
+  sqrt(x)
+関連: power, exp
+
+## exp
+指数関数 e^x
+  exp(x)
+関連: log, expm
+
+## log
+自然対数（負の数は複素数になる）
+  log(x)
+関連: log10, log2, exp
+
+## log10
+常用対数
+  log10(x)
+関連: log, log2
+
+## log2
+2 を底とする対数
+  log2(x)
+関連: log, log10
+
+## sin
+正弦（ラジアン）
+  sin(x)
+関連: cos, tan, asin
+
+## cos
+余弦（ラジアン）
+  cos(x)
+関連: sin, tan, acos
+
+## tan
+正接（ラジアン）
+  tan(x)
+関連: sin, cos, atan
+
+## asin
+逆正弦（|x| > 1 は複素数になる）
+  asin(x)
+関連: sin, acos
+
+## acos
+逆余弦（|x| > 1 は複素数になる）
+  acos(x)
+関連: cos, asin
+
+## atan
+逆正接
+  atan(x)
+関連: atan2, tan
+
+## atan2
+4 象限の逆正接（点 (x, y) の角度。−π〜π）
+  atan2(y, x)
+関連: atan, angle
+
+## sinh
+双曲線正弦
+  sinh(x)
+関連: cosh, tanh
+
+## cosh
+双曲線余弦
+  cosh(x)
+関連: sinh, tanh
+
+## tanh
+双曲線正接
+  tanh(x)
+関連: sinh, cosh
+
+## hypot
+√(a² + b²)（大きな値でもあふれない）
+  hypot(a, b)
+関連: abs, sqrt
+
+## power
+要素ごとの累乗（a .^ b と同じ）
+  power(a, b)
+関連: sqrt, exp
+
+## mod
+割った余り（符号は割る数と同じ）
+  mod(a, b)
+関連: rem, floor
+
+## rem
+割った余り（符号は割られる数と同じ）
+  rem(a, b)
+関連: mod, fix
+
+## round
+いちばん近い整数（0.5 は 0 から遠い方へ）
+  round(x)
+関連: fix, floor, ceil
+
+## fix
+0 の向きに丸める
+  fix(x)
+関連: round, floor, ceil
+
+## floor
+−∞ の向きに丸める
+  floor(x)
+関連: ceil, round, fix
+
+## ceil
++∞ の向きに丸める
+  ceil(x)
+関連: floor, round, fix
+
+## real
+実部
+  real(z)
+関連: imag, abs, angle
+
+## imag
+虚部
+  imag(z)
+関連: real, conj
+
+## conj
+共役な複素数
+  conj(z)
+関連: real, imag
+
+## angle
+偏角（ラジアン。−π〜π）
+  angle(z)
+関連: abs, atan2
+
+## complex
+複素数を作る（a + b·i）
+  complex(a, b)
+関連: real, imag
+
+# 集計
+
+## sum
+和（行列は列ごと）
+  sum(A)
+  sum(A, dim)      次元 dim に沿って
+  sum(A(:))        すべての要素の和
+関連: prod, cumsum, mean
+
+## prod
+積（行列は列ごと）
+  prod(A)
+  prod(A, dim)
+関連: sum, cumprod
+
+## cumsum
+累積和
+  cumsum(A)
+  cumsum(A, dim)
+関連: sum, cumprod
+
+## cumprod
+累積積
+  cumprod(A)
+  cumprod(A, dim)
+関連: prod, cumsum
+
+## max
+最大値（行列は列ごと）
+  max(A)
+  max(A, [], dim)       次元 dim に沿って
+  [M, I] = max(A)       I は位置
+  max(A, B)             要素ごとに大きい方
+関連: min, sort
+
+## min
+最小値（行列は列ごと）
+  min(A)
+  min(A, [], dim)
+  [M, I] = min(A)
+  min(A, B)
+関連: max, sort
+
+## mean
+平均（行列は列ごと）
+  mean(A)
+  mean(A, dim)
+関連: median, std, sum
+
+## median
+中央値（行列は列ごと）
+  median(A)
+  median(A, dim)
+関連: mean
+
+## std
+標準偏差（行列は列ごと。既定は n − 1 で割る）
+  std(x)
+  std(A, w)          w = 1 なら n で割る
+  std(A, w, dim)
+関連: var, mean
+
+## var
+分散（行列は列ごと。既定は n − 1 で割る）
+  var(x)
+  var(A, w)          w = 1 なら n で割る
+  var(A, w, dim)
+関連: std, mean
+
+# 線形代数
+
+## inv
+逆行列（特異に近ければ警告）
+  inv(A)
+  連立方程式 A x = b は inv(A)*b より A\b のほうが正確
+関連: pinv, det
+
+## det
+行列式
+  det(A)
+関連: inv, rank
+
+## trace
+対角成分の和
+  trace(A)
+関連: diag
+
+## rank
+階数
+  rank(A)
+関連: svd, null
+
+## norm
+ノルム
+  norm(v)          ベクトルの 2 ノルム、行列の 2 ノルム（最大の特異値）
+  norm(v, p)       p は 1、2、Inf、-Inf、ベクトルなら任意の正の数
+  norm(A, 'fro')   フロベニウスノルム
+関連: abs, svd
+
+## null
+零空間の正規直交基底
+  null(A)
+関連: rank, svd
+
+## pinv
+擬似逆行列
+  pinv(A)
+関連: inv, svd
+
+## eig
+固有値と固有ベクトル
+  e = eig(A)
+  [V, D] = eig(A)    A*V = V*D
+関連: svd, poly
+
+## svd
+特異値分解
+  s = svd(A)
+  [U, S, V] = svd(A)       A = U*S*V'
+  [U, S, V] = svd(A, 'econ')
+関連: eig, rank, norm
+
+## lu
+LU 分解
+  [L, U] = lu(A)        A = L*U（L は行を入れ替えた下三角）
+  [L, U, P] = lu(A)     P*A = L*U
+関連: qr, chol
+
+## qr
+QR 分解
+  [Q, R] = qr(A)
+  [Q, R] = qr(A, 'econ')
+  R = qr(A)
+関連: lu, chol
+
+## chol
+コレスキー分解
+  R = chol(A)          A = R'*R（R は上三角）
+  [R, p] = chol(A)     正定値でなければ p > 0（エラーにしない）
+関連: lu, qr
+
+## expm
+行列の指数関数 e^A
+  expm(A)
+関連: exp
+
+# 多項式
+// 多項式は係数を降べきに並べた行ベクトルで表す（[1 2 3] は x² + 2x + 3）
+
+## roots
+多項式の根
+  roots(p)
+  例: roots([1 -3 2]) は [2; 1]
+関連: poly, polyval
+
+## poly
+根から多項式を作る。正方行列なら特性多項式
+  poly(r)
+  poly(A)
+関連: roots, eig
+
+## polyval
+多項式の値
+  polyval(p, x)
+関連: polyfit, roots
+
+## conv
+多項式の積（たたみこみ）
+  conv(a, b)
+関連: deconv
+
+## deconv
+多項式の割り算
+  [q, r] = deconv(b, a)     b = conv(a, q) + r
+関連: conv, residue
+
+## polyfit
+最小二乗の多項式の当てはめ
+  p = polyfit(x, y, n)      n 次の多項式の係数
+関連: polyval
+
+## polyder
+多項式の導関数
+  polyder(p)
+  polyder(a, b)             積 a·b の導関数
+  [q, d] = polyder(b, a)    商 b/a の導関数 q/d
+関連: polyint
+
+## polyint
+多項式の不定積分
+  polyint(p)
+  polyint(p, k)             定数項は k（既定 0）
+関連: polyder
+
+# 数値計算
+
+## fzero
+1 変数の関数の零点
+  x = fzero(f, x0)          x0 の近くを探す
+  x = fzero(f, [a b])       f(a) と f(b) の符号が違う区間で探す
+  [x, fval, exitflag] = fzero(…)
+  例: fzero(@(t) t^2 - 2, 1)
+関連: fminsearch, roots
+
+## fminsearch
+多変数の関数の最小値（ネルダー–ミード法）
+  x = fminsearch(f, x0)
+  [x, fval] = fminsearch(…)
+関連: fzero
+
+## integral
+数値積分
+  q = integral(f, a, b)
+  q = integral(f, a, b, 'RelTol', r, 'AbsTol', t)
+  f はベクトルを受け取って、要素ごとの値を返す関数にする（@(t) t.^2 のように .^ を使う）
+関連: polyint
+
+# 文字
+
+## sprintf
+書式に従って文字を作る
+  s = sprintf('%d 個の %s', n, name)
+  書式: %d（整数）、%f（小数）、%e（指数表記）、%g（短い方）、%s（文字）、%c（1 文字）、%%（% そのもの）、\n（改行）
+関連: fprintf, num2str
+
+## fprintf
+書式に従って表示する・ファイルに書く
+  fprintf('x = %.3f\n', x)
+  fprintf(fid, '%d\n', v)      fopen で開いたファイルに書く
+  書式は sprintf と同じ。行列の引数は、要素を順に書式に当てはめる
+関連: sprintf, disp, fopen
+
+## num2str
+数値を文字にする
+  num2str(x)
+  num2str(x, n)          有効数字 n 桁
+  num2str(x, '%10.5f')   書式を指定
+関連: int2str, mat2str, sprintf
+
+## int2str
+整数に丸めて文字にする
+  int2str(x)
+関連: num2str
+
+## mat2str
+行列を、言語の式として読める文字にする（'[1 2;3 4]'）
+  mat2str(A)
+  mat2str(A, n)          有効数字 n 桁
+関連: num2str, str2num
+
+## str2num
+文字を式として評価して数値にする
+  str2num('[1 2 3]')
+関連: str2double, mat2str
+
+## str2double
+文字を 1 つの数値にする（読めなければ NaN）
+  str2double('3.5')
+関連: str2num
+
+## strcat
+文字をつなぐ（文字の引数の末尾の空白は取り除く）
+  strcat('a', 'b', 'c')
+  空白を残すときは ['a ', 'b']
+関連: horzcat
+
+## strcmp
+文字が同じか
+  strcmp(a, b)
+関連: strcmpi, isequal
+
+## strcmpi
+大文字と小文字を区別せずに、文字が同じか
+  strcmpi(a, b)
+関連: strcmp
+
+## strrep
+文字を置き換える
+  strrep(s, '古い', '新しい')
+関連: strtrim
+
+## strtrim
+前後の空白を除く
+  strtrim(s)
+関連: strrep, blanks
+
+## upper
+大文字にする
+  upper(s)
+関連: lower
+
+## lower
+小文字にする
+  lower(s)
+関連: upper
+
+## blanks
+空白の並び
+  blanks(n)
+関連: strtrim
+
+## char
+文字にする。数値は文字コードとして
+  char(65)          'A'
+  char([72 105])    'Hi'
+関連: double
+
+## newline
+改行の文字
+  ['1 行目', newline, '2 行目']
+関連: sprintf
+
+# 関数とエラー
+
+## feval
+関数を呼ぶ（名前か関数ハンドルで）
+  feval(@sin, x)
+  feval('sin', x)
+関連: str2func, func2str
+
+## func2str
+関数ハンドルを文字にする
+  func2str(@(t) t.^2)      '@(t) t.^2'
+関連: str2func
+
+## str2func
+文字から関数ハンドルを作る
+  f = str2func('sin')
+  f = str2func('@(t) t.^2')
+関連: func2str, feval
+
+## arrayfun
+要素ごとに関数を呼ぶ（結果は 1 つの数で、A と同じ形に並べる）
+  arrayfun(@(t) t^2, A)
+  arrayfun(f, A, B)        A と B の要素を組にして呼ぶ
+関連: feval
+
+## nargin
+関数に渡された引数の数（関数の中で使う）
+  nargin
+関連: nargout, function
+
+## nargout
+関数の結果を受け取る数（関数の中で使う）
+  nargout
+関連: nargin, function
+
+## error
+エラーを起こして止める
+  error('メッセージ')
+  error('書式 %d', x)
+  error('id:part', 'メッセージ %s', s)     識別子つき（catch で err.identifier を読める）
+関連: warning, try, rethrow
+
+## warning
+警告を表示する（実行は続ける）
+  warning('メッセージ')
+  warning('id:part', '書式 %d', x)
+  warning off      警告を出さない
+  warning on       警告を出す
+関連: error
+
+## rethrow
+catch で受け止めたエラーを、もう一度起こす
+  rethrow(err)
+関連: error, try
+
+## lasterr
+最後に起きたエラーのメッセージ
+  lasterr
+関連: error, try
+
+# ファイルの読み書き
+
+## save
+変数を MAT ファイル（v5）に保存する
+  save                    すべての変数を matlab.mat に
+  save ファイル           すべての変数を ファイル.mat に
+  save ファイル A B       A と B だけ
+  save ファイル A -append  今のファイルに足す
+  save ファイル A -ascii   空白区切りの文字で（-double で 16 桁）
+  伝達関数は num・den・Ts を持つ構造体として書く（このアプリで読むと伝達関数に戻る）
+関連: load, writematrix
+
+## load
+MAT ファイルの変数を読み込む
+  load                    matlab.mat から
+  load ファイル
+  load ファイル A B       A と B だけ
+  MAT でないファイル（数値の表）は、ファイル名の変数に読む
+関連: save, readmatrix
+
+## readmatrix
+CSV などの数値の表を読む
+  A = readmatrix(ファイル)
+  A = readmatrix(ファイル, 'Delimiter', 'tab', 'NumHeaderLines', 1)
+  区切り（, タブ ; 空白 |）と見出しの行は、指定しなければ推し量る。数でない値は NaN
+関連: writematrix, csvread, load
+
+## writematrix
+行列を CSV に書く（読み戻して値が変わらない桁数で）
+  writematrix(A, ファイル)
+  writematrix(A, ファイル, 'Delimiter', 'tab')
+関連: readmatrix, csvwrite, save
+
+## csvread
+CSV を読む
+  csvread(ファイル)
+  csvread(ファイル, r, c)     0 始まりの行 r、列 c から
+関連: readmatrix, csvwrite
+
+## csvwrite
+CSV に書く
+  csvwrite(ファイル, M)
+関連: writematrix, csvread
+
+## dlmread
+区切りのある数値の表を読む
+  dlmread(ファイル)
+  dlmread(ファイル, 区切り)
+関連: readmatrix, dlmwrite
+
+## dlmwrite
+区切りのある数値の表を書く
+  dlmwrite(ファイル, M)
+  dlmwrite(ファイル, M, 区切り)
+関連: writematrix, dlmread
+
+## fopen
+ファイルを開く
+  fid = fopen(ファイル)          読むために
+  fid = fopen(ファイル, 'w')     書くために（'a' は末尾に足す）
+  [fid, msg] = fopen(…)          開けなければ fid は -1、msg に理由
+関連: fclose, fgetl, fprintf
+
+## fclose
+開いたファイルを閉じる
+  fclose(fid)
+  fclose('all')
+関連: fopen
+
+## fgetl
+1 行読む（改行は含めない）。終わりなら -1
+  line = fgetl(fid)
+関連: fgets, feof, fopen
+
+## fgets
+1 行読む（改行も含める）。終わりなら -1
+  line = fgets(fid)
+関連: fgetl, feof
+
+## feof
+ファイルの終わりか
+  feof(fid)
+関連: fgetl, fopen
+
+# グラフ
+
+## figure
+図の窓を開く・選ぶ
+  figure          新しい図
+  figure(n)       図 n（なければ作る）
+  h = figure;     図の番号
+関連: gcf, clf, close
+
+## gcf
+今の図の番号（なければ作る）
+  gcf
+関連: figure
+
+## plot
+折れ線を描く
+  plot(y)
+  plot(x, y)
+  plot(x, y, 'r--o')          線の書式: 色 r g b c m y k w、線 - -- : -.、印 o + * . x s d ^ v > < p h
+  plot(x1, y1, x2, y2, …)
+  y が行列なら列ごとに 1 本。hold off なら描き直す
+関連: semilogx, stem, hold, legend
+
+## semilogx
+横軸が対数の折れ線
+  semilogx(x, y)
+関連: semilogy, loglog, plot
+
+## semilogy
+縦軸が対数の折れ線
+  semilogy(x, y)
+関連: semilogx, loglog, plot
+
+## loglog
+両方の軸が対数の折れ線
+  loglog(x, y)
+関連: semilogx, semilogy, plot
+
+## stem
+縦の線と印（離散時間の信号）
+  stem(y)
+  stem(x, y)
+関連: stairs, plot
+
+## stairs
+階段（次の点まで値を保つ）
+  stairs(y)
+  stairs(x, y)
+関連: stem, plot
+
+## subplot
+図を格子に分けて、描く場所を選ぶ
+  subplot(m, n, p)     m×n に分けた p 番目（行ごとに左から右）
+  subplot(211)
+関連: figure, plot
+
+## hold
+線を足すか、描き直すか
+  hold on       次の plot で線を足す
+  hold off      次の plot で描き直す（既定）
+関連: plot, clf
+
+## title
+図の題
+  title('題')
+関連: xlabel, ylabel
+
+## xlabel
+横軸の名前
+  xlabel('時間 [s]')
+関連: ylabel, title
+
+## ylabel
+縦軸の名前
+  ylabel('出力')
+関連: xlabel, title
+
+## legend
+凡例
+  legend('a', 'b', …)
+  legend show
+  legend off
+関連: plot, title
+
+## grid
+格子の線
+  grid on
+  grid off
+関連: axis
+
+## axis
+表示の範囲と縦横の比
+  axis([xmin xmax ymin ymax])
+  axis auto        範囲を自動に
+  axis tight       データにぴったりの範囲に
+  axis equal       縦と横の 1 目盛りの長さをそろえる
+  axis normal      縦横の比を自由に（既定）
+関連: xlim, ylim
+
+## xlim
+横軸の範囲
+  xlim([a b])
+  xlim auto
+関連: ylim, axis
+
+## ylim
+縦軸の範囲
+  ylim([a b])
+  ylim auto
+関連: xlim, axis
+
+## clf
+今の図を空にする
+  clf
+関連: figure, close
+
+## close
+図の窓を閉じる
+  close           今の図
+  close(n)        図 n
+  close all       すべての図
+関連: figure, clf
+
+## drawnow
+実行の途中でも図を描き直す（アニメーションなど）
+  drawnow
+関連: pause, plot
+
+# 制御系: 伝達関数
+
+## tf
+伝達関数を作る（1 入力 1 出力、係数は実数）
+  G = tf(num, den)          num、den は s の降べきの係数
+  G = tf(num, den, Ts)      離散時間（サンプル時間 Ts。Ts = 0 なら連続時間）
+  s = tf('s')               G = 1/(s^2 + 2*s + 1) のように式の形でも作れる
+  z = tf('z', Ts)
+  G.num、G.den、G.Ts で係数とサンプル時間を読める。演算は + - * / \ と整数の ^（約分しない）
+  例: G = tf(1, [1 2 1])
+関連: zpk, tfdata, feedback, minreal
+
+## zpk
+零点・極・ゲインから伝達関数を作る（tf を返す）
+  G = zpk(z, p, k)
+  G = zpk(z, p, k, Ts)
+  複素数の零点・極は共役の組にする
+関連: tf, pole, zero
+
+## tfdata
+伝達関数の係数を取り出す
+  [num, den, Ts] = tfdata(G)
+  [num, den] = tfdata(G, 'v')
+関連: tf
+
+## isdt
+離散時間の伝達関数か
+  isdt(G)
+関連: isct, c2d
+
+## isct
+連続時間の伝達関数か
+  isct(G)
+関連: isdt
+
+## feedback
+フィードバック結合
+  feedback(G, H)          負帰還 G/(1 + G·H)
+  feedback(G, H, +1)      正帰還 G/(1 − G·H)
+  例: T = feedback(2*G, 1)
+関連: series, parallel
+
+## series
+直列結合（G2·G1）
+  series(G1, G2)
+関連: parallel, feedback
+
+## parallel
+並列結合（G1 + G2）
+  parallel(G1, G2)
+関連: series, feedback
+
+## minreal
+近い極と零点を打ち消す（分母の先頭を 1 にする）
+  minreal(G)
+  minreal(G, tol)         許容誤差（既定 √eps）
+関連: pole, zero
+
+# 制御系: 解析
+
+## pole
+極
+  pole(G)
+関連: zero, damp, pzmap
+
+## zero
+零点
+  zero(G)
+  [z, k] = zero(G)        k はゲイン
+関連: pole, pzmap
+
+## dcgain
+直流ゲイン（連続時間は G(0)、離散時間は G(1)）
+  dcgain(G)
+関連: freqresp, step
+
+## isstable
+安定か（連続時間は極の実部がすべて負、離散時間は極の絶対値がすべて 1 未満）
+  isstable(G)
+関連: pole, margin
+
+## damp
+極ごとの減衰比と固有角周波数
+  damp(G)                       表を表示する
+  [wn, zeta, p] = damp(G)
+関連: pole
+
+## residue
+部分分数展開 b/a = Σ r/(s − p) + k
+  [r, p, k] = residue(b, a)
+  重根は (s − p)、(s − p)²、… の順に並べる
+関連: deconv, roots
+
+## tf2ss
+伝達関数を状態空間の行列にする（可制御正準形）
+  [A, B, C, D] = tf2ss(num, den)
+  [A, B, C, D] = tf2ss(G)
+関連: ss2tf
+
+## ss2tf
+状態空間の行列を伝達関数の係数にする（1 入力 1 出力）
+  [num, den] = ss2tf(A, B, C, D)
+関連: tf2ss, tf
+
+# 制御系: 周波数応答
+
+## freqresp
+周波数応答 G(jω)
+  H = freqresp(G, w)
+  [H, w] = freqresp(G)
+関連: evalfr, bode
+
+## evalfr
+伝達関数の、ある点（複素数でよい）での値
+  evalfr(G, x)
+関連: freqresp
+
+## bode
+ボード線図
+  bode(G)
+  bode(G1, 'r', G2, 'b--')      重ねて描く
+  bode(G, w)                    角周波数 w [rad/s] で
+  [mag, phase, w] = bode(G)     描かずに値を返す（mag は比、phase は度）
+  ゲインと位相の図は、横軸の拡大・移動が連動する
+関連: margin, nyquist, freqresp
+
+## nyquist
+ナイキスト線図（ω < 0 の部分も描き、−1 に印を付ける）
+  nyquist(G)
+  nyquist(G1, G2, w)
+  [re, im, w] = nyquist(G)
+関連: bode, margin
+
+## margin
+ゲイン余裕と位相余裕
+  margin(G)                         余裕を書き込んだボード線図を描く
+  [Gm, Pm, Wcg, Wcp] = margin(G)    Gm は比、Pm は度。交差がなければ Inf と NaN
+関連: allmargin, bode
+
+## allmargin
+すべての安定余裕（構造体）
+  S = allmargin(G)
+  S.GainMargin、S.GMFrequency、S.PhaseMargin、S.PMFrequency、S.DelayMargin、S.DMFrequency、S.Stable
+関連: margin
+
+## bandwidth
+帯域幅（ゲインが直流ゲインから 3 dB 下がる最初の角周波数）
+  bandwidth(G)
+  bandwidth(G, dbdrop)
+関連: bode, dcgain
+
+# 制御系: 時間応答
+
+## step
+ステップ応答
+  step(G)
+  step(G1, 'r', G2)          重ねて描く
+  step(G, Tfinal)            0 から Tfinal まで
+  step(G, t)                 時刻 t で
+  [y, t] = step(G)           描かずに値を返す
+  図の窓の「特性値」で、最大値・立ち上がり時間・整定時間・定常値の点を出せる
+関連: stepinfo, impulse, ramp, lsim
+
+## impulse
+インパルス応答（連続時間の t = 0 のインパルス成分は含めない）
+  impulse(G)
+  [y, t] = impulse(G)
+関連: step
+
+## ramp
+ランプ応答（入力 r(t) = t。図には入力も点線で描く）
+  ramp(G)
+  [y, t] = ramp(G)
+関連: step
+
+## lsim
+任意の入力への応答（サンプルの間は直線でつなぐ）
+  lsim(G, u, t)
+  [y, t] = lsim(G, u, t)
+関連: step
+
+## stepinfo
+ステップ応答の特性値（構造体）
+  S = stepinfo(G)
+  S = stepinfo(y, t)                     データから
+  S = stepinfo(G, 'SettlingTimeThreshold', 0.05, 'RiseTimeLimits', [0.05 0.95])
+  S.RiseTime（10% → 90%）、S.SettlingTime（±2%）、S.Overshoot（%）、S.Peak、S.PeakTime など
+関連: step
+
+## pzmap
+極と零点の図（極は ×、零点は ○）
+  pzmap(G)
+  [p, z] = pzmap(G)
+関連: pole, zero
+
+# 制御系: 離散化とブロック線図
+
+## c2d
+連続時間の伝達関数を離散時間にする
+  c2d(G, Ts)                     ゼロ次ホールド
+  c2d(G, Ts, 'foh')              一次ホールド（ほかに 'tustin'、'matched'）
+  c2d(G, Ts, 'prewarp', wc)      角周波数 wc で一致する双一次変換
+関連: d2c
+
+## d2c
+離散時間の伝達関数を連続時間にする
+  d2c(Gd)
+  d2c(Gd, 'tustin')              ほかに 'prewarp'、'matched'
+関連: c2d
+
+## diagtf
+ブロック線図（.mld）の伝達関数
+  T = diagtf('図.mld', 'R', 'Y')                 ブロックの式をワークスペースの変数で評価した数値の形
+  s = diagtf('図.mld', 'R', 'Y', 'symbolic')     ブロックの記号のままの形（メイソンの公式）
+  入力と出力は端子のラベル（'R(s)' でも 'R' でも）。出力はラベル付きの信号線でもよい
+関連: open, tf
+
+# ヘルプ
+
+## help
+関数の説明
+  help            関数の一覧
+  help 名前       組み込み関数の説明。自分で書いた関数はファイルの先頭のコメント
+関連: lookfor, doc
+
+## doc
+関数の説明（help と同じ）
+  doc 名前
+関連: help
+
+## lookfor
+名前か要約に言葉を含む関数を探す
+  lookfor 言葉
+関連: help

@@ -8,6 +8,7 @@ mod elementary;
 mod freq;
 mod files;
 mod graphics;
+mod help;
 pub(crate) mod io;
 mod linalg;
 mod matrix;
@@ -43,6 +44,7 @@ const TABLES: &[&[(&str, Builtin)]] = &[
     strings::TABLE,
     io::TABLE,
     graphics::TABLE,
+    help::TABLE,
 ];
 
 fn table() -> &'static HashMap<&'static str, Builtin> {

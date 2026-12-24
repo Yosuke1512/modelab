@@ -960,6 +960,14 @@ impl Interp {
         Ok(builtins::lookup(name).map(Target::Builtin))
     }
 
+    /// 名前で呼んだときに使う、自分で書いた関数・スクリプトのファイルの中身（help の説明に使う）。組み込み関数やファイルがなければ None
+    pub(crate) fn user_file_text(&mut self, name: &str) -> Option<String> {
+        match self.resolve(name) {
+            Ok(Some(Target::User(_, source) | Target::Script(source))) => Some(source.text.clone()),
+            _ => None,
+        }
+    }
+
     /// 名前の種類（exist の結果）: 1 変数、2 ファイル、5 組み込み関数、7 フォルダ、0 なし
     pub(crate) fn exists(&mut self, name: &str) -> Result<u8> {
         if self.has_var(name) {
