@@ -121,3 +121,7 @@
 - 確認と知らせの窓を `app/src/common/dialogs.ts`（`confirmDialog`、`alertDialog`。プラグインの `ask`・`message`）にまとめ、使っていた 13 か所を await する形に直した。窓を出せないときの確認は「いいえ」（消す・上書きするなどをしない側）にする。権限に `dialog:allow-ask`・`dialog:allow-message` を足した
 - メインウィンドウを閉じるとき、Tauri のウィンドウは `beforeunload` では止められず、保存していない文書があっても聞かずに終わっていた。`onCloseRequested` で「保存せずに終了しますか？」と聞く（権限 `core:window:allow-destroy`）。閉じたら復旧用のファイルを消す
 - `prompt`（名前の入力）は置き換えられていないので、そのまま使う
+
+## v0.1.1 のリリース
+
+- 確認と知らせの窓の不具合の修正と、異常終了からの復旧を入れた版。v0.1.0 は、ごみ箱に入れるときや保存していない文書を閉じるときに確認を聞かずに進むので、入れた人にはこの版を入れてもらう（リリースノートは `docs/releases/v0.1.1.md`）
