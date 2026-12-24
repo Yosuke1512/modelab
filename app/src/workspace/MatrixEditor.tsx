@@ -62,7 +62,8 @@ export function MatrixEditor({ name, active, version, onEval }: Props) {
   }, [slice === undefined]);
 
   useEffect(() => {
-    if (active) scroller.current?.focus();
+    // 表の中の入力欄を押してこのペインに移ったときは、そこから奪わない
+    if (active && !scroller.current?.contains(document.activeElement)) scroller.current?.focus();
   }, [active]);
 
   if (slice === undefined) return <p className="ml-empty">{tr("読み込んでいます…", "Loading…")}</p>;

@@ -426,7 +426,7 @@ impl Interp {
         self.figures.get(id)
     }
 
-    /// 画面で図のウィンドウを閉じたとき
+    /// 画面で図を閉じたとき
     pub fn close_figure(&mut self, id: u32) {
         self.figures.close(id);
     }

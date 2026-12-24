@@ -73,7 +73,7 @@ impl From<FigureUpdate> for FigureChange {
     }
 }
 
-/// 最新の図（図のウィンドウが開いたときに読む）。インタプリタのスレッドとコマンドの両方から使う
+/// 最新の図（画面を読み直したときに読む）。インタプリタのスレッドとコマンドの両方から使う
 #[derive(Default)]
 pub struct FigureStore {
     figures: Mutex<HashMap<u32, FigureView>>,
@@ -92,8 +92,8 @@ impl FigureStore {
         self.lock().remove(&id);
     }
 
-    pub fn get(&self, id: u32) -> Option<FigureView> {
-        self.lock().get(&id).cloned()
+    pub fn all(&self) -> Vec<FigureView> {
+        self.lock().values().cloned().collect()
     }
 
     fn lock(&self) -> std::sync::MutexGuard<'_, HashMap<u32, FigureView>> {
@@ -232,14 +232,10 @@ impl Engine {
         self.interrupt.store(true, Ordering::Relaxed);
     }
 
-    /// 図のウィンドウを閉じたので、インタプリタからも図を消す
+    /// 画面で図を閉じたので、インタプリタからも図を消す
     pub fn close_figure(&self, id: u32) {
         self.figures.remove(id);
         let _ = self.jobs.send(Job::CloseFigure { id });
-    }
-
-    pub fn figure(&self, id: u32) -> Option<FigureView> {
-        self.figures.get(id)
     }
 }
 

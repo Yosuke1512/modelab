@@ -1,0 +1,21 @@
+// ペインの間を Ctrl+H・J・K・L か Ctrl+矢印キーで移る。
+
+import type { Side } from "./panes";
+
+const KEYS: Record<string, Side> = { h: "left", j: "down", k: "up", l: "right", arrowleft: "left", arrowdown: "down", arrowup: "up", arrowright: "right" };
+
+type Key = Pick<KeyboardEvent, "key" | "ctrlKey" | "metaKey" | "altKey" | "shiftKey" | "isComposing">;
+
+/** ペインを移るキーなら、その向き。arrow は矢印キーか（移る先がなければ、単語ごとの移動などのふつうの働きに任せる） */
+export function paneKey(event: Key): { side: Side; arrow: boolean } | undefined {
+  if (!event.ctrlKey || event.metaKey || event.altKey || event.shiftKey || event.isComposing) return undefined;
+  const key = event.key.toLowerCase();
+  const side = Object.hasOwn(KEYS, key) ? KEYS[key] : undefined;
+  return side && { side, arrow: key.startsWith("arrow") };
+}
+
+/** ペインで前に出ている文書の、キー入力を受けるところ（エディタの本文、行列の表。ほかは文書の枠）に移る */
+export function focusDocument(pane: Element | null | undefined): void {
+  const target = pane?.querySelector<HTMLElement>(".ml-editor-host .cm-content, .ml-matrix-scroll") ?? (pane as HTMLElement | null | undefined);
+  target?.focus({ preventScroll: true });
+}

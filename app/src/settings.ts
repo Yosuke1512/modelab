@@ -2,7 +2,6 @@
 // 読むのは、起動したとき・アプリのエディタで保存したとき・ウィンドウに戻ったとき（ほかのアプリで書き換えたとき）。
 // 誤りがあれば、前の設定のまま、ヘッダーで知らせる（App.tsx）。書いていない項目（null）は既定のまま。
 
-import { emit } from "@tauri-apps/api/event";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { useSyncExternalStore } from "react";
@@ -110,11 +109,10 @@ function applyStyle(): void {
   for (const name of applied) root.style.setProperty(name, variables[name]);
 }
 
-/** 表示の言語を切り替える。Rust の側（エラー・警告・help）に伝えてから画面を描き直し、図のウィンドウにも伝える */
+/** 表示の言語を切り替える。Rust の側（エラー・警告・help）に伝えてから画面を描き直す */
 export async function changeLanguage(next: Lang): Promise<void> {
   await setLanguage(next).catch(() => {});
   setLang(next);
-  void emit("language-changed", next);
 }
 
 /** next を反映する。言語・Vim・拡大率は、設定ファイルで変わったときだけ（画面で切り替えたものを、読み直すたびに戻さない） */

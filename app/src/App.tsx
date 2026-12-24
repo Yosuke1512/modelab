@@ -1,4 +1,4 @@
-// メインウィンドウ。左に現在のフォルダと、その下に変数ブラウザ（ワークスペース）、中央の上に文書（ブロック線図・スクリプト・行列エディタ）のタブ、
+// メインウィンドウ。左に現在のフォルダと、その下に変数ブラウザ（ワークスペース）、中央の上に文書（ブロック線図・スクリプト・行列エディタ・グラフ）のタブ（ペインに分けられる）、
 // 中央の下にコンソールを並べる。ペインの境はドラッグで動かせる。
 
 import { listen } from "@tauri-apps/api/event";
@@ -27,9 +27,13 @@ import { ARROW_MARKERS } from "./diagram/render/svg";
 import { DiagramDocument, EMPTY_DIAGRAM } from "./documents/DiagramDocument";
 import { DocumentArea, type Doc } from "./documents/DocumentArea";
 import { ScriptEditor, type ScriptEditorHandle } from "./editor/ScriptEditor";
+import { FigurePane } from "./figure/FigurePane";
+import { useFigures } from "./figure/figures";
 import { FolderPanel } from "./folder/FolderPanel";
 import { isLang, tr, useLang } from "./i18n";
 import { changeLanguage, reloadSettings, settings, settingsState, startupCommands, useSettings } from "./settings";
+import { focusDocument, paneKey } from "./layout/paneFocus";
+import { CONSOLE, closeTab, emptyLayout, focusPane, moveTab, neighbor, openTab, paneForFigure, removePane, setRatio, showTab, splitPane } from "./layout/panes";
 import { Splitter, usePaneSizes } from "./layout/Splitter";
 import { MatrixEditor } from "./workspace/MatrixEditor";
 import { VariableBrowser } from "./workspace/VariableBrowser";
@@ -50,7 +54,12 @@ export function App() {
   // 実行のたびに増やす（行列エディタと現在のフォルダを読み直す合図）
   const [version, setVersion] = useState(0);
   const [docs, setDocs] = useState<Doc[]>([]);
-  const [activeId, setActiveId] = useState("");
+  // タブの並びと、ペインの分け方
+  const [layout, setLayout] = useState(emptyLayout);
+  const layoutRef = useRef(layout);
+  layoutRef.current = layout;
+  // ペインの番号を、最近使った順に
+  const recentPanes = useRef<number[]>([]);
   // 新しい図の文書の番号
   const nextDiagram = useRef(1);
   // 開いている文書（コールバックの中で、今の一覧を見るため）
@@ -66,6 +75,8 @@ export function App() {
   const pendingLine = useRef(new Map<string, number>());
   const { sizes, resize } = usePaneSizes();
   const dragStart = useRef(sizes);
+  // 今の実行で、もう前に出した図
+  const raisedFigures = useRef(new Set<number>());
 
   useEffect(() => {
     void getCwd().then(setCwd);
@@ -76,6 +87,7 @@ export function App() {
   // open・edit で頼まれたファイルを開く（openFile はこの後で作るので、ref で呼ぶ）
   const openFileRef = useRef<(path: string) => void>(() => {});
   const onReply = useCallback((reply: EvalReply) => {
+    raisedFigures.current.clear();
     setVariables(reply.variables);
     setCwd(reply.cwd);
     setVersion((v) => v + 1);
@@ -109,7 +121,7 @@ export function App() {
   const openScript = useCallback((path: string, line?: number) => {
     const id = `script:${path}`;
     setDocs((prev) => (prev.some((d) => d.id === id) ? prev : [...prev, { id, kind: "script", path, title: baseName(path) }]));
-    setActiveId(id);
+    setLayout((prev) => openTab(prev, id));
     if (line === undefined) return;
     const editor = editors.current.get(id);
     if (editor) requestAnimationFrame(() => editor.gotoLine(line));
@@ -139,13 +151,13 @@ export function App() {
   const openDiagram = useCallback((path?: string) => {
     const open = path && docsRef.current.find((d) => d.kind === "diagram" && (d.path === path || d.source === path));
     if (open) {
-      setActiveId(open.id);
+      setLayout((prev) => openTab(prev, open.id));
       return;
     }
     const id = `diagram:${nextDiagram.current++}`;
     const doc: Doc = path ? { id, kind: "diagram", source: path, path, title: baseName(path) } : { id, kind: "diagram", title: DEFAULT_FILE_NAME };
     setDocs((prev) => [...prev, doc]);
-    setActiveId(id);
+    setLayout((prev) => openTab(prev, id));
   }, []);
 
   // 異常終了から復旧した文書を開く（保存していない変更として。元のファイルは、保存するまで変えない）
@@ -156,10 +168,10 @@ export function App() {
       const id = `diagram:${nextDiagram.current++}`;
       return [entry.path ? { id, kind: "diagram", source: entry.path, path: entry.path, title: entry.title, recovered: entry.text } : { id, kind: "diagram", title: entry.title, recovered: entry.text }];
     });
-    if (restored.length === 0) return;
     // 同じファイルがもう開いていれば（起動したときに渡されたファイルなど）、そちらはそのまま
-    setDocs((prev) => [...prev, ...restored.filter((doc) => !prev.some((d) => d.id === doc.id || (doc.kind === "diagram" && d.kind === "diagram" && doc.path !== undefined && d.path === doc.path)))]);
-    setActiveId(restored[restored.length - 1].id);
+    const added = restored.filter((doc) => !docsRef.current.some((d) => d.id === doc.id || (doc.kind === "diagram" && d.kind === "diagram" && doc.path !== undefined && d.path === doc.path)));
+    setDocs((prev) => [...prev, ...added]);
+    setLayout((prev) => added.reduce((l, doc) => openTab(l, doc.id), prev));
   }, []);
 
   // 前回、保存していない変更が残ったまま終わっていたら（アプリが落ちた・電源が切れた）、復旧するか聞く
@@ -252,22 +264,67 @@ export function App() {
   const openMatrix = useCallback((name: string) => {
     const id = `matrix:${name}`;
     setDocs((prev) => (prev.some((d) => d.id === id) ? prev : [...prev, { id, kind: "matrix", name, title: name }]));
-    setActiveId(id);
+    setLayout((prev) => openTab(prev, id));
   }, []);
+
+  const removeDoc = (id: string) => {
+    setDocs((prev) => prev.filter((d) => d.id !== id));
+    setLayout((prev) => closeTab(prev, id));
+  };
+
+  // plot などの図は、描いたときにタブを前に出す。1 回の実行で前に出すのは図ごとに 1 度だけ
+  // （drawnow で描き直し続ける間も、ほかのタブを見られるように）。ペインを分けていれば、図のあるペインに出し、キー入力の先は変えない
+  const { figures, close: closeFigure } = useFigures({
+    onUpdated: (figure) => {
+      const id = `figure:${figure}`;
+      setDocs((prev) => (prev.some((d) => d.id === id) ? prev : [...prev, { id, kind: "figure", figure, title: `Figure ${figure}` }]));
+      if (raisedFigures.current.has(figure)) return;
+      raisedFigures.current.add(figure);
+      setLayout((prev) => showTab(prev, id, paneForFigure(prev, (tab) => tab.startsWith("figure:"))));
+    },
+    onClosed: (figure) => removeDoc(`figure:${figure}`),
+  });
 
   const closeDoc = async (id: string) => {
     const doc = docsRef.current.find((d) => d.id === id);
     if (!doc) return;
     if (dirtyRef.current.has(id) && !(await confirmDialog(tr(`${doc.title} に保存していない変更があります。保存せずに閉じますか？`, `${doc.title} has unsaved changes. Close without saving?`)))) return;
-    // 確認の窓を待つ間に変わっているかもしれないので、今の一覧から消す
-    const current = docsRef.current;
-    const index = current.findIndex((d) => d.id === id);
-    const next = current.filter((d) => d.id !== id);
-    setDocs(next);
+    if (doc.kind === "figure") closeFigure(doc.figure);
+    removeDoc(id);
     setDocDirty(id, false);
     editors.current.delete(id);
-    setActiveId((active) => (active === id ? (next[Math.max(0, index - 1)]?.id ?? "") : active));
   };
+
+  useEffect(() => {
+    recentPanes.current = [layout.focus, ...recentPanes.current.filter((id) => id !== layout.focus)];
+  }, [layout.focus]);
+
+  // ペインを使う。描き直してから、中のエディタなどにキー入力の先を移す
+  const enterPane = useCallback((pane?: number) => {
+    if (pane !== undefined) setLayout((prev) => focusPane(prev, pane));
+    requestAnimationFrame(() => focusDocument(document.querySelector(`[data-pane="${layoutRef.current.focus}"]`)));
+  }, []);
+
+  // Ctrl+H・J・K・L か Ctrl+矢印キーで、文書のペインとコンソールの間を移る。左の列からは、右で文書に移る。
+  // エディタや Vim より先に受ける
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      const key = paneKey(event);
+      const at = event.target instanceof Element ? event.target : null;
+      if (!key || at?.closest("dialog, [role=dialog]")) return;
+      const { focus } = layoutRef.current;
+      const side = at?.closest(".ml-side");
+      const target = side ? (key.side === "right" ? focus : undefined) : neighbor(layoutRef.current, at?.closest(".ml-console-area") ? CONSOLE : focus, key.side, recentPanes.current);
+      // 移る先がない矢印キーは、単語ごとの移動などに使う
+      if (key.arrow && target === undefined) return;
+      event.preventDefault();
+      event.stopPropagation();
+      if (target === CONSOLE) consoleRef.current?.focus();
+      else if (target !== undefined) enterPane(target);
+    };
+    window.addEventListener("keydown", onKeyDown, true);
+    return () => window.removeEventListener("keydown", onKeyDown, true);
+  }, [enterPane]);
 
   const onChangeDir = async (path: string) => {
     try {
@@ -301,7 +358,7 @@ export function App() {
     return () => void unlisten.then((off) => off());
   }, []);
 
-  const renderDoc = (doc: Doc, active: boolean) => {
+  const renderDoc = (doc: Doc, { active, visible }: { active: boolean; visible: boolean }) => {
     switch (doc.kind) {
       case "diagram":
         return (
@@ -309,6 +366,7 @@ export function App() {
             source={doc.source}
             cwd={cwd}
             active={active}
+            visible={visible}
             onDirtyChange={(isDirty) => setDocDirty(doc.id, isDirty)}
             onFileChange={(file) => setDiagramFile(doc.id, file.name, file.path)}
             onParameters={offerParameters}
@@ -347,6 +405,10 @@ export function App() {
             recovered={doc.recovered}
           />
         );
+      case "figure": {
+        const figure = figures.get(doc.figure);
+        return figure && <FigurePane figure={figure} />;
+      }
       case "matrix":
         return <MatrixEditor name={doc.name} active={active} version={version} onEval={runSilently} />;
     }
@@ -401,7 +463,32 @@ export function App() {
         <Splitter axis="x" label={tr("左の列の幅", "Left column width")} onStart={() => (dragStart.current = sizes)} onDrag={(d) => resize("folder", dragStart.current.folder + d)} />
         <main className="ml-center">
           <section className="ml-documents" aria-label={tr("文書", "Documents")}>
-            <DocumentArea docs={docs} activeId={activeId} dirty={dirty} onSelect={setActiveId} onClose={(id) => void closeDoc(id)} render={renderDoc} onOpenSamples={() => void openSamples()} />
+            <DocumentArea
+              docs={docs}
+              layout={layout}
+              dirty={dirty}
+              onSelect={(id) => {
+                setLayout((prev) => openTab(prev, id));
+                enterPane();
+              }}
+              onClose={(id) => void closeDoc(id)}
+              onFocusPane={(pane) => setLayout((prev) => focusPane(prev, pane))}
+              onMove={(id, pane, index) => {
+                setLayout((prev) => moveTab(prev, id, pane, index));
+                enterPane();
+              }}
+              onSplit={(pane, side, tab) => {
+                setLayout((prev) => splitPane(prev, pane, side, tab));
+                enterPane();
+              }}
+              onClosePane={(pane) => {
+                setLayout((prev) => removePane(prev, pane));
+                enterPane();
+              }}
+              onRatio={(split, ratio) => setLayout((prev) => setRatio(prev, split, ratio))}
+              render={renderDoc}
+              onOpenSamples={() => void openSamples()}
+            />
           </section>
           <Splitter axis="y" label={tr("コンソールの高さ", "Console height")} onStart={() => (dragStart.current = sizes)} onDrag={(d) => resize("console", dragStart.current.console - d)} />
           <section className="ml-console-area" style={{ height: sizes.console }} aria-label={tr("コンソール", "Console")}>

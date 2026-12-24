@@ -54,6 +54,8 @@ const theme = EditorView.theme({
   ".cm-activeLine": { backgroundColor: "var(--ml-active-line)" },
   ".cm-activeLineGutter": { backgroundColor: "var(--ml-active-line)" },
   "&.cm-focused .cm-selectionBackground, .cm-selectionBackground, ::selection": { backgroundColor: "var(--ml-selection) !important" },
+  // 使っているペインはタブの色で分かるので、既定の点線の枠は出さない
+  "&.cm-focused": { outline: "none" },
   ".cm-cursor": { borderLeftColor: "var(--lc-text)" },
   // 下のパネル（Vim の : と検索）と補完の候補。CodeMirror の既定の背景は明るい色なので、ダークでは文字が見えなくなる
   ".cm-panels": { backgroundColor: "var(--lc-surface-2)", color: "var(--lc-text)" },

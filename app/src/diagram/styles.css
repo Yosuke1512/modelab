@@ -1829,11 +1829,13 @@ body {
   margin-left: auto;
 }
 
+/* 幅は仕切りで決める（style の width）。狭いペインでは、図の見える幅（320px か半分）を残す */
 .lc-inspector {
   display: flex;
   flex: none;
   flex-direction: column;
   min-width: 0;
+  max-width: max(50%, calc(100% - 320px));
   border-left: 1px solid var(--lc-border);
   background: var(--lc-surface);
 }

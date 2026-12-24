@@ -1147,7 +1147,7 @@ CSV に書く
 # グラフ
 
 ## figure
-図の窓を開く・選ぶ
+図を開く・選ぶ（タブで出る）
   figure          新しい図
   figure(n)       図 n（なければ作る）
   h = figure;     図の番号
@@ -1261,7 +1261,7 @@ CSV に書く
 関連: figure, close
 
 ## close
-図の窓を閉じる
+図を閉じる
   close           今の図
   close(n)        図 n
   close all       すべての図
@@ -1432,7 +1432,7 @@ CSV に書く
   step(G, Tfinal)            0 から Tfinal まで
   step(G, t)                 時刻 t で
   [y, t] = step(G)           描かずに値を返す
-  図の窓の「特性値」で、最大値・立ち上がり時間・整定時間・定常値の点を出せる
+  図の「特性値」で、最大値・立ち上がり時間・整定時間・定常値の点を出せる
 関連: stepinfo, impulse, ramp, lsim
 
 ## impulse

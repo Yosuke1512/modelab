@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "メインウィンドウと図のウィンドウに許す操作（保存のダイアログ、確認と知らせの窓、確かめてから閉じるメインウィンドウ。exit でも閉じる。設定ファイルの明暗と拡大率）",
-  "windows": ["main", "figure-*"],
+  "description": "メインウィンドウに許す操作（保存のダイアログ、確認と知らせの窓、確かめてから閉じるメインウィンドウ。exit でも閉じる。設定ファイルの明暗と拡大率）",
+  "windows": ["main"],
   "permissions": ["core:default", "core:window:allow-close", "core:window:allow-destroy", "core:window:allow-set-theme", "core:webview:allow-set-webview-zoom", "dialog:allow-save", "dialog:allow-ask", "dialog:allow-message"]
 }

@@ -36,7 +36,7 @@ node scripts/third-party-licenses.mjs
 |---|---|
 | `crates/modelab-lang/` | 言語（字句解析・構文解析・評価・値の型・組み込み関数）。画面に依存しない Rust のライブラリ。`help` の説明は `src/help/ja.txt`・`en.txt` |
 | `app/src-tauri/` | Tauri のアプリ本体。インタプリタのスレッドと、画面からのコマンドをつなぐ |
-| `app/src/` | 画面（React + TypeScript）。コンソール、スクリプトエディタ、現在のフォルダ、変数ブラウザと行列エディタ、図のウィンドウ |
+| `app/src/` | 画面（React + TypeScript）。コンソール、スクリプトエディタ、現在のフォルダ、変数ブラウザと行列エディタ、図 |
 | `app/src/diagram/` | ブロック線図のエディタ（loop-canvas から写したもの） |
 | `samples/` | 授業のサンプル（スクリプトと図）。インストーラーに入れる |
 | `examples/` | 開発の確かめ用のサンプル（フェーズごと） |

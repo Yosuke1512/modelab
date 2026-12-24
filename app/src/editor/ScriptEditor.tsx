@@ -234,7 +234,9 @@ export function ScriptEditor({ ref, path, active, cwd, onDirtyChange, onRun, onS
   }, [config.settings, language]);
 
   useEffect(() => {
-    if (active) view.current?.focus();
+    // 検索の欄などを押してこのペインに移ったときは、そこから奪わない
+    const v = view.current;
+    if (active && v && !v.dom.contains(document.activeElement)) v.focus();
   }, [active]);
 
   return (

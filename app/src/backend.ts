@@ -93,10 +93,10 @@ export const variableSlice = (name: string, row: number, col: number, rows: numb
   invoke<VariableSlice | null>("variable_slice", { name, row, col, rows, cols });
 export const getCwd = () => invoke<string>("get_cwd");
 export const setCwd = (path: string) => invoke<string>("set_cwd", { path });
-export const getFigure = (id: number) => invoke<FigureView | null>("get_figure", { id });
+export const listFigures = () => invoke<FigureView[]>("list_figures");
+export const closeFigure = (id: number) => invoke<void>("close_figure", { id });
 /** 表示の言語（エラー・警告・help の言語）を Rust の側に伝える */
 export const setLanguage = (language: "ja" | "en") => invoke<void>("set_language", { language });
-export const getLanguage = () => invoke<"ja" | "en">("get_language");
 /** 起動したときにコマンドラインで渡されたファイル（.mld・.m の絶対パス）。最初の 1 回だけ返す */
 export const takeStartupFiles = () => invoke<string[]>("take_startup_files");
 /** 授業のサンプルをドキュメントの modelab/samples に写して（もうあるファイルは上書きしない）、その場所を返す */

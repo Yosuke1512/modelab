@@ -65,8 +65,10 @@ type Props = {
   initialFile: DiagramFile;
   // 現在のフォルダ。まだ保存先のない図の、保存のダイアログはここで開く（ファイルは現在のフォルダの一覧から開く）
   folder?: string;
-  // 表示しているか（タブで選んでいるか）
+  // ショートカットを受け付けるか（使っているペインの、選んでいるタブか）
   active: boolean;
+  // 見えているか（ペインを分けていると、使っていないペインの図も見えている）
+  visible: boolean;
   // ブロックの中身の図（子の図）か
   linked?: boolean;
   // 図のファイルを文書のタブで開く（ブロックの中身の図を開くのに使う）
@@ -111,6 +113,7 @@ export function Editor({
   initialFile,
   folder,
   active,
+  visible,
   linked = false,
   onOpenDiagram,
   confirmReplace,
@@ -334,7 +337,7 @@ export function Editor({
     );
 
   return (
-    <section className={active ? "lc-pane" : "lc-pane lc-pane--hidden"}>
+    <section className={visible ? "lc-pane" : "lc-pane lc-pane--hidden"}>
       <Toolbar
         canUndo={canUndo}
         canRedo={canRedo}

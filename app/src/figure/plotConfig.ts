@@ -25,9 +25,12 @@ const NAMED_COLORS: Record<string, string> = {
 export const DASHES: Record<string, number[] | undefined> = { "-": undefined, "--": [8, 5], ":": [2, 4], "-.": [8, 4, 2, 4] };
 
 const LINE_WIDTH = 1.5;
-const TITLE_HEIGHT = 30;
+// 題の高さ（styles.css の .u-title と合わせる）。軸の名前は uPlot の高さの中に入る
+const TITLE_HEIGHT = 20;
+// 軸の目盛りの数と名前の高さ。文書の領域が低くても、グラフを広く描けるように詰める
+const X_AXIS_SIZE = 26;
+const LABEL_SIZE = 18;
 const LEGEND_HEIGHT = 30;
-const LABEL_HEIGHT = 20;
 
 export function strictlyIncreasing(xs: readonly (number | null)[]): boolean {
   for (let i = 0; i < xs.length; i++) {
@@ -104,7 +107,7 @@ export function plotConfig(axes: Axes, width: number, height: number): PlotConfi
   const showLegend = axes.legend && series.length > 0;
   const plotHeight = Math.max(
     80,
-    height - (axes.title ? TITLE_HEIGHT : 0) - (showLegend ? LEGEND_HEIGHT : 0) - (axes.xlabel ? LABEL_HEIGHT : 0),
+    height - (axes.title ? TITLE_HEIGHT : 0) - (showLegend ? LEGEND_HEIGHT : 0),
   );
 
   const uSeries: uPlot.Series[] = series.map((s, i) => {
@@ -154,9 +157,12 @@ export function plotConfig(axes: Axes, width: number, height: number): PlotConfi
     scales,
     series: [mode === 2 ? null : { label: "x" }, ...uSeries] as uPlot.Series[],
     axes: [
-      { label: axes.xlabel || undefined, stroke: "#333", grid, ticks: { stroke: "#999", width: 1 } },
+      { label: axes.xlabel || undefined, size: X_AXIS_SIZE, labelSize: LABEL_SIZE, gap: 3, stroke: "#333", grid, ticks: { stroke: "#999", width: 1, size: 5 } },
       {
         label: axes.ylabel || undefined,
+        labelSize: LABEL_SIZE,
+        // 目盛りの間隔の下限（既定の 50 では、低いグラフに 1 つしか出ない）
+        space: 24,
         stroke: "#333",
         grid,
         ticks: { stroke: "#999", width: 1 },

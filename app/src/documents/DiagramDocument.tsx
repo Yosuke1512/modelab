@@ -29,7 +29,9 @@ type Props = {
   source?: string;
   // 現在のフォルダ（まだ保存先のない図の、保存のダイアログを開く場所）
   cwd: string;
+  // 使っているペインで選んでいるか（ショートカットを受ける）と、見えているか
   active: boolean;
+  visible: boolean;
   onDirtyChange: (dirty: boolean) => void;
   onFileChange: (file: DiagramFile) => void;
   // loop-canvas の図の文字パラメータの値（ワークスペースに入れるか聞く）
@@ -46,7 +48,7 @@ type Props = {
   recovered?: string;
 };
 
-export function DiagramDocument({ source, cwd, active, onDirtyChange, onFileChange, onParameters, workspaceVersion, onEval, onSaved, onOpenDiagram, recoveryKey, recovered }: Props) {
+export function DiagramDocument({ source, cwd, active, visible, onDirtyChange, onFileChange, onParameters, workspaceVersion, onEval, onSaved, onOpenDiagram, recoveryKey, recovered }: Props) {
   const [loaded, setLoaded] = useState<Loaded | undefined>(() => (source ? undefined : withRecovered(EMPTY_DIAGRAM, { name: DEFAULT_FILE_NAME, dir: cwd }, recovered)));
 
   useEffect(() => {
@@ -78,6 +80,7 @@ export function DiagramDocument({ source, cwd, active, onDirtyChange, onFileChan
           recoveryKey={recoveryKey}
           folder={cwd}
           active={active}
+          visible={visible}
           onDirtyChange={onDirtyChange}
           onFileChange={onFileChange}
           workspaceVersion={workspaceVersion}

@@ -1148,7 +1148,7 @@ See also: fgetl, fopen
 # Graphics
 
 ## figure
-Open or select a figure window
+Open or select a figure (shown in a tab)
   figure          new figure
   figure(n)       figure n (created if it does not exist)
   h = figure;     figure number
@@ -1262,7 +1262,7 @@ Clear the current figure
 See also: figure, close
 
 ## close
-Close figure windows
+Close figures
   close           the current figure
   close(n)        figure n
   close all       all figures
@@ -1433,7 +1433,7 @@ Step response
   step(G, Tfinal)            from 0 to Tfinal
   step(G, t)                 at the times t
   [y, t] = step(G)           return values without plotting
-  The Characteristics button in the figure window shows the peak, rise time, settling time and final value
+  The Characteristics button in the figure shows the peak, rise time, settling time and final value
 See also: stepinfo, impulse, ramp, lsim
 
 ## impulse

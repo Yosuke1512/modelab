@@ -1,6 +1,6 @@
 // ペインの間の仕切り。ドラッグでペインの幅（高さ）を変え、大きさはアプリを閉じても残す。
 
-import { useCallback, useState, type PointerEvent } from "react";
+import { useCallback, useState, type CSSProperties, type PointerEvent } from "react";
 
 const STORAGE_KEY = "modelab.layout";
 
@@ -51,9 +51,11 @@ type Props = {
   onDrag: (delta: number) => void;
   onStart: () => void;
   label: string;
+  // 重ねて置くときの位置（文書の領域のペインの境）
+  style?: CSSProperties;
 };
 
-export function Splitter({ axis, onDrag, onStart, label }: Props) {
+export function Splitter({ axis, onDrag, onStart, label, style }: Props) {
   const onPointerDown = (event: PointerEvent<HTMLDivElement>) => {
     event.preventDefault();
     const origin = axis === "x" ? event.clientX : event.clientY;
@@ -70,5 +72,5 @@ export function Splitter({ axis, onDrag, onStart, label }: Props) {
     target.addEventListener("pointermove", move);
     target.addEventListener("pointerup", up);
   };
-  return <div className={`ml-splitter ml-splitter--${axis}`} role="separator" aria-label={label} onPointerDown={onPointerDown} />;
+  return <div className={`ml-splitter ml-splitter--${axis}`} style={style} role="separator" aria-label={label} onPointerDown={onPointerDown} />;
 }

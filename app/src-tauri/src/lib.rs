@@ -1,5 +1,5 @@
 // modelab のアプリ本体。画面からの依頼（コマンド）をインタプリタのスレッドに渡し、
-// plot などで変わった図を、図のウィンドウに開く・送る。
+// plot などで変わった図を、画面に送る。
 
 mod engine;
 mod files;
@@ -15,13 +15,7 @@ use modelab_lang::lang::{self, Lang};
 use modelab_lang::{Output, Tf, VarInfo, analysis, tr};
 use serde::{Deserialize, Serialize};
 use tauri::ipc::Channel;
-use tauri::{AppHandle, Emitter, Manager, State, WebviewUrl, WebviewWindowBuilder, WindowEvent};
-
-const FIGURE_PREFIX: &str = "figure-";
-
-fn figure_label(id: u32) -> String {
-    format!("{FIGURE_PREFIX}{id}")
-}
+use tauri::{AppHandle, Emitter, Manager, State, WindowEvent};
 
 /// 実行中に送る出力のかたまり。seq は 0 から順に増える
 #[derive(Clone, Serialize)]
@@ -151,22 +145,20 @@ async fn set_cwd(path: String, engine: State<'_, Engine>) -> Result<String, Stri
 }
 
 #[tauri::command]
-fn get_figure(id: u32, engine: State<'_, Engine>) -> Option<FigureView> {
-    engine.figure(id)
+fn list_figures(engine: State<'_, Engine>) -> Vec<FigureView> {
+    engine.figure_store().all()
+}
+
+/// 図を手で閉じた
+#[tauri::command]
+fn close_figure(id: u32, engine: State<'_, Engine>) {
+    engine.close_figure(id);
 }
 
 /// 表示の言語（画面の設定。エラー・警告・help の言語になる）
 #[tauri::command]
 fn set_language(language: String) {
     lang::set_language(if language == "en" { Lang::En } else { Lang::Ja });
-}
-
-#[tauri::command]
-fn get_language() -> &'static str {
-    match lang::language() {
-        Lang::Ja => "ja",
-        Lang::En => "en",
-    }
 }
 
 /// 起動したときにコマンドラインで渡されたファイル（エクスプローラーで .mld をダブルクリックしたときなど）。画面が読み終わってから 1 回だけ渡す
@@ -223,29 +215,14 @@ fn write_binary_file(path: String, bytes: Vec<u8>) -> Result<(), String> {
 fn apply_figure_change(app: &AppHandle, store: &Arc<FigureStore>, change: FigureChange) -> Result<(), String> {
     match change {
         FigureChange::Updated(figure) => {
-            let id = figure.id;
             let view = store.store(figure);
-            let label = figure_label(id);
-            if app.get_webview_window(&label).is_some() {
-                app.emit("figure-updated", &view).map_err(|e| e.to_string())?;
-            } else {
-                // 開いたウィンドウは、get_figure で今の図を読む
-                let url = WebviewUrl::App(format!("index.html#figure={id}").into());
-                WebviewWindowBuilder::new(app, &label, url)
-                    .title(format!("Figure {id}"))
-                    .inner_size(640.0, 480.0)
-                    .build()
-                    .map_err(|e| tr!("図のウィンドウを開けません: {e}", "Cannot open the figure window: {e}"))?;
-            }
+            app.emit("figure-updated", &view).map_err(|e| e.to_string())
         }
         FigureChange::Closed(id) => {
             store.remove(id);
-            if let Some(window) = app.get_webview_window(&figure_label(id)) {
-                window.destroy().map_err(|e| e.to_string())?;
-            }
+            app.emit("figure-closed", id).map_err(|e| e.to_string())
         }
     }
-    Ok(())
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -268,12 +245,6 @@ pub fn run() {
         .manage(Engine::spawn())
         .manage(StartupFiles(Mutex::new(startup)))
         .on_window_event(|window, event| {
-            // 図のウィンドウを手で閉じたら、インタプリタからも図を消す（次の plot は新しい図に描く）
-            if let WindowEvent::Destroyed = event
-                && let Some(id) = window.label().strip_prefix(FIGURE_PREFIX).and_then(|s| s.parse().ok())
-            {
-                window.state::<Engine>().close_figure(id);
-            }
             // メインウィンドウを閉じた（普通に終わった）ら、復旧用のファイルは要らない（保存していない変更は、閉じる前に確かめている）
             if let WindowEvent::Destroyed = event
                 && window.label() == "main"
@@ -290,9 +261,9 @@ pub fn run() {
             variable_slice,
             get_cwd,
             set_cwd,
-            get_figure,
+            list_figures,
+            close_figure,
             set_language,
-            get_language,
             take_startup_files,
             open_samples,
             recovery::recovery_write,

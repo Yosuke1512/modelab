@@ -1,4 +1,4 @@
-/* メインウィンドウ、コンソール、変数ブラウザ、図のウィンドウ。
+/* メインウィンドウ、コンソール、変数ブラウザ、図。
    色や形は、ブロック線図のエディタ（diagram/styles.css）のデザイントークン（--lc-*）を使う。 */
 :root {
   /* フォントと文字の大きさは、設定ファイル（settings.ts）で変えられる */
@@ -118,6 +118,11 @@
   background: var(--lc-border-strong);
 }
 
+/* 文書のペインの境は、中身に重ねて置く */
+.ml-docs > .ml-splitter {
+  position: absolute;
+}
+
 .ml-splitter--x {
   width: 1px;
   cursor: col-resize;
@@ -234,19 +239,67 @@
 
 /* ==== 文書のタブ ==== */
 
+/* ペインの帯・中身・境は、すべてこの直下に置き、位置だけをペインに合わせる（DocumentArea.tsx） */
 .ml-docs {
-  display: flex;
+  --ml-tabs-height: 33px;
+  position: relative;
   flex: 1;
-  flex-direction: column;
   min-height: 0;
+  overflow: hidden;
+}
+
+.ml-pane-bar {
+  position: absolute;
+  display: flex;
+  height: var(--ml-tabs-height);
+  box-sizing: border-box;
+  border-bottom: 1px solid var(--lc-border);
+  background: var(--lc-surface-2);
 }
 
 .ml-tabs {
   display: flex;
-  flex: none;
+  flex: 1;
+  min-width: 0;
   overflow-x: auto;
-  border-bottom: 1px solid var(--lc-border);
-  background: var(--lc-surface-2);
+  scrollbar-width: none;
+}
+
+.ml-pane-buttons {
+  display: flex;
+  flex: none;
+  align-items: center;
+  padding: 0 4px;
+}
+
+.ml-pane-buttons button {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--lc-muted);
+  font-size: 14px;
+  cursor: pointer;
+}
+
+.ml-pane-buttons button:hover {
+  background: var(--lc-surface-hover);
+  color: var(--lc-text);
+}
+
+/* ドラッグしているタブを落とすと入る範囲 */
+.ml-drop {
+  position: absolute;
+  z-index: 20;
+  box-sizing: border-box;
+  border: 2px solid var(--lc-accent);
+  background: var(--lc-accent-soft);
+  opacity: 0.6;
+  pointer-events: none;
 }
 
 .ml-tab {
@@ -262,12 +315,29 @@
   font-size: 12px;
   cursor: pointer;
   user-select: none;
+  touch-action: none;
 }
 
 .ml-tab--active {
   background: var(--lc-surface);
   box-shadow: inset 0 2px 0 var(--lc-accent);
   color: var(--lc-text);
+}
+
+/* 使っていないペインで前に出ているタブ */
+.ml-pane-bar[data-focused="false"] .ml-tab--active {
+  box-shadow: inset 0 2px 0 var(--lc-border-strong);
+}
+
+/* コンソールを使っている間は、見出しに色を付ける */
+.ml-console-area:focus-within .ml-panel-header {
+  box-shadow: inset 0 2px 0 var(--lc-accent);
+}
+
+/* ドラッグで動かしているタブ */
+.ml-tab--dragging {
+  opacity: 0.7;
+  cursor: grabbing;
 }
 
 .ml-tab-kind {
@@ -311,24 +381,23 @@
   color: var(--lc-text);
 }
 
-.ml-doc-panes {
-  position: relative;
-  flex: 1;
-  min-height: 0;
-}
-
 .ml-doc-pane {
   position: absolute;
-  inset: 0;
   display: flex;
   flex-direction: column;
+  overflow: hidden;
+  outline: none;
 }
 
 .ml-doc-pane[hidden] {
   display: none;
 }
 
-/* ブロック線図は隠しても大きさを保つ（React Flow の表示範囲を崩さない）。表示していないときは押せない */
+/* ブロック線図とグラフは隠しても大きさを保つ（React Flow の表示範囲を崩さない）。表示していないときは押せない */
+.ml-doc-pane[data-kind="figure"][data-active="false"] {
+  visibility: hidden;
+}
+
 .ml-doc-pane[data-active="false"] {
   pointer-events: none;
 }
@@ -385,6 +454,7 @@
 .ml-editor-toolbar {
   display: flex;
   flex: none;
+  flex-wrap: wrap;
   align-items: center;
   gap: 6px;
   padding: 4px 8px;
@@ -405,6 +475,7 @@
 
 .ml-editor-toolbar button,
 .ml-matrix-header button {
+  white-space: nowrap;
   padding: 2px 10px;
   border: 1px solid var(--lc-border-strong);
   border-radius: var(--lc-radius-sm);
@@ -781,57 +852,58 @@
   }
 }
 
-/* ==== 図のウィンドウ: MATLAB と同じく、OS の配色によらず白地 ==== */
+/* ==== 図: グラフは MATLAB と同じく、OS の配色によらず白地 ==== */
 
 .ml-figure {
   display: flex;
+  flex: 1;
   flex-direction: column;
-  height: 100vh;
-  background: #ffffff;
-  color: #111111;
-  color-scheme: light;
+  min-width: 0;
+  min-height: 0;
+  background: var(--lc-surface);
 }
 
 .ml-figure-toolbar {
   display: flex;
   flex: none;
+  flex-wrap: wrap;
   align-items: center;
   gap: 6px;
-  padding: 6px 10px;
-  border-bottom: 1px solid #e5e5e5;
+  padding: 4px 8px 4px 10px;
+  border-bottom: 1px solid var(--lc-border);
   font-size: 12px;
 }
 
-.ml-figure-name {
-  margin-right: auto;
-  font-weight: 600;
-}
-
 .ml-figure-toolbar button {
-  padding: 3px 10px;
-  border: 1px solid #c9ccd2;
-  border-radius: 6px;
-  background: #ffffff;
-  color: #111111;
+  flex: none;
+  white-space: nowrap;
+  padding: 2px 10px;
+  border: 1px solid var(--lc-border-strong);
+  border-radius: var(--lc-radius-sm);
+  background: var(--lc-surface);
+  color: var(--lc-text);
   font: inherit;
   cursor: pointer;
 }
 
 .ml-figure-toolbar button:hover {
-  background: #f1f3f6;
+  background: var(--lc-surface-hover);
 }
 
 /* 押している切り替え（特性値） */
 .ml-figure-toolbar button[aria-pressed="true"] {
-  border-color: #2563eb;
-  background: #e9f0ff;
-  color: #1d4ed8;
+  border-color: var(--lc-accent);
+  background: var(--lc-accent-soft);
+  color: var(--lc-accent);
 }
 
 .ml-figure-grid {
   display: grid;
   flex: 1;
   min-height: 0;
+  background: #ffffff;
+  color: #111111;
+  color-scheme: light;
 }
 
 .ml-plot-cell {
@@ -844,23 +916,27 @@
   flex: 1;
   min-width: 0;
   min-height: 0;
-  padding: 8px;
+  padding: 4px 8px 2px;
   overflow: hidden;
   box-sizing: border-box;
 }
 
-.ml-figure-status {
-  flex: none;
-  padding: 3px 10px;
-  border-top: 1px solid #e5e5e5;
-  color: #555555;
-  font-family: var(--ml-mono);
-  font-size: 12px;
+/* 高さは plotConfig.ts の TITLE_HEIGHT と合わせる */
+.ml-plot .u-title {
+  height: 20px;
+  font-size: 13px;
+  line-height: 20px;
 }
 
-.ml-figure-empty {
-  margin: auto;
-  color: #666666;
+.ml-figure-status {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--lc-muted);
+  font-family: var(--ml-mono);
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 /* 図のツールバーは文書の中に置くので、上端の帯はアプリの名前だけの細い帯にする */
