@@ -130,6 +130,8 @@ pub struct Interp {
     // 添字の中の end の値（入れ子の添字ごと）
     end_stack: Vec<usize>,
     pub(crate) cwd: PathBuf,
+    // 前にいたフォルダ（cd - で戻る。Linux のシェルの OLDPWD）
+    pub(crate) previous_cwd: Option<PathBuf>,
     pub(crate) search_path: Vec<PathBuf>,
     files: FileCache,
     cancel: Arc<AtomicBool>,
@@ -185,6 +187,7 @@ impl Interp {
             open_requests: Vec::new(),
             end_stack: Vec::new(),
             cwd: std::env::current_dir().unwrap_or_else(|_| PathBuf::from(".")),
+            previous_cwd: None,
             search_path: Vec::new(),
             files: FileCache::default(),
             cancel: Arc::new(AtomicBool::new(false)),
@@ -278,7 +281,9 @@ impl Interp {
         if !dir.is_dir() {
             bail!("フォルダ「{}」がありません。", "The folder '{}' does not exist.", dir.display());
         }
-        self.cwd = dir;
+        if dir != self.cwd {
+            self.previous_cwd = Some(std::mem::replace(&mut self.cwd, dir));
+        }
         Ok(())
     }
 

@@ -1,6 +1,6 @@
 // フォルダとファイルの組み込み関数（現在のフォルダ、検索パス、スクリプトの実行）。
 
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 
 use super::{Builtin, arity, none, one, text, texts};
 use crate::error::{Result, bail};
@@ -25,43 +25,63 @@ pub(super) const TABLE: &[(&str, Builtin)] = &[
 /// 現在のフォルダから見たパス（~ はホームフォルダ）
 pub(crate) fn resolve_path(interp: &Interp, path: &str) -> PathBuf {
     let path = match path.strip_prefix("~") {
-        Some(rest) if rest.is_empty() || rest.starts_with(['/', '\\']) => {
-            let home = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE")).map(PathBuf::from);
-            match home {
-                Some(home) => home.join(rest.trim_start_matches(['/', '\\'])),
-                None => PathBuf::from(path),
-            }
-        }
+        Some(rest) if rest.is_empty() || rest.starts_with(['/', '\\']) => match home_dir() {
+            Some(home) => home.join(rest.trim_start_matches(['/', '\\'])),
+            None => PathBuf::from(path),
+        },
         _ => PathBuf::from(path),
     };
     if path.is_absolute() { path } else { interp.cwd.join(path) }
 }
 
-// 「..」や「.」を取り除いたパス（フォルダがあれば実際のパス）
+// ホームのフォルダ（Linux は HOME、Windows は USERPROFILE）
+fn home_dir() -> Option<PathBuf> {
+    std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE")).map(PathBuf::from).filter(|home| !home.as_os_str().is_empty())
+}
+
+// 「..」と「.」を、文字の上で取り除いたパス。リンク（シンボリックリンク）はたどらない（Linux のシェルの cd と同じく、
+// リンクのフォルダに入って cd .. すると、リンクの親に戻る）。いちばん上のフォルダより上には行かない
 fn normalize(path: &Path) -> PathBuf {
-    path.canonicalize().map(strip_verbatim).unwrap_or_else(|_| path.to_path_buf())
-}
-
-// Windows の canonicalize が付ける「\\?\」を外す
-fn strip_verbatim(path: PathBuf) -> PathBuf {
-    match path.to_str().and_then(|s| s.strip_prefix(r"\\?\")) {
-        Some(rest) => PathBuf::from(rest),
-        None => path,
+    let mut out = PathBuf::new();
+    for component in path.components() {
+        match component {
+            Component::CurDir => {}
+            Component::ParentDir => {
+                out.pop();
+            }
+            other => out.push(other.as_os_str()),
+        }
     }
+    out
 }
 
+// cd は Linux のシェルと同じ: cd フォルダ、cd ..、cd（ホームへ）、cd ~、cd -（前にいたフォルダへ戻り、移った先を表示する）。
+// 値を受けるときは MATLAB と同じ: p = cd は今のフォルダ（フォルダは変えない）、old = cd(フォルダ) は移る前のフォルダ
 fn cd(interp: &mut Interp, args: Vec<Value>, nargout: usize) -> Result<Vec<Value>> {
     arity("cd", &args, 0, 1)?;
-    if let Some(arg) = args.first() {
-        let dir = normalize(&resolve_path(interp, &text(arg, pick("cd のフォルダ", "the folder in cd"))?));
-        interp.set_cwd(dir)?;
-    } else if nargout == 0 {
-        let cwd = interp.cwd.display().to_string();
-        interp.print(format!("{cwd}\n"));
+    let old = interp.cwd.display().to_string();
+    let Some(arg) = args.first() else {
+        if nargout > 0 {
+            return one(Array::text(&old));
+        }
+        let Some(home) = home_dir() else { bail!("ホームのフォルダが分かりません（HOME も USERPROFILE もありません）。", "Cannot find the home folder (neither HOME nor USERPROFILE is set).") };
+        interp.set_cwd(home)?;
         return none();
+    };
+    let target = text(arg, pick("cd のフォルダ", "the folder in cd"))?;
+    if target == "-" {
+        let Some(previous) = interp.previous_cwd.clone() else { bail!("cd -: 前にいたフォルダがありません。", "cd -: there is no previous folder.") };
+        interp.set_cwd(previous)?;
+        if nargout == 0 {
+            let cwd = interp.cwd.display().to_string();
+            interp.print(format!("{cwd}\n"));
+        }
+    } else {
+        let dir = normalize(&resolve_path(interp, &target));
+        interp.set_cwd(dir)?;
     }
     if nargout > 0 {
-        return one(Array::text(&interp.cwd.display().to_string()));
+        return one(Array::text(&old));
     }
     none()
 }

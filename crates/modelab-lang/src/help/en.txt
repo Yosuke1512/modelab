@@ -158,10 +158,14 @@ See also: clear, close
 # Files and folders
 
 ## cd
-Change the current folder
+Change the current folder (the same as cd in the Linux shell)
   cd folder
-  cd ..          go up one folder
-  cd             display the current folder
+  cd ..               go up one folder
+  cd                  go to the home folder (the same as cd ~)
+  cd ~/folder         go to a folder in the home folder
+  cd -                go back to the previous folder (and display it)
+  p = cd              return the current folder (without changing it)
+  old = cd(folder)    return the folder before the change
 See also: pwd, ls
 
 ## pwd

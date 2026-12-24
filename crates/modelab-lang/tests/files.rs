@@ -167,3 +167,52 @@ fn open_and_edit() {
     assert_eq!(std::fs::read_to_string(dir.join("newscript.m")).unwrap(), "");
     assert_eq!(outcome.open.len(), 1);
 }
+
+// cd は Linux のシェルと同じ（引数なしでホームへ、cd - で前にいたフォルダへ、リンクはたどらない）。値を受けるときは MATLAB と同じ
+#[test]
+fn cd_like_the_shell() {
+    let base = std::env::temp_dir().join(format!("modelab-cd-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&base);
+    std::fs::create_dir_all(base.join("a").join("b")).unwrap();
+    let mut interp = Interp::new();
+    interp.set_cwd(&base).unwrap();
+    let text = |interp: &mut Interp, src: &str| -> String {
+        let outcome = interp.eval(src);
+        assert!(outcome.error.is_none(), "{src}: {:?}", outcome.error);
+        outcome.output.iter().map(|o| match o { Output::Text(t) | Output::Warning(t) => t.clone(), Output::Clear => String::new() }).collect()
+    };
+    // cd フォルダ、cd ..（何も表示しない）
+    assert_eq!(text(&mut interp, "cd a/b"), "");
+    assert_eq!(interp.cwd(), base.join("a").join("b"));
+    assert_eq!(text(&mut interp, "cd ../.."), "");
+    assert_eq!(interp.cwd(), base);
+    // cd - は前にいたフォルダへ戻り、移った先を表示する。もう一度で元に戻る
+    text(&mut interp, "cd a");
+    assert_eq!(text(&mut interp, "cd -"), format!("{}\n", base.display()));
+    assert_eq!(text(&mut interp, "cd -"), format!("{}\n", base.join("a").display()));
+    // p = cd は今のフォルダ（変えない）、old = cd(フォルダ) は移る前のフォルダ
+    text(&mut interp, "p = cd;");
+    assert_eq!(interp.cwd(), base.join("a"));
+    text(&mut interp, &format!("old = cd('{}');", base.display()));
+    assert_eq!(text(&mut interp, "disp(strcmp(p, old))"), "   1\n");
+    // ない・フォルダでないところには移らない
+    assert!(interp.eval("cd nosuchfolder").error.unwrap().message.contains("ありません"));
+    assert_eq!(interp.cwd(), base);
+    // cd だけならホームのフォルダへ（HOME か USERPROFILE）
+    if let Some(home) = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE")).map(PathBuf::from).filter(|h| h.is_dir()) {
+        text(&mut interp, "cd");
+        assert_eq!(interp.cwd(), home);
+        text(&mut interp, "cd -");
+        assert_eq!(interp.cwd(), base);
+    }
+    // リンクのフォルダに入って cd .. すると、リンクの親に戻る（リンク先の親ではない）
+    #[cfg(unix)]
+    {
+        std::os::unix::fs::symlink(base.join("a").join("b"), base.join("link")).unwrap();
+        text(&mut interp, "cd link");
+        assert_eq!(interp.cwd(), base.join("link"));
+        text(&mut interp, "cd ..");
+        assert_eq!(interp.cwd(), base);
+    }
+    std::fs::remove_dir_all(&base).unwrap();
+}

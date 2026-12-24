@@ -301,10 +301,17 @@ impl Lexer<'_> {
         if matches!(c, b'\n' | b'\r' | b';' | b',' | b'%' | b'(') || (c == b'=' && n != b'=') {
             return Ok(false);
         }
-        // 二項演算子の後ろに空白があれば式（a + b、a == b）
+        // 二項演算子の後ろに空白があれば式（a + b、a == b）。ただし、演算子の後ろが文の終わりまで空白だけなら、
+        // 式としては必ず誤りなので、コマンドの引数として読む（cd - は cd('-')）
         let op = operator_len(&self.b[p..]);
         if op > 0 && self.b.get(p + op).is_none_or(|&c| matches!(c, b' ' | b'\t' | b'\n' | b'\r')) {
-            return Ok(false);
+            let mut q = p + op;
+            while self.b.get(q).is_some_and(|&c| is_blank(c)) {
+                q += 1;
+            }
+            if !self.b.get(q).is_none_or(|&c| matches!(c, b'\n' | b'\r' | b';' | b',' | b'%')) {
+                return Ok(false);
+            }
         }
         let word = word.to_string();
         self.pos = word_end;
@@ -576,6 +583,10 @@ mod tests {
         assert_eq!(toks("format long"), [Ident("format".into()), CommandArgs(vec!["long".into()]), Eof]);
         assert_eq!(toks("disp 'a b'"), [Ident("disp".into()), CommandArgs(vec!["a b".into()]), Eof]);
         assert_eq!(toks("a + b")[1], Plus);
+        // 後ろに何もない演算子は、コマンドの引数
+        assert_eq!(toks("cd -"), [Ident("cd".into()), CommandArgs(vec!["-".into()]), Eof]);
+        assert_eq!(toks("cd - % 戻る")[1], CommandArgs(vec!["-".into()]));
+        assert_eq!(toks("cd -;")[1], CommandArgs(vec!["-".into()]));
         assert_eq!(toks("x = 1; x 2")[4], Ident("x".into()));
         assert_eq!(toks("x = 1; x 2")[5], Num(2.0));
     }
