@@ -192,6 +192,7 @@ pub fn simulate(interp: &mut Interp, diagram: &Diagram, place: &Place) -> Result
     for (sink, name) in &sinks {
         let mut y = vec![0.0; t.len()];
         for ((source, _), u) in sources.iter().zip(&inputs) {
+            interp.check_interrupt()?;
             let derivation = derive(&flat.diagram, source, &SignalRef::Output { node_id: sink.clone() });
             let Some(derived) = derivation.result else {
                 bail!("To Workspace「{name}」: {}。", "To Workspace '{name}': {}.", derivation.error.unwrap_or_default());
@@ -203,9 +204,10 @@ pub fn simulate(interp: &mut Interp, diagram: &Diagram, place: &Place) -> Result
                 Ok(g) => g,
                 Err(e) => bail!("To Workspace「{name}」: {}", "To Workspace '{name}': {}", e.message()),
             };
-            let response = if g.is_discrete() { time::discrete_input(&g, u) } else { time::simulate(&g, &t, u) };
+            let response = if g.is_discrete() { time::discrete_input_checked(&g, u, &|| interp.check_interrupt()) } else { time::simulate_checked(&g, &t, u, &|| interp.check_interrupt()) };
             match response {
                 Ok(response) => y.iter_mut().zip(response).for_each(|(sum, v)| *sum += v),
+                Err(e) if e.interrupted => return Err(e),
                 Err(e) => bail!("To Workspace「{name}」: {}", "To Workspace '{name}': {}", e.message),
             }
         }

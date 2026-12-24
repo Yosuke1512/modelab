@@ -15,8 +15,9 @@ import {
 } from "@xyflow/react";
 import { useEffect, useId, useImperativeHandle, useMemo, useRef, useState, type Ref } from "react";
 import { copyFragment, pasteFragment, pasteOffset } from "../core/model/clipboard";
-import { createFile, dirName, fileModified, joinPath, readTextFile, writeTextFile } from "../../backend";
+import { createFile, dirName, fileModified, interrupt, joinPath, readTextFile, writeTextFile } from "../../backend";
 import { syncAllPorts, terminalsOf, type Terminals } from "../core/model/blockPorts";
+import { SimulationBanner } from "./SimulationBanner";
 import { addNode, isSameDiagram, removeElements, updateNode, updateWire } from "../core/model/edit";
 import { diagramFileNameInFolder, subsystemFileName, subsystemTemplate } from "../core/model/subsystem";
 import { createNode } from "../core/model/factory";
@@ -174,15 +175,29 @@ export function Editor({
     };
   }, [refs, file.path, workspaceVersion, actions]);
 
-  // シミュレーションで書き出した変数（図を変えたら消す）
-  const [simulated, setSimulated] = useState<{ diagram: Diagram; names: string[] }>();
+  // シミュレーションで書き出した変数（図を変えたら消す）。seconds はかかった時間。停止ボタンで止めたら、names は空
+  const [simulated, setSimulated] = useState<{ diagram: Diagram; names: string[]; seconds: number }>();
+  const [simulating, setSimulating] = useState(false);
+  const stopRequested = useRef(false);
+  const stopSimulation = () => {
+    stopRequested.current = true;
+    void interrupt();
+  };
   const simulate = async () => {
-    if (!onSimulate) return;
+    if (!onSimulate || simulating) return;
+    setSimulated(undefined);
+    setSimulating(true);
+    stopRequested.current = false;
+    const start = performance.now();
+    const seconds = () => (performance.now() - start) / 1000;
     try {
-      setSimulated({ diagram, names: await onSimulate(serializeDiagram(diagram), place.file ?? null, place.dir) });
+      const names = await onSimulate(serializeDiagram(diagram), place.file ?? null, place.dir);
+      setSimulated({ diagram, names, seconds: seconds() });
     } catch (error) {
-      setSimulated(undefined);
-      showError(error);
+      if (stopRequested.current) setSimulated({ diagram, names: [], seconds: seconds() });
+      else showError(error);
+    } finally {
+      setSimulating(false);
     }
   };
 
@@ -389,7 +404,8 @@ export function Editor({
         onSave={save}
         onSaveAs={saveAs}
         onSimulate={onSimulate && (() => void simulate())}
-        simulated={simulated?.diagram === diagram ? simulated.names : undefined}
+        simulating={simulating}
+        simulated={simulated?.diagram === diagram ? simulated : undefined}
         onExport={(format) => void exportImage(format)}
         ts={diagram.ts}
         onChangeTs={
@@ -404,6 +420,7 @@ export function Editor({
       />
       <div className="lc-pane-body">
         <div ref={canvasRef} className={connecting ? "lc-canvas lc-connecting" : "lc-canvas"}>
+          {simulating && <SimulationBanner onStop={stopSimulation} />}
           <WireEditingContext value={wireEditing}>
             <ReactFlow
               {...flowProps}

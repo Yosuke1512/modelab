@@ -28,9 +28,10 @@ type Props = {
   onAdd: (kind: NodeKind) => void;
   onSave: () => void;
   onSaveAs: () => void;
-  // シミュレーションを実行する（できないときは undefined）。simulated は、最後に書き出した変数の名前
+  // シミュレーションを実行する（できないときは undefined）。simulating は実行中か。simulated は、最後に書き出した変数の名前（途中で止めたら空）とかかった秒数
   onSimulate?: () => void;
-  simulated?: string[];
+  simulating?: boolean;
+  simulated?: { names: string[]; seconds: number };
   onExport: (format: "svg" | "png") => void;
   // 図のサンプル時間（なければ連続時間の図）と、その変更
   ts?: number;
@@ -91,7 +92,7 @@ function TimeDomain({ ts, onChange }: { ts?: number; onChange: (ts: number | und
   );
 }
 
-export function Toolbar({ canUndo, canRedo, linked = false, onUndo, onRedo, onAdd, onSave, onSaveAs, onSimulate, simulated, onExport, ts, onChangeTs }: Props) {
+export function Toolbar({ canUndo, canRedo, linked = false, onUndo, onRedo, onAdd, onSave, onSaveAs, onSimulate, simulating, simulated, onExport, ts, onChangeTs }: Props) {
   useLang();
   const linkedHint = tr("中身の図のタブでは使えません", "Not available in the tab of an inner diagram");
   return (
@@ -132,14 +133,21 @@ export function Toolbar({ canUndo, canRedo, linked = false, onUndo, onRedo, onAd
           <button
             type="button"
             onClick={onSimulate}
+            disabled={simulating}
+            aria-busy={simulating}
             title={tr("From Workspace の信号を入れたときの応答を計算し、To Workspace の変数に入れる", "Compute the response to the From Workspace signals and put it into the To Workspace variables")}
           >
-            <IconRun />
+            {simulating ? <span className="lc-spinner" aria-hidden /> : <IconRun />}
             {tr("シミュレーション", "Simulate")}
           </button>
           {simulated && (
-            <span className="lc-toolbar-label" role="status">
-              {tr(`→ ${simulated.join("、")}`, `→ ${simulated.join(", ")}`)}
+            <span className={simulated.names.length > 0 ? "lc-simulated" : "lc-simulated lc-simulated--stopped"} role="status">
+              {simulated.names.length > 0
+                ? tr(
+                    `✓ 完了（${simulated.seconds.toFixed(1)} 秒）→ ${simulated.names.join("、")}`,
+                    `✓ Done (${simulated.seconds.toFixed(1)} s) → ${simulated.names.join(", ")}`,
+                  )
+                : tr("停止しました（変数は変えていません）", "Stopped (no variables changed)")}
             </span>
           )}
         </div>

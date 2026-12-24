@@ -113,11 +113,17 @@ pub fn continuous(g: &Tf, input: Input, t: &[f64]) -> Result<Vec<f64>> {
 
 /// 離散時間の系に入力の列 u を入れた応答（最初は静止している）
 pub fn discrete_input(g: &Tf, u: &[f64]) -> Result<Vec<f64>> {
+    discrete_input_checked(g, u, &|| Ok(()))
+}
+
+/// discrete_input と同じ。1 サンプルごとに check を呼び、エラーなら途中でやめる（停止ボタン）
+pub fn discrete_input_checked(g: &Tf, u: &[f64], check: &dyn Fn() -> Result<()>) -> Result<Vec<f64>> {
     check_proper(g)?;
     let ss = dense(&g.num, &g.den)?;
     let mut x = vec![0.0; ss.n];
     let mut y = Vec::with_capacity(u.len());
     for &uk in u {
+        check()?;
         y.push(dot(&ss.c, &x) + ss.d * uk);
         let ax = mat_vec(&ss.a, &x);
         x = ax.iter().zip(&ss.b).map(|(v, b)| v + b * uk).collect();
@@ -149,6 +155,11 @@ type Hold = (Vec<f64>, Vec<f64>, Vec<f64>);
 
 /// 連続時間の系に、時刻 t の入力 u（サンプルの間は直線でつなぐ）を入れた応答（最初は静止している）
 pub fn simulate(g: &Tf, t: &[f64], u: &[f64]) -> Result<Vec<f64>> {
+    simulate_checked(g, t, u, &|| Ok(()))
+}
+
+/// simulate と同じ。1 区間ごとに check を呼び、エラーなら途中でやめる（停止ボタン）
+pub fn simulate_checked(g: &Tf, t: &[f64], u: &[f64], check: &dyn Fn() -> Result<()>) -> Result<Vec<f64>> {
     check_proper(g)?;
     check_times(t)?;
     if t.len() != u.len() {
@@ -168,6 +179,7 @@ pub fn simulate(g: &Tf, t: &[f64], u: &[f64]) -> Result<Vec<f64>> {
         y.push(ss.d * u0);
     }
     for k in 0..t.len().saturating_sub(1) {
+        check()?;
         let h = t[k + 1] - t[k];
         let key = format!("{h:.12e}");
         if !cache.contains_key(&key) {

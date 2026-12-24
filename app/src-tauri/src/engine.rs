@@ -267,6 +267,7 @@ fn run_job(interp: &mut Interp, job: Job) {
             let _ = reply.send(interp.variables());
         }
         Job::Simulate { diagram, place, reply } => {
+            interp.interrupt_flag().store(false, Ordering::Relaxed);
             let result = diagram::parse(&diagram)
                 .and_then(|parsed| diagram::simulate(interp, &parsed, &place))
                 .map(|written| SimulationView { written, variables: interp.variables() })

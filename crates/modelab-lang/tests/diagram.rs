@@ -511,6 +511,17 @@ fn simulation() {
 }
 
 #[test]
+fn simulation_can_be_stopped() {
+    let d = diagram_of(vec![from_ws("r", "r"), with_expr(block("g", "G"), "1/(s+1)"), to_ws("y", "y")], &["r>g", "g>y"]);
+    let mut interp = with_diagram("d.mld", &d);
+    run(&mut interp, "r = [0 1; 1 1]; y = 7;");
+    let place = diagram::Place::in_dir(&interp_dir(&interp));
+    interp.interrupt_flag().store(true, std::sync::atomic::Ordering::Relaxed);
+    assert_eq!(diagram::simulate(&mut interp, &d, &place).unwrap_err().message, "中断しました。");
+    holds(&mut interp, "isequal(y, 7)");
+}
+
+#[test]
 fn workspace_labels() {
     // ラベルでも変数の名前でも探せる。シミュレーションは変数を使う
     let (mut from, mut to) = (from_ws("a", "ref_data"), to_ws("b", "out_data"));
