@@ -1,7 +1,4 @@
 # Windows 版は vcruntime（C ランタイムの一部）を実行ファイルに入れ込む（Visual C++ の再頒布パッケージが入っていない PC でも起動するように）。
-# crt-static にすると、Tauri はリンカーに「vcruntime は入れ込み、UCRT（Windows 10 以降に入っている C ランタイムの本体）は OS のものを使う」と
-# 指示する。ただ、その指示の並びだと、LLVM のリンカー（WSL でのクロスビルドで使う lld-link）は UCRT を丸ごと除いてしまい、
-# 数学関数（ceil、cos など）が見つからなくなる。そこで UCRT の取り込み用のライブラリ（ucrt.lib）を、入力として明示して足す
-# （MSVC のリンカーでも結果は同じ）。
+# アプリ本体（modelab-app）のリンクの指示は app/src-tauri/build.rs にもある。
 [target.x86_64-pc-windows-msvc]
-rustflags = ["-C", "target-feature=+crt-static", "-C", "link-arg=ucrt.lib"]
+rustflags = ["-C", "target-feature=+crt-static"]

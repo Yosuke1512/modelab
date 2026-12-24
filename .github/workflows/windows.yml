@@ -21,6 +21,9 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - name: 言語とアプリのテスト
         shell: bash
+        # 注釈に出す文に色の記号が混じらないように
+        env:
+          CARGO_TERM_COLOR: never
         run: |
           set -o pipefail
           cargo test -p modelab-lang -p modelab-app --no-fail-fast 2>&1 | tee test-output.txt
@@ -29,7 +32,7 @@ jobs:
         if: failure()
         shell: bash
         run: |
-          grep -E -B2 -A15 "panicked at|^error(\[|:)|^failures:" test-output.txt | head -c 30000 > failures.txt || true
+          grep -E -B2 -A15 "panicked at|^error|^failures:|Caused by|overflowed|STATUS_" test-output.txt | head -c 30000 > failures.txt || true
           message=$(sed -e 's/%/%25/g' -e 's/\r$//' failures.txt | awk 'BEGIN { ORS = "%0A" } { print }')
           echo "::error title=失敗したテスト::${message}"
       - uses: pnpm/action-setup@v4
