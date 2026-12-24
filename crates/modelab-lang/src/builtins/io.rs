@@ -12,6 +12,8 @@ use crate::interp::Interp;
 use crate::matfile;
 use crate::text::decode_text;
 use crate::value::{Array, Class, Value};
+use crate::lang::pick;
+use crate::tr;
 
 pub(super) const TABLE: &[(&str, Builtin)] = &[
     ("save", save),
@@ -42,15 +44,15 @@ fn is_mat(path: &Path) -> bool {
 fn write_atomically(path: &Path, bytes: &[u8]) -> Result<()> {
     let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
     let temp = path.with_file_name(format!(".{name}.modelab-tmp"));
-    std::fs::write(&temp, bytes).or_else(|e| bail!("ファイル「{}」に書けません: {e}", path.display()))?;
+    std::fs::write(&temp, bytes).or_else(|e| bail!("ファイル「{}」に書けません: {e}", "Cannot write the file '{}': {e}", path.display()))?;
     std::fs::rename(&temp, path).or_else(|e| {
         let _ = std::fs::remove_file(&temp);
-        bail!("ファイル「{}」に書けません: {e}", path.display())
+        bail!("ファイル「{}」に書けません: {e}", "Cannot write the file '{}': {e}", path.display())
     })
 }
 
 fn read_bytes(path: &Path) -> Result<Vec<u8>> {
-    std::fs::read(path).or_else(|e| bail!("ファイル「{}」を読めません: {e}", path.display()))
+    std::fs::read(path).or_else(|e| bail!("ファイル「{}」を読めません: {e}", "Cannot read the file '{}': {e}", path.display()))
 }
 
 // ==== save・load ====
@@ -76,7 +78,7 @@ fn save(interp: &mut Interp, args: Vec<Value>, _: usize) -> Result<Vec<Value>> {
             .iter()
             .map(|name| match all.iter().find(|(n, _)| n == name) {
                 Some(found) => Ok(found.clone()),
-                None => bail!("save の変数「{name}」がありません。"),
+                None => bail!("save の変数「{name}」がありません。", "The variable '{name}' to save does not exist."),
             })
             .collect::<Result<_>>()?
     };
@@ -85,7 +87,7 @@ fn save(interp: &mut Interp, args: Vec<Value>, _: usize) -> Result<Vec<Value>> {
         match value {
             Value::Array(_) => variables.push((name, value)),
             _ if !ascii && matfile::savable(&value) => variables.push((name, value)),
-            other => interp.warn(format!("{} の変数「{name}」は保存できないので飛ばしました。", other.class_name())),
+            other => interp.warn(tr!("{} の変数「{name}」は保存できないので飛ばしました。", "Skipped '{name}': a {} cannot be saved.", other.class_name())),
         }
     }
 
@@ -125,7 +127,7 @@ fn variable_name_of(path: &Path) -> String {
 // load、load file、load file A B。MAT でないファイルは、数値の表をファイル名の変数に読む
 fn load(interp: &mut Interp, args: Vec<Value>, nargout: usize) -> Result<Vec<Value>> {
     if nargout > 0 {
-        bail!("S = load(…) の形（構造体を返す）は使えません。load file のように実行すると、変数がワークスペースに入ります。");
+        bail!("S = load(…) の形（構造体を返す）は使えません。load file のように実行すると、変数がワークスペースに入ります。", "S = load(…) (returning a struct) is not supported. Run it as load file to put the variables in the workspace.");
     }
     let words = texts("load", &args)?;
     let (_, names): (Vec<String>, Vec<String>) = words.into_iter().partition(|w| w.starts_with('-'));
@@ -137,7 +139,7 @@ fn load(interp: &mut Interp, args: Vec<Value>, nargout: usize) -> Result<Vec<Val
         path = path.with_extension("mat");
     }
     if !path.exists() {
-        bail!("ファイル「{}」がありません。", path.display());
+        bail!("ファイル「{}」がありません。", "The file '{}' does not exist.", path.display());
     }
     if !is_mat(&path) {
         let table = parse_table(&String::from_utf8_lossy(&read_bytes(&path)?), &TableOptions::default())?;
@@ -147,7 +149,7 @@ fn load(interp: &mut Interp, args: Vec<Value>, nargout: usize) -> Result<Vec<Val
     let contents = matfile::read(&read_bytes(&path)?)?;
     for name in &wanted {
         if !contents.variables.iter().any(|(n, _)| n == name) {
-            interp.warn(format!("変数「{name}」は「{}」にありません。", path.display()));
+            interp.warn(tr!("変数「{name}」は「{}」にありません。", "The variable '{name}' is not in '{}'.", path.display()));
         }
     }
     for (name, value) in contents.variables {
@@ -157,7 +159,7 @@ fn load(interp: &mut Interp, args: Vec<Value>, nargout: usize) -> Result<Vec<Val
     }
     for (name, reason) in contents.skipped {
         if wanted.is_empty() || wanted.contains(&name) {
-            interp.warn(format!("{reason}の変数「{name}」は読めないので飛ばしました。"));
+            interp.warn(tr!("{reason}の変数「{name}」は読めないので飛ばしました。", "Skipped '{name}': {reason} cannot be read."));
         }
     }
     none()
@@ -178,7 +180,7 @@ fn delimiter_of(name: &str) -> Result<char> {
         ";" | "semi" => ';',
         " " | "space" => ' ',
         "|" | "bar" => '|',
-        other => bail!("区切り「{other}」は使えません（',' 'tab' ';' ' ' '|'）。"),
+        other => bail!("区切り「{other}」は使えません（',' 'tab' ';' ' ' '|'）。", "Unknown delimiter '{other}' (',' 'tab' ';' ' ' '|')."),
     })
 }
 
@@ -235,12 +237,12 @@ fn table_options(name: &str, args: &[Value]) -> Result<TableOptions> {
     let mut options = TableOptions::default();
     let mut k = 0;
     while k < args.len() {
-        let key = text(&args[k], &format!("{name} のオプション"))?;
-        let Some(value) = args.get(k + 1) else { bail!("{name} のオプション「{key}」に値がありません。") };
+        let key = text(&args[k], &tr!("{name} のオプション", "the options of {name}"))?;
+        let Some(value) = args.get(k + 1) else { bail!("{name} のオプション「{key}」に値がありません。", "The option '{key}' of {name} has no value.") };
         match key.to_lowercase().as_str() {
-            "delimiter" => options.delimiter = Some(delimiter_of(&text(value, "区切り")?)?),
+            "delimiter" => options.delimiter = Some(delimiter_of(&text(value, pick("区切り", "the delimiter"))?)?),
             "numheaderlines" => options.header_lines = Some(number(value.array()?, "NumHeaderLines")?.max(0.0) as usize),
-            _ => bail!("{name} のオプション「{key}」は使えません（Delimiter、NumHeaderLines）。"),
+            _ => bail!("{name} のオプション「{key}」は使えません（Delimiter、NumHeaderLines）。", "Unknown option '{key}' for {name} (Delimiter, NumHeaderLines)."),
         }
         k += 2;
     }
@@ -248,7 +250,7 @@ fn table_options(name: &str, args: &[Value]) -> Result<TableOptions> {
 }
 
 fn read_table(interp: &Interp, file: &Value, options: &TableOptions) -> Result<Array> {
-    let path = resolve_path(interp, &text(file, "ファイルの名前")?);
+    let path = resolve_path(interp, &text(file, pick("ファイルの名前", "the file name"))?);
     let (source, _) = decode_text(&read_bytes(&path)?);
     parse_table(&source, options)
 }
@@ -299,7 +301,7 @@ fn table_text(a: &Array, delimiter: char) -> String {
 }
 
 fn write_table(interp: &Interp, a: &Array, file: &Value, delimiter: char) -> Result<()> {
-    let path = resolve_path(interp, &text(file, "ファイルの名前")?);
+    let path = resolve_path(interp, &text(file, pick("ファイルの名前", "the file name"))?);
     write_atomically(&path, table_text(a, delimiter).as_bytes())
 }
 
@@ -315,7 +317,7 @@ fn writematrix(interp: &mut Interp, args: Vec<Value>, _: usize) -> Result<Vec<Va
 fn csvread(interp: &mut Interp, args: Vec<Value>, _: usize) -> Result<Vec<Value>> {
     arity("csvread", &args, 1, 3)?;
     let table = read_table(interp, &args[0], &TableOptions { delimiter: Some(','), header_lines: Some(0) })?;
-    let offset = |k: usize| -> Result<usize> { args.get(k).map_or(Ok(0), |v| Ok(number(v.array()?, "csvread の位置")?.max(0.0) as usize)) };
+    let offset = |k: usize| -> Result<usize> { args.get(k).map_or(Ok(0), |v| Ok(number(v.array()?, pick("csvread の位置", "the offset in csvread"))?.max(0.0) as usize)) };
     let (r0, c0) = (offset(1)?, offset(2)?);
     let rows: Vec<usize> = (r0..table.rows).collect();
     let cols: Vec<usize> = (c0..table.cols).collect();
@@ -333,7 +335,7 @@ fn csvwrite(interp: &mut Interp, args: Vec<Value>, _: usize) -> Result<Vec<Value
 fn dlmread(interp: &mut Interp, args: Vec<Value>, _: usize) -> Result<Vec<Value>> {
     arity("dlmread", &args, 1, 2)?;
     let delimiter = match args.get(1) {
-        Some(d) => Some(delimiter_of(&text(d, "区切り")?)?),
+        Some(d) => Some(delimiter_of(&text(d, pick("区切り", "the delimiter"))?)?),
         None => None,
     };
     one(read_table(interp, &args[0], &TableOptions { delimiter, header_lines: Some(0) })?)
@@ -343,7 +345,7 @@ fn dlmread(interp: &mut Interp, args: Vec<Value>, _: usize) -> Result<Vec<Value>
 fn dlmwrite(interp: &mut Interp, args: Vec<Value>, _: usize) -> Result<Vec<Value>> {
     arity("dlmwrite", &args, 2, 3)?;
     let delimiter = match args.get(2) {
-        Some(d) => delimiter_of(&text(d, "区切り")?)?,
+        Some(d) => delimiter_of(&text(d, pick("区切り", "the delimiter"))?)?,
         None => ',',
     };
     write_table(interp, array(&args, 1)?, &args[0], delimiter)?;
@@ -368,23 +370,23 @@ impl OpenFiles {
     /// fprintf(fid, …) の書き出し
     pub(crate) fn write(&mut self, fid: i32, text: &str) -> Result<()> {
         match self.files.get_mut(&fid) {
-            Some(OpenFile::Write(writer)) => writer.write_all(text.as_bytes()).or_else(|e| bail!("ファイルに書けません: {e}")),
-            Some(OpenFile::Read { .. }) => bail!("ファイル番号 {fid} は読むために開いたので、書けません。"),
-            None => bail!("ファイル番号 {fid} は開いていません。"),
+            Some(OpenFile::Write(writer)) => writer.write_all(text.as_bytes()).or_else(|e| bail!("ファイルに書けません: {e}", "Cannot write the file: {e}")),
+            Some(OpenFile::Read { .. }) => bail!("ファイル番号 {fid} は読むために開いたので、書けません。", "File {fid} was opened for reading, so it cannot be written."),
+            None => bail!("ファイル番号 {fid} は開いていません。", "File {fid} is not open."),
         }
     }
 }
 
 fn fid_of(value: &Value) -> Result<i32> {
-    Ok(number(value.array()?, "ファイル番号")? as i32)
+    Ok(number(value.array()?, pick("ファイル番号", "the file identifier"))? as i32)
 }
 
 // fid = fopen(file, 'r'|'w'|'a')、[fid, msg] = fopen(…)。開けなければ fid は -1
 fn fopen(interp: &mut Interp, args: Vec<Value>, nargout: usize) -> Result<Vec<Value>> {
     arity("fopen", &args, 1, 3)?;
-    let path = resolve_path(interp, &text(&args[0], "fopen のファイル")?);
+    let path = resolve_path(interp, &text(&args[0], pick("fopen のファイル", "the file in fopen"))?);
     let mode = match args.get(1) {
-        Some(m) => text(m, "fopen の開き方")?,
+        Some(m) => text(m, pick("fopen の開き方", "the permission in fopen"))?,
         None => "r".into(),
     };
     let opened = match mode.trim_end_matches(['t', 'b']) {
@@ -394,7 +396,7 @@ fn fopen(interp: &mut Interp, args: Vec<Value>, nargout: usize) -> Result<Vec<Va
         }),
         "w" | "w+" => std::fs::File::create(&path).map(|f| OpenFile::Write(std::io::BufWriter::new(f))),
         "a" | "a+" => std::fs::OpenOptions::new().append(true).create(true).open(&path).map(|f| OpenFile::Write(std::io::BufWriter::new(f))),
-        other => bail!("fopen の開き方「{other}」は使えません（'r'、'w'、'a'）。"),
+        other => bail!("fopen の開き方「{other}」は使えません（'r'、'w'、'a'）。", "Unknown permission '{other}' for fopen ('r', 'w', 'a')."),
     };
     let (fid, message) = match opened {
         Ok(file) => {
@@ -420,9 +422,9 @@ fn fclose(interp: &mut Interp, args: Vec<Value>, _: usize) -> Result<Vec<Value>>
     }
     let fid = fid_of(&args[0])?;
     match interp.open_files.files.remove(&fid) {
-        Some(OpenFile::Write(mut writer)) => writer.flush().or_else(|e| bail!("ファイルに書けません: {e}"))?,
+        Some(OpenFile::Write(mut writer)) => writer.flush().or_else(|e| bail!("ファイルに書けません: {e}", "Cannot write the file: {e}"))?,
         Some(OpenFile::Read { .. }) => {}
-        None => bail!("ファイル番号 {fid} は開いていません。"),
+        None => bail!("ファイル番号 {fid} は開いていません。", "File {fid} is not open."),
     }
     one(Array::scalar(0.0))
 }
@@ -440,8 +442,8 @@ fn next_line(interp: &mut Interp, args: &[Value], keep_newline: bool, name: &str
             }
             None => one(Array::scalar(-1.0)),
         },
-        Some(OpenFile::Write(_)) => bail!("ファイル番号 {fid} は書くために開いたので、読めません。"),
-        None => bail!("ファイル番号 {fid} は開いていません。"),
+        Some(OpenFile::Write(_)) => bail!("ファイル番号 {fid} は書くために開いたので、読めません。", "File {fid} was opened for writing, so it cannot be read."),
+        None => bail!("ファイル番号 {fid} は開いていません。", "File {fid} is not open."),
     }
 }
 
@@ -459,7 +461,7 @@ fn feof(interp: &mut Interp, args: Vec<Value>, _: usize) -> Result<Vec<Value>> {
     match interp.open_files.files.get(&fid) {
         Some(OpenFile::Read { lines, next }) => one(Array::logical(*next >= lines.len())),
         Some(OpenFile::Write(_)) => one(Array::logical(false)),
-        None => bail!("ファイル番号 {fid} は開いていません。"),
+        None => bail!("ファイル番号 {fid} は開いていません。", "File {fid} is not open."),
     }
 }
 

@@ -8,6 +8,7 @@ use std::sync::Arc;
 use crate::ast::{AnonFn, Block, Function};
 use crate::control::Tf;
 use crate::error::{Result, bail};
+use crate::lang::pick;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Class {
@@ -289,14 +290,14 @@ impl Value {
     pub fn array(&self) -> Result<&Array> {
         match self {
             Value::Array(a) => Ok(a),
-            other => bail!("{}は数値や文字として使えません。", other.describe()),
+            other => bail!("{}は数値や文字として使えません。", "Cannot use {} as a number or text.", other.describe()),
         }
     }
 
     pub fn into_array(self) -> Result<Array> {
         match self {
             Value::Array(a) => Ok(Arc::unwrap_or_clone(a)),
-            other => bail!("{}は数値や文字として使えません。", other.describe()),
+            other => bail!("{}は数値や文字として使えません。", "Cannot use {} as a number or text.", other.describe()),
         }
     }
 
@@ -324,11 +325,11 @@ impl Value {
 
     fn describe(&self) -> &'static str {
         match self {
-            Value::Array(_) => "行列",
-            Value::Func(_) => "関数ハンドル",
-            Value::Exception(_) => "エラーの情報（MException）",
-            Value::Tf(_) => "伝達関数",
-            Value::Record(_) => "構造体",
+            Value::Array(_) => pick("行列", "a matrix"),
+            Value::Func(_) => pick("関数ハンドル", "a function handle"),
+            Value::Exception(_) => pick("エラーの情報（MException）", "an error object (MException)"),
+            Value::Tf(_) => pick("伝達関数", "a transfer function"),
+            Value::Record(_) => pick("構造体", "a struct"),
         }
     }
 }

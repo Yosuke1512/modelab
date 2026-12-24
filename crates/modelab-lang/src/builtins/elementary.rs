@@ -66,7 +66,7 @@ fn map2(name: &str, args: &[Value], f: fn(f64, f64) -> f64) -> Result<Vec<Value>
     let (a, b) = (array(args, 0)?, array(args, 1)?);
     match ops::elementwise(BinOp::ElemMul, a, b, Class::Double, |x, y| Ok(f(x, y))) {
         Ok(result) => one(result),
-        Err(_) => bail!("「{name}」の引数の大きさが合いません（{} と {}）。", a.size_text(), b.size_text()),
+        Err(_) => bail!("「{name}」の引数の大きさが合いません（{} と {}）。", "The sizes of the arguments of '{name}' do not match ({} and {}).", a.size_text(), b.size_text()),
     }
 }
 

@@ -10,6 +10,7 @@ use crate::error::{Result, bail};
 use crate::interp::Interp;
 use crate::parser::parse;
 use crate::value::{Array, Class, Value};
+use crate::lang::pick;
 
 pub(super) const TABLE: &[(&str, Builtin)] = &[
     ("sprintf", sprintf),
@@ -115,9 +116,9 @@ fn parse_spec(spec: &str) -> Result<Vec<Piece>> {
                 }
                 match chars.next() {
                     Some(k @ ('d' | 'i' | 'u' | 'f' | 'F' | 'e' | 'E' | 'g' | 'G' | 's' | 'c' | 'x' | 'X' | 'o')) => conv.kind = k,
-                    Some('*') => bail!("書式の幅に「*」は使えません。"),
-                    Some(other) => bail!("書式「%{other}」は使えません。"),
-                    None => bail!("書式が「%」で終わっています。"),
+                    Some('*') => bail!("書式の幅に「*」は使えません。", "'*' cannot be used for the width in a format."),
+                    Some(other) => bail!("書式「%{other}」は使えません。", "Unknown format '%{other}'."),
+                    None => bail!("書式が「%」で終わっています。", "The format ends with '%'."),
                 }
                 if !literal.is_empty() {
                     pieces.push(Piece::Text(std::mem::take(&mut literal)));
@@ -286,7 +287,7 @@ fn convert(conv: &Conv, atom: &Atom) -> String {
 
 fn sprintf(_: &mut Interp, args: Vec<Value>, _: usize) -> Result<Vec<Value>> {
     arity("sprintf", &args, 1, usize::MAX)?;
-    let spec = text(&args[0], "sprintf の書式")?;
+    let spec = text(&args[0], pick("sprintf の書式", "the format in sprintf"))?;
     one(Array::text(&format(&spec, &args[1..])?))
 }
 
@@ -296,14 +297,14 @@ fn fprintf(interp: &mut Interp, args: Vec<Value>, nargout: usize) -> Result<Vec<
     let mut rest = &args[..];
     let mut fid = 1;
     if !is_text(&args[0]) && args.len() >= 2 {
-        let value = number(array(&args, 0)?, "fprintf のファイル番号")?;
+        let value = number(array(&args, 0)?, pick("fprintf のファイル番号", "the file identifier in fprintf"))?;
         if value.fract() != 0.0 {
-            bail!("fprintf のファイル番号は整数にしてください（{}）。", fmt_g(value, 5));
+            bail!("fprintf のファイル番号は整数にしてください（{}）。", "The file identifier in fprintf must be an integer ({}).", fmt_g(value, 5));
         }
         fid = value as i32;
         rest = &args[1..];
     }
-    let spec = text(&rest[0], "fprintf の書式")?;
+    let spec = text(&rest[0], pick("fprintf の書式", "the format in fprintf"))?;
     let out = format(&spec, &rest[1..])?;
     let bytes = out.len();
     // 1 と 2 はコンソール、3 からは fopen で開いたファイル
@@ -386,7 +387,7 @@ fn num2str(_: &mut Interp, args: Vec<Value>, _: usize) -> Result<Vec<Value>> {
             one(char_matrix(&lines))
         }
         Some(digits) => {
-            let digits = count(digits.array()?, "num2str の桁数")?;
+            let digits = count(digits.array()?, pick("num2str の桁数", "the precision in num2str"))?;
             one(rows_text(a, |x| num_text(x, Some(digits))))
         }
         None => one(rows_text(a, |x| num_text(x, None))),
@@ -402,7 +403,7 @@ fn mat2str(_: &mut Interp, args: Vec<Value>, _: usize) -> Result<Vec<Value>> {
     arity("mat2str", &args, 1, 2)?;
     let a = array(&args, 0)?;
     let digits = match args.get(1) {
-        Some(d) => count(d.array()?, "mat2str の桁数")?,
+        Some(d) => count(d.array()?, pick("mat2str の桁数", "the precision in mat2str"))?,
         None => 15,
     };
     let real_cell = |x: f64| match a.class {
@@ -430,7 +431,7 @@ fn mat2str(_: &mut Interp, args: Vec<Value>, _: usize) -> Result<Vec<Value>> {
 
 fn str2num(interp: &mut Interp, args: Vec<Value>, _: usize) -> Result<Vec<Value>> {
     arity("str2num", &args, 1, 1)?;
-    let s = text(&args[0], "str2num の引数")?;
+    let s = text(&args[0], pick("str2num の引数", "the argument of str2num"))?;
     let empty = || one(Array::empty());
     let Ok(program) = parse(&s, &|_| false) else { return empty() };
     match program.statements.as_slice() {
@@ -522,9 +523,9 @@ fn strtrim(_: &mut Interp, args: Vec<Value>, _: usize) -> Result<Vec<Value>> {
 
 fn strrep(_: &mut Interp, args: Vec<Value>, _: usize) -> Result<Vec<Value>> {
     arity("strrep", &args, 3, 3)?;
-    let s = text(&args[0], "strrep の文字列")?;
-    let from = text(&args[1], "strrep の置き換える文字列")?;
-    let to = text(&args[2], "strrep の置き換え後の文字列")?;
+    let s = text(&args[0], pick("strrep の文字列", "the string in strrep"))?;
+    let from = text(&args[1], pick("strrep の置き換える文字列", "the old text in strrep"))?;
+    let to = text(&args[2], pick("strrep の置き換え後の文字列", "the new text in strrep"))?;
     if from.is_empty() {
         return one(Array::text(&s));
     }
@@ -533,7 +534,7 @@ fn strrep(_: &mut Interp, args: Vec<Value>, _: usize) -> Result<Vec<Value>> {
 
 fn blanks(_: &mut Interp, args: Vec<Value>, _: usize) -> Result<Vec<Value>> {
     arity("blanks", &args, 1, 1)?;
-    let n = count(array(&args, 0)?, "blanks の数")?;
+    let n = count(array(&args, 0)?, pick("blanks の数", "the count in blanks"))?;
     one(Array::text(&" ".repeat(n)))
 }
 

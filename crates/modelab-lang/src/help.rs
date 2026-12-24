@@ -5,6 +5,7 @@
 // 「//」で始まる行は書き手のための注で、表示しない。
 
 use std::sync::OnceLock;
+use crate::tr;
 
 /// 説明の 1 項目
 #[derive(Debug, Clone, PartialEq)]
@@ -85,7 +86,7 @@ fn listing<'a>(entries: impl Iterator<Item = &'a Entry>) -> String {
 
 /// 関数の一覧（分類ごと）
 pub fn index_text() -> String {
-    let mut s = String::from("関数の一覧（「help 名前」で説明を出します。「lookfor 言葉」で探せます）\n");
+    let mut s = tr!("関数の一覧（「help 名前」で説明を出します。「lookfor 言葉」で探せます）\n", "Functions (type \"help name\" for help on a function, or \"lookfor word\" to search)\n");
     let mut categories: Vec<&str> = Vec::new();
     for e in catalog() {
         if !categories.contains(&e.category) {
@@ -104,7 +105,7 @@ pub fn search_text(keyword: &str) -> String {
     let key = keyword.to_lowercase();
     let found: Vec<&Entry> = catalog().iter().filter(|e| e.names.iter().any(|n| n.to_lowercase().contains(&key)) || e.summary.to_lowercase().contains(&key)).collect();
     if found.is_empty() {
-        return format!("「{keyword}」を含む関数は見つかりませんでした。\n");
+        return tr!("「{keyword}」を含む関数は見つかりませんでした。\n", "No functions found for '{keyword}'.\n");
     }
     listing(found.into_iter())
 }

@@ -11,6 +11,8 @@ use crate::figure::{COLOR_ORDER, FigureEvent, LineStyle, Mark, Series, SeriesKin
 use crate::interp::Interp;
 use crate::time::{self, InfoOptions, Input, StepInfo};
 use crate::value::{Array, C64, Record, Value};
+use crate::lang::pick;
+use crate::tr;
 
 pub(super) const TABLE: &[(&str, Builtin)] = &[
     ("step", step),
@@ -51,19 +53,19 @@ fn step_marks(g: &crate::control::Tf, t: &[f64], y: &[f64]) -> Result<Vec<(f64, 
     let mut marks = Vec::new();
     if info.overshoot > 1e-6 && info.peak_time <= end {
         let peak = value_at(t, y, info.peak_time).signum() * info.peak;
-        marks.push((info.peak_time, peak, format!("最大値 {}（t = {} s）、行き過ぎ量 {}%", n(peak), n(info.peak_time), n(info.overshoot))));
+        marks.push((info.peak_time, peak, tr!("最大値 {}（t = {} s）、行き過ぎ量 {}%", "Peak {} (t = {} s), overshoot {}%", n(peak), n(info.peak_time), n(info.overshoot))));
     }
     if info.rise_time.is_finite()
         && let Some(i) = (1..y.len()).find(|&i| y[i] / yfinal >= 0.9)
     {
         let (a, b) = (y[i - 1] / yfinal, y[i] / yfinal);
         let t90 = if b > a { t[i - 1] + (0.9 - a) / (b - a) * (t[i] - t[i - 1]) } else { t[i] };
-        marks.push((t90, 0.9 * yfinal, format!("立ち上がり時間 {} s（10% → 90%）", n(info.rise_time))));
+        marks.push((t90, 0.9 * yfinal, tr!("立ち上がり時間 {} s（10% → 90%）", "Rise time {} s (10% → 90%)", n(info.rise_time))));
     }
     if info.settling_time.is_finite() && info.settling_time <= end {
-        marks.push((info.settling_time, value_at(t, y, info.settling_time), format!("整定時間 {} s（±2%）", n(info.settling_time))));
+        marks.push((info.settling_time, value_at(t, y, info.settling_time), tr!("整定時間 {} s（±2%）", "Settling time {} s (±2%)", n(info.settling_time))));
     }
-    marks.push((end, yfinal, format!("定常値 {}", n(yfinal))));
+    marks.push((end, yfinal, tr!("定常値 {}", "Final value {}", n(yfinal))));
     Ok(marks)
 }
 
@@ -74,7 +76,7 @@ fn time_curves(name: &str, systems: &[System], extra: &Option<Vec<f64>>, input: 
         None => (time::auto_final_time(&tfs)?, None),
         Some([t]) => {
             if !(*t > 0.0 && t.is_finite()) {
-                bail!("{name} の終わりの時刻は正の数にしてください。");
+                bail!("{name} の終わりの時刻は正の数にしてください。", "The final time in {name} must be positive.");
             }
             (*t, None)
         }
@@ -117,8 +119,8 @@ fn draw_time(interp: &mut Interp, curves: Vec<Curve>, title: &str, guide_line: O
     let axes = figure.current_axes_mut();
     if !keep {
         axes.title = title.into();
-        axes.xlabel = "時間 (s)".into();
-        axes.ylabel = "振幅".into();
+        axes.xlabel = pick("時間 (s)", "Time (seconds)").into();
+        axes.ylabel = pick("振幅", "Amplitude").into();
         axes.grid = true;
     }
     for c in curves {
@@ -155,23 +157,23 @@ fn response(interp: &mut Interp, name: &str, args: Vec<Value>, nargout: usize, i
 
 // step(G)、step(G1, 'r', G2)、step(G, Tfinal)、step(G, t)、[y, t] = step(G)
 fn step(interp: &mut Interp, args: Vec<Value>, nargout: usize) -> Result<Vec<Value>> {
-    response(interp, "step", args, nargout, Input::Step, "ステップ応答")
+    response(interp, "step", args, nargout, Input::Step, pick("ステップ応答", "Step Response"))
 }
 
 // インパルス応答。連続時間の直達項 D·δ(t) は含めない。離散時間は面積 1 のパルス（u[0] = 1/Ts）への応答（MATLAB と同じ）
 fn impulse(interp: &mut Interp, args: Vec<Value>, nargout: usize) -> Result<Vec<Value>> {
-    response(interp, "impulse", args, nargout, Input::Impulse, "インパルス応答")
+    response(interp, "impulse", args, nargout, Input::Impulse, pick("インパルス応答", "Impulse Response"))
 }
 
 // ランプ応答（入力 r(t) = t）
 fn ramp(interp: &mut Interp, args: Vec<Value>, nargout: usize) -> Result<Vec<Value>> {
-    response(interp, "ramp", args, nargout, Input::Ramp, "ランプ応答")
+    response(interp, "ramp", args, nargout, Input::Ramp, pick("ランプ応答", "Ramp Response"))
 }
 
 fn real_vector(value: &Value, what: &str) -> Result<Vec<f64>> {
     let a = value.array()?;
     if is_text(value) || a.is_complex() || !(a.is_vector() || a.is_scalar()) {
-        bail!("{what}は実数のベクトルにしてください。");
+        bail!("{what}は実数のベクトルにしてください。", "Expected a real vector for {what}.");
     }
     Ok(a.data.clone())
 }
@@ -179,17 +181,17 @@ fn real_vector(value: &Value, what: &str) -> Result<Vec<f64>> {
 // lsim(G, u, t)、lsim(G1, G2, u, t)、[y, t] = lsim(G, u, t)。連続時間はサンプルの間の入力を直線でつなぐ
 fn lsim(interp: &mut Interp, args: Vec<Value>, nargout: usize) -> Result<Vec<Value>> {
     if args.len() < 3 {
-        bail!("lsim は lsim(G, u, t) の形で使ってください（u は入力、t は時刻）。");
+        bail!("lsim は lsim(G, u, t) の形で使ってください（u は入力、t は時刻）。", "Use lsim as lsim(G, u, t) (u is the input, t the time).");
     }
     let (head, tail) = args.split_at(args.len() - 2);
     let (systems, extra) = systems("lsim", head)?;
     if extra.is_some() {
-        bail!("lsim は lsim(G, u, t) の形で使ってください（u は入力、t は時刻）。");
+        bail!("lsim は lsim(G, u, t) の形で使ってください（u は入力、t は時刻）。", "Use lsim as lsim(G, u, t) (u is the input, t the time).");
     }
-    let u = real_vector(&tail[0], "lsim の入力 u ")?;
-    let t = real_vector(&tail[1], "lsim の時刻 t ")?;
+    let u = real_vector(&tail[0], pick("lsim の入力 u ", "the input u in lsim"))?;
+    let t = real_vector(&tail[1], pick("lsim の時刻 t ", "the time t in lsim"))?;
     if u.len() != t.len() {
-        bail!("lsim の入力と時刻の数が合いません（{} と {}）。", u.len(), t.len());
+        bail!("lsim の入力と時刻の数が合いません（{} と {}）。", "The numbers of inputs and times in lsim differ ({} and {}).", u.len(), t.len());
     }
     time::check_times(&t)?;
     let curves: Vec<Curve> = systems
@@ -200,7 +202,7 @@ fn lsim(interp: &mut Interp, args: Vec<Value>, nargout: usize) -> Result<Vec<Val
                 Some(ts) => {
                     // 離散時間は、u をサンプルの列として使う（t は Ts おきのはず）
                     if t.windows(2).any(|w| ((w[1] - w[0]) - ts).abs() > 1e-6 * ts) {
-                        bail!("離散時間の系の lsim では、時刻 t をサンプル時間 {ts} おきにしてください。");
+                        bail!("離散時間の系の lsim では、時刻 t をサンプル時間 {ts} おきにしてください。", "For a discrete-time system, the times t in lsim must be spaced by the sample time {ts}.");
                     }
                     time::discrete_input(&s.tf, &u)?
                 }
@@ -213,7 +215,7 @@ fn lsim(interp: &mut Interp, args: Vec<Value>, nargout: usize) -> Result<Vec<Val
         let c = curves.into_iter().next().expect("系は 1 つ");
         return Ok(vec![column(c.y).into(), column(c.t).into()]);
     }
-    draw_time(interp, curves, "線形シミュレーション", Some((t, u)));
+    draw_time(interp, curves, pick("線形シミュレーション", "Linear Simulation Results"), Some((t, u)));
     none()
 }
 
@@ -236,17 +238,17 @@ fn info_record(info: StepInfo) -> Value {
 fn info_options(args: &[Value]) -> Result<InfoOptions> {
     let mut options = InfoOptions::default();
     if !args.len().is_multiple_of(2) {
-        bail!("stepinfo のオプションは、名前と値の組にしてください。");
+        bail!("stepinfo のオプションは、名前と値の組にしてください。", "Options of stepinfo must be name-value pairs.");
     }
     for pair in args.chunks(2) {
-        let name = text(&pair[0], "stepinfo のオプションの名前")?;
-        let value = real_vector(&pair[1], &format!("stepinfo の {name} "))?;
+        let name = text(&pair[0], pick("stepinfo のオプションの名前", "the option name in stepinfo"))?;
+        let value = real_vector(&pair[1], &tr!("stepinfo の {name} ", "{name} in stepinfo"))?;
         match (name.to_lowercase().as_str(), value.as_slice()) {
             ("settlingtimethreshold", [x]) if *x > 0.0 && *x < 1.0 => options.settling_threshold = *x,
             ("risetimelimits", [a, b]) if 0.0 <= *a && a < b && *b <= 1.0 => options.rise_limits = (*a, *b),
-            ("settlingtimethreshold", _) => bail!("SettlingTimeThreshold は 0 と 1 の間の数にしてください（既定 0.02）。"),
-            ("risetimelimits", _) => bail!("RiseTimeLimits は [下限 上限]（0〜1）にしてください（既定 [0.1 0.9]）。"),
-            _ => bail!("stepinfo のオプション「{name}」は使えません（SettlingTimeThreshold、RiseTimeLimits）。"),
+            ("settlingtimethreshold", _) => bail!("SettlingTimeThreshold は 0 と 1 の間の数にしてください（既定 0.02）。", "SettlingTimeThreshold must be between 0 and 1 (default 0.02)."),
+            ("risetimelimits", _) => bail!("RiseTimeLimits は [下限 上限]（0〜1）にしてください（既定 [0.1 0.9]）。", "RiseTimeLimits must be [lower upper] between 0 and 1 (default [0.1 0.9])."),
+            _ => bail!("stepinfo のオプション「{name}」は使えません（SettlingTimeThreshold、RiseTimeLimits）。", "Unknown option '{name}' for stepinfo (SettlingTimeThreshold, RiseTimeLimits)."),
         }
     }
     Ok(options)
@@ -255,7 +257,7 @@ fn info_options(args: &[Value]) -> Result<InfoOptions> {
 // stepinfo(G)、stepinfo(y, t)、stepinfo(y, t, yfinal)。どれも後ろにオプションを付けられる
 fn stepinfo(_: &mut Interp, args: Vec<Value>, _: usize) -> Result<Vec<Value>> {
     if args.is_empty() {
-        bail!("stepinfo には伝達関数か、応答のデータ（y, t）を渡してください。");
+        bail!("stepinfo には伝達関数か、応答のデータ（y, t）を渡してください。", "stepinfo needs a transfer function or response data (y, t).");
     }
     if let Value::Tf(g) = &args[0] {
         let options = info_options(&args[1..])?;
@@ -263,15 +265,15 @@ fn stepinfo(_: &mut Interp, args: Vec<Value>, _: usize) -> Result<Vec<Value>> {
     }
     let numeric = args.iter().take_while(|a| !is_text(a)).count();
     if !(2..=3).contains(&numeric) {
-        bail!("stepinfo(y, t) か stepinfo(y, t, yfinal) の形で使ってください。");
+        bail!("stepinfo(y, t) か stepinfo(y, t, yfinal) の形で使ってください。", "Use stepinfo(y, t) or stepinfo(y, t, yfinal).");
     }
-    let y = real_vector(&args[0], "stepinfo の y ")?;
-    let t = real_vector(&args[1], "stepinfo の t ")?;
+    let y = real_vector(&args[0], pick("stepinfo の y ", "y in stepinfo"))?;
+    let t = real_vector(&args[1], pick("stepinfo の t ", "t in stepinfo"))?;
     if y.len() != t.len() || y.is_empty() {
-        bail!("stepinfo の y と t の数が合いません（{} と {}）。", y.len(), t.len());
+        bail!("stepinfo の y と t の数が合いません（{} と {}）。", "The numbers of y and t in stepinfo differ ({} and {}).", y.len(), t.len());
     }
     let yfinal = match args.get(2).filter(|_| numeric == 3) {
-        Some(v) => *real_vector(v, "stepinfo の yfinal ")?.first().unwrap_or(&f64::NAN),
+        Some(v) => *real_vector(v, pick("stepinfo の yfinal ", "yfinal in stepinfo"))?.first().unwrap_or(&f64::NAN),
         None => *y.last().expect("空でない"),
     };
     let options = info_options(&args[numeric..])?;
@@ -287,7 +289,7 @@ fn complex_column(values: Vec<C64>) -> Array {
 fn pzmap(interp: &mut Interp, args: Vec<Value>, nargout: usize) -> Result<Vec<Value>> {
     let (systems, extra) = systems("pzmap", &args)?;
     if extra.is_some() {
-        bail!("pzmap には伝達関数（と線の書式）だけを渡してください。");
+        bail!("pzmap には伝達関数（と線の書式）だけを渡してください。", "pzmap takes only transfer functions (and line styles).");
     }
     if nargout > 0 {
         let g = single("pzmap", &systems)?;
@@ -297,9 +299,9 @@ fn pzmap(interp: &mut Interp, args: Vec<Value>, nargout: usize) -> Result<Vec<Va
     let keep = prepare_axes(figure);
     let axes = figure.current_axes_mut();
     if !keep {
-        axes.title = "極と零点".into();
-        axes.xlabel = "実軸".into();
-        axes.ylabel = "虚軸".into();
+        axes.title = pick("極と零点", "Pole-Zero Map").into();
+        axes.xlabel = pick("実軸", "Real Axis").into();
+        axes.ylabel = pick("虚軸", "Imaginary Axis").into();
         axes.grid = true;
         axes.equal = true;
     }

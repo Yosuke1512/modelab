@@ -64,7 +64,7 @@ fn expm(m: &[f64], size: usize) -> Result<Vec<f64>> {
 
 fn check_proper(g: &Tf) -> Result<()> {
     if g.relative_degree() < 0 {
-        bail!("分子の次数が分母より高い（プロパーでない）伝達関数の時間応答は求められません。");
+        bail!("分子の次数が分母より高い（プロパーでない）伝達関数の時間応答は求められません。", "Cannot compute the time response of an improper transfer function (numerator degree higher than the denominator).");
     }
     Ok(())
 }
@@ -72,10 +72,10 @@ fn check_proper(g: &Tf) -> Result<()> {
 /// 時刻を確かめる（0 以上で増える順）
 pub fn check_times(t: &[f64]) -> Result<()> {
     if t.iter().any(|x| !x.is_finite() || *x < 0.0) {
-        bail!("時刻は 0 以上の有限の数にしてください。");
+        bail!("時刻は 0 以上の有限の数にしてください。", "Times must be finite and nonnegative.");
     }
     if t.windows(2).any(|w| w[1] <= w[0]) {
-        bail!("時刻は増える順に並べてください。");
+        bail!("時刻は増える順に並べてください。", "Times must be in increasing order.");
     }
     Ok(())
 }
@@ -152,7 +152,7 @@ pub fn simulate(g: &Tf, t: &[f64], u: &[f64]) -> Result<Vec<f64>> {
     check_proper(g)?;
     check_times(t)?;
     if t.len() != u.len() {
-        bail!("時刻と入力の数が合いません（{} と {}）。", t.len(), u.len());
+        bail!("時刻と入力の数が合いません（{} と {}）。", "The numbers of times and inputs differ ({} and {}).", t.len(), u.len());
     }
     let ss = dense(&g.num, &g.den)?;
     let n = ss.n;

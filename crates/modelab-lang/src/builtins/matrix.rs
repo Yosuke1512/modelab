@@ -5,6 +5,7 @@ use crate::error::{Result, bail};
 use crate::interp::{Interp, Rng, concat_h, concat_v};
 use crate::ops;
 use crate::value::{Array, C64, Class, Value};
+use crate::lang::pick;
 
 pub(super) const TABLE: &[(&str, Builtin)] = &[
     ("zeros", zeros),
@@ -79,10 +80,10 @@ fn rng(interp: &mut Interp, args: Vec<Value>, _: usize) -> Result<Vec<Value>> {
         match text(&args[0], "")?.as_str() {
             "default" => 0,
             "shuffle" => std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_nanos() as u64),
-            other => bail!("rng の「{other}」は使えません（数値、'default'、'shuffle'）。"),
+            other => bail!("rng の「{other}」は使えません（数値、'default'、'shuffle'）。", "Unknown option '{other}' for rng (a number, 'default', 'shuffle')."),
         }
     } else {
-        count(array(&args, 0)?, "rng の種")? as u64
+        count(array(&args, 0)?, pick("rng の種", "the seed in rng"))? as u64
     };
     interp.rng = Rng::new(seed);
     Ok(Vec::new())
@@ -98,10 +99,10 @@ fn linear_points(a: f64, b: f64, n: usize) -> Vec<f64> {
 
 fn linspace(_: &mut Interp, args: Vec<Value>, _: usize) -> Result<Vec<Value>> {
     arity("linspace", &args, 2, 3)?;
-    let a = number(array(&args, 0)?, "linspace の始め")?;
-    let b = number(array(&args, 1)?, "linspace の終わり")?;
+    let a = number(array(&args, 0)?, pick("linspace の始め", "the start in linspace"))?;
+    let b = number(array(&args, 1)?, pick("linspace の終わり", "the end in linspace"))?;
     let n = match args.get(2) {
-        Some(n) => count(n.array()?, "linspace の点の数")?,
+        Some(n) => count(n.array()?, pick("linspace の点の数", "the number of points in linspace"))?,
         None => 100,
     };
     one(Array::row(linear_points(a, b, n)))
@@ -109,10 +110,10 @@ fn linspace(_: &mut Interp, args: Vec<Value>, _: usize) -> Result<Vec<Value>> {
 
 fn logspace(_: &mut Interp, args: Vec<Value>, _: usize) -> Result<Vec<Value>> {
     arity("logspace", &args, 2, 3)?;
-    let a = number(array(&args, 0)?, "logspace の始め")?;
-    let b = number(array(&args, 1)?, "logspace の終わり")?;
+    let a = number(array(&args, 0)?, pick("logspace の始め", "the start in logspace"))?;
+    let b = number(array(&args, 1)?, pick("logspace の終わり", "the end in logspace"))?;
     let n = match args.get(2) {
-        Some(n) => count(n.array()?, "logspace の点の数")?,
+        Some(n) => count(n.array()?, pick("logspace の点の数", "the number of points in logspace"))?,
         None => 50,
     };
     one(Array::row(linear_points(a, b, n).into_iter().map(|e| 10_f64.powf(e)).collect()))
@@ -120,7 +121,7 @@ fn logspace(_: &mut Interp, args: Vec<Value>, _: usize) -> Result<Vec<Value>> {
 
 fn colon(_: &mut Interp, args: Vec<Value>, _: usize) -> Result<Vec<Value>> {
     arity("colon", &args, 2, 3)?;
-    let values: Vec<f64> = (0..args.len()).map(|k| number(array(&args, k)?, "colon の引数")).collect::<Result<_>>()?;
+    let values: Vec<f64> = (0..args.len()).map(|k| number(array(&args, k)?, pick("colon の引数", "the arguments of colon"))).collect::<Result<_>>()?;
     let (start, step, stop) = match values.as_slice() {
         [a, b] => (*a, 1.0, *b),
         [a, s, b] => (*a, *s, *b),
@@ -132,7 +133,7 @@ fn colon(_: &mut Interp, args: Vec<Value>, _: usize) -> Result<Vec<Value>> {
 // 魔方陣（MATLAB と同じ作り方）
 fn magic(_: &mut Interp, args: Vec<Value>, _: usize) -> Result<Vec<Value>> {
     arity("magic", &args, 1, 1)?;
-    let n = count(array(&args, 0)?, "magic の大きさ")?;
+    let n = count(array(&args, 0)?, pick("magic の大きさ", "the size in magic"))?;
     let m = magic_square(n);
     let mut data = Vec::with_capacity(n * n);
     for j in 0..n {
@@ -202,7 +203,7 @@ fn diag(_: &mut Interp, args: Vec<Value>, _: usize) -> Result<Vec<Value>> {
     arity("diag", &args, 1, 2)?;
     let a = array(&args, 0)?;
     let k = match args.get(1) {
-        Some(k) => number(k.array()?, "diag の位置")? as isize,
+        Some(k) => number(k.array()?, pick("diag の位置", "the diagonal in diag"))? as isize,
         None => 0,
     };
     if a.is_vector() && !a.is_empty() {
@@ -247,13 +248,13 @@ fn reshape(_: &mut Interp, args: Vec<Value>, _: usize) -> Result<Vec<Value>> {
     let (rows, cols) = if args.len() == 2 {
         let shape = array(&args, 1)?;
         if shape.numel() != 2 {
-            bail!("reshape の大きさは [行 列] の形で指定してください。");
+            bail!("reshape の大きさは [行 列] の形で指定してください。", "Give the size in reshape as [rows cols].");
         }
         (Some(shape.data[0] as usize), Some(shape.data[1] as usize))
     } else {
         let side = |v: &Value| -> Result<Option<usize>> {
             let x = v.array()?;
-            if x.is_empty() { Ok(None) } else { Ok(Some(count(x, "reshape の大きさ")?)) }
+            if x.is_empty() { Ok(None) } else { Ok(Some(count(x, pick("reshape の大きさ", "the size in reshape"))?)) }
         };
         (side(&args[1])?, side(&args[2])?)
     };
@@ -261,10 +262,10 @@ fn reshape(_: &mut Interp, args: Vec<Value>, _: usize) -> Result<Vec<Value>> {
         (Some(r), Some(c)) => (r, c),
         (Some(r), None) if r > 0 && n % r == 0 => (r, n / r),
         (None, Some(c)) if c > 0 && n % c == 0 => (n / c, c),
-        _ => bail!("reshape の大きさを、要素の数 {n} から決められません。"),
+        _ => bail!("reshape の大きさを、要素の数 {n} から決められません。", "Cannot determine the size in reshape from the number of elements {n}."),
     };
     if rows * cols != n {
-        bail!("reshape で要素の数を変えることはできません（{n} 個を {rows}×{cols} に）。");
+        bail!("reshape で要素の数を変えることはできません（{n} 個を {rows}×{cols} に）。", "reshape cannot change the number of elements ({n} into {rows}×{cols}).");
     }
     let mut reshaped = a.clone();
     reshaped.rows = rows;
@@ -289,7 +290,7 @@ fn flipud(_: &mut Interp, args: Vec<Value>, _: usize) -> Result<Vec<Value>> {
 fn circshift(_: &mut Interp, args: Vec<Value>, _: usize) -> Result<Vec<Value>> {
     arity("circshift", &args, 2, 3)?;
     let a = array(&args, 0)?;
-    let k = number(array(&args, 1)?, "circshift の量")? as isize;
+    let k = number(array(&args, 1)?, pick("circshift の量", "the shift in circshift"))? as isize;
     let dim = dim_arg("circshift", a, args.get(2))?;
     let mut idx: Vec<usize> = (0..a.numel()).collect();
     for lane in lane_positions(a, dim) {
@@ -307,12 +308,12 @@ fn arrays(args: &[Value]) -> Result<Vec<Array>> {
 
 fn cat(_: &mut Interp, args: Vec<Value>, _: usize) -> Result<Vec<Value>> {
     arity("cat", &args, 1, usize::MAX)?;
-    let dim = count(array(&args, 0)?, "cat の次元")?;
+    let dim = count(array(&args, 0)?, pick("cat の次元", "the dimension in cat"))?;
     let items = arrays(&args[1..])?;
     match dim {
         1 => one(concat_v(items)?),
         2 => one(concat_h(items)?),
-        _ => bail!("cat の次元は 1 か 2 にしてください（{dim}）。"),
+        _ => bail!("cat の次元は 1 か 2 にしてください（{dim}）。", "The dimension in cat must be 1 or 2 ({dim})."),
     }
 }
 
@@ -329,9 +330,9 @@ fn size(_: &mut Interp, args: Vec<Value>, nargout: usize) -> Result<Vec<Value>> 
     let (rows, cols) = args[0].size();
     let dims = [rows, cols];
     if let Some(d) = args.get(1) {
-        let d = count(d.array()?, "size の次元")?;
+        let d = count(d.array()?, pick("size の次元", "the dimension in size"))?;
         if d == 0 {
-            bail!("size の次元は 1 以上にしてください。");
+            bail!("size の次元は 1 以上にしてください。", "The dimension in size must be 1 or more.");
         }
         return one(Array::scalar(dims.get(d - 1).copied().unwrap_or(1) as f64));
     }
@@ -363,7 +364,7 @@ fn find(_: &mut Interp, args: Vec<Value>, nargout: usize) -> Result<Vec<Value>> 
     arity("find", &args, 1, 2)?;
     let a = array(&args, 0)?;
     let limit = match args.get(1) {
-        Some(n) => count(n.array()?, "find の数")?,
+        Some(n) => count(n.array()?, pick("find の数", "the count in find"))?,
         None => usize::MAX,
     };
     let found: Vec<usize> = (0..a.numel()).filter(|&i| a.data[i] != 0.0 || a.im(i) != 0.0).take(limit).collect();
@@ -469,7 +470,7 @@ fn sort(_: &mut Interp, args: Vec<Value>, nargout: usize) -> Result<Vec<Value>> 
             descend = match text(arg, "")?.to_lowercase().as_str() {
                 "ascend" => false,
                 "descend" => true,
-                other => bail!("sort の「{other}」は使えません（'ascend' か 'descend'）。"),
+                other => bail!("sort の「{other}」は使えません（'ascend' か 'descend'）。", "Unknown option '{other}' for sort ('ascend' or 'descend')."),
             };
         } else {
             dim_value = Some(arg);
@@ -531,7 +532,7 @@ fn convert(name: &str, args: &[Value], class: Class) -> Result<Vec<Value>> {
     arity(name, args, 1, 1)?;
     let a = array(args, 0)?;
     if class == Class::Logical && a.data.iter().any(|x| x.is_nan()) {
-        bail!("NaN は論理値に変換できません。");
+        bail!("NaN は論理値に変換できません。", "NaN cannot be converted to a logical value.");
     }
     let data = match class {
         Class::Logical => a.data.iter().map(|&x| if x != 0.0 { 1.0 } else { 0.0 }).collect(),

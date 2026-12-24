@@ -86,12 +86,12 @@ pub fn determinant(a: &Array) -> C64 {
 /// 固有値と、求めれば固有ベクトル。エルミート（実対称）なら固有値は実数で、小さい順に並べる
 pub fn eig(a: &Array, vectors: bool) -> Result<(Vec<C64>, Option<Array>)> {
     if !a.is_square() {
-        bail!("固有値は正方行列にだけ求められます（{}）。", a.size_text());
+        bail!("固有値は正方行列にだけ求められます（{}）。", "Eigenvalues are defined only for square matrices ({}).", a.size_text());
     }
     if a.data.iter().chain(a.imag.iter().flatten()).any(|x| !x.is_finite()) {
-        bail!("Inf や NaN を含む行列の固有値は求められません。");
+        bail!("Inf や NaN を含む行列の固有値は求められません。", "Cannot compute eigenvalues of a matrix with Inf or NaN.");
     }
-    let failed = |_| crate::error::Error::new("固有値の計算が収束しませんでした。");
+    let failed = |_| crate::error::Error::new(crate::lang::pick("固有値の計算が収束しませんでした。", "The eigenvalue computation did not converge."));
     if is_hermitian(a) {
         if a.is_complex() {
             let evd = complex_mat(a).self_adjoint_eigen(Side::Lower).map_err(failed)?;
@@ -113,7 +113,7 @@ fn is_hermitian(a: &Array) -> bool {
 
 /// 特異値（大きい順）
 pub fn singular_values(a: &Array) -> Result<Vec<f64>> {
-    let failed = |_| crate::error::Error::new("特異値分解が収束しませんでした。");
+    let failed = |_| crate::error::Error::new(crate::lang::pick("特異値分解が収束しませんでした。", "The singular value decomposition did not converge."));
     if a.is_complex() {
         return complex_mat(a).singular_values().map_err(failed);
     }
@@ -122,7 +122,7 @@ pub fn singular_values(a: &Array) -> Result<Vec<f64>> {
 
 /// 特異値分解 A = U S V'（thin なら経済サイズ）
 pub fn svd(a: &Array, thin: bool) -> Result<(Array, Array, Array)> {
-    let failed = |_| crate::error::Error::new("特異値分解が収束しませんでした。");
+    let failed = |_| crate::error::Error::new(crate::lang::pick("特異値分解が収束しませんでした。", "The singular value decomposition did not converge."));
     let k = a.rows.min(a.cols);
     let (u, s, v) = if a.is_complex() {
         let m = complex_mat(a);

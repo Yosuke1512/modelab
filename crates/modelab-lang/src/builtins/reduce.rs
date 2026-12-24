@@ -92,7 +92,7 @@ fn spread(name: &str, args: &[Value], root: bool) -> Result<Vec<Value>> {
         _ => 0.0,
     };
     if weight != 0.0 && weight != 1.0 {
-        bail!("{name} の重みは 0 か 1 にしてください。");
+        bail!("{name} の重みは 0 か 1 にしてください。", "The weight in {name} must be 0 or 1.");
     }
     let rest: Vec<Value> = std::iter::once(args[0].clone()).chain(args.get(2).cloned()).collect();
     reduce(name, &rest, f64::NAN, |v| {
@@ -124,12 +124,12 @@ fn extremum(name: &str, args: &[Value], nargout: usize, better: fn(f64, f64) -> 
         };
         return match ops::elementwise_c(BinOp::ElemMul, a, b, pick) {
             Ok(result) => one(result),
-            Err(_) => bail!("「{name}」の引数の大きさが合いません（{} と {}）。", a.size_text(), b.size_text()),
+            Err(_) => bail!("「{name}」の引数の大きさが合いません（{} と {}）。", "The sizes of the arguments of '{name}' do not match ({} and {}).", a.size_text(), b.size_text()),
         };
     }
     let a = array(args, 0)?;
     if args.len() == 3 && !array(args, 1)?.is_empty() {
-        bail!("{name}(A, [], dim) の 2 番目の引数は [] にしてください。");
+        bail!("{name}(A, [], dim) の 2 番目の引数は [] にしてください。", "The 2nd argument of {name}(A, [], dim) must be [].");
     }
     if a.is_empty() {
         return Ok(vec![Array::empty().into(), Array::empty().into()]);

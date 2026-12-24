@@ -148,7 +148,7 @@ pub fn parse_style(spec: &str) -> Result<LineStyle> {
             '-' | ':' => line = Some(c.to_string()),
             'r' | 'g' | 'b' | 'c' | 'm' | 'y' | 'k' | 'w' => color = Some(c.to_string()),
             'o' | '+' | '*' | '.' | 'x' | 's' | 'd' | '^' | 'v' | '>' | '<' | 'p' | 'h' => marker = Some(c.to_string()),
-            _ => bail!("線の書式「{spec}」の「{c}」は使えません。"),
+            _ => bail!("線の書式「{spec}」の「{c}」は使えません。", "Invalid character '{c}' in the line style '{spec}'."),
         }
     }
     // 印だけを指定したら、線は引かない
@@ -178,12 +178,12 @@ pub fn series_of(x: Option<&Array>, y: &Array, style: &LineStyle, kind: SeriesKi
         None => vec![(1..=n).map(|k| k as f64).collect(); ys.len()],
         Some(x) if x.is_vector() => {
             if x.numel() != n {
-                bail!("x と y の長さが合いません（{} と {}）。", x.numel(), n);
+                bail!("x と y の長さが合いません（{} と {}）。", "The lengths of x and y differ ({} and {}).", x.numel(), n);
             }
             vec![x.data.clone(); ys.len()]
         }
         Some(x) if x.rows == y.rows && x.cols == y.cols => columns(x),
-        Some(x) => bail!("x と y の大きさが合いません（{} と {}）。", x.size_text(), y.size_text()),
+        Some(x) => bail!("x と y の大きさが合いません（{} と {}）。", "The sizes of x and y differ ({} and {}).", x.size_text(), y.size_text()),
     };
     Ok(xs.into_iter().zip(ys).map(|(x, y)| Series { x, y, style: style.clone(), kind, label: None }).collect())
 }
@@ -219,7 +219,7 @@ impl Figure {
     /// subplot(rows, cols, position)。分け方が変われば、ほかの軸は消す（MATLAB と同じ）
     pub fn subplot(&mut self, rows: usize, cols: usize, position: usize) -> Result<()> {
         if rows == 0 || cols == 0 || position == 0 || position > rows * cols {
-            bail!("subplot の位置 {position} は、{rows}×{cols} の中にありません。");
+            bail!("subplot の位置 {position} は、{rows}×{cols} の中にありません。", "The subplot position {position} is outside the {rows}×{cols} grid.");
         }
         if (rows, cols) != (self.rows, self.cols) {
             let single_empty = self.rows * self.cols == 1 && self.axes.iter().all(|a| a.series.is_empty());

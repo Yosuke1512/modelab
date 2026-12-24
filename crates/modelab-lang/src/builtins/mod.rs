@@ -25,6 +25,7 @@ use crate::display::fmt_g;
 use crate::error::{Result, bail};
 use crate::interp::Interp;
 use crate::value::{Array, C64, Class, Value};
+use crate::tr;
 
 /// 組み込み関数。引数と、求める出力の数（nargout）を受け取る
 pub(crate) type Builtin = fn(&mut Interp, Vec<Value>, usize) -> Result<Vec<Value>>;
@@ -93,14 +94,15 @@ pub fn names() -> Vec<&'static str> {
 
 pub(crate) fn arity(name: &str, args: &[Value], min: usize, max: usize) -> Result<()> {
     if args.len() < min || args.len() > max {
+        let given = args.len();
         let expected = if min == max {
-            format!("{min} 個")
+            tr!("{min} 個", "{min}")
         } else if max == usize::MAX {
-            format!("{min} 個以上")
+            tr!("{min} 個以上", "{min} or more")
         } else {
-            format!("{min}〜{max} 個")
+            tr!("{min}〜{max} 個", "{min} to {max}")
         };
-        bail!("「{name}」の引数の数が正しくありません（{expected}のところに {} 個）。", args.len());
+        bail!("「{name}」の引数の数が正しくありません（{expected}のところに {given} 個）。", "Wrong number of arguments for '{name}' (expected {expected}, got {given}).");
     }
     Ok(())
 }
@@ -121,10 +123,11 @@ pub(crate) fn none() -> Result<Vec<Value>> {
 pub(crate) fn number(a: &Array, what: &str) -> Result<f64> {
     if a.class == Class::Char {
         let text = a.to_text();
-        return text.trim().parse().or_else(|_| bail!("{what}には数値を指定してください（「{text}」）。"));
+        return text.trim().parse().or_else(|_| bail!("{what}には数値を指定してください（「{text}」）。", "Expected a number for {what} ('{text}')."));
     }
     if a.numel() != 1 {
-        bail!("{what}にはスカラーを指定してください（{} の値があります）。", a.size_text());
+        let size = a.size_text();
+        bail!("{what}にはスカラーを指定してください（{size} の値があります）。", "Expected a scalar for {what} (got a {size} value).");
     }
     Ok(a.data[0])
 }
@@ -133,7 +136,8 @@ pub(crate) fn number(a: &Array, what: &str) -> Result<f64> {
 pub(crate) fn count(a: &Array, what: &str) -> Result<usize> {
     let v = number(a, what)?;
     if v.fract() != 0.0 || v.is_nan() {
-        bail!("{what}は整数にしてください（{}）。", fmt_g(v, 5));
+        let v = fmt_g(v, 5);
+        bail!("{what}は整数にしてください（{v}）。", "Expected an integer for {what} ({v}).");
     }
     Ok(v.max(0.0) as usize)
 }
@@ -141,12 +145,12 @@ pub(crate) fn count(a: &Array, what: &str) -> Result<usize> {
 pub(crate) fn text(value: &Value, what: &str) -> Result<String> {
     match value {
         Value::Array(a) if a.class == Class::Char || a.is_empty() => Ok(a.to_text()),
-        _ => bail!("{what}は文字列にしてください。"),
+        _ => bail!("{what}は文字列にしてください。", "Expected a string for {what}."),
     }
 }
 
 pub(crate) fn texts(name: &str, args: &[Value]) -> Result<Vec<String>> {
-    args.iter().map(|a| text(a, &format!("「{name}」の引数"))).collect()
+    args.iter().map(|a| text(a, &tr!("「{name}」の引数", "the arguments of '{name}'"))).collect()
 }
 
 pub(crate) fn is_text(value: &Value) -> bool {
@@ -160,7 +164,7 @@ pub(crate) fn dims(name: &str, args: &[Value]) -> Result<(usize, usize)> {
         .filter(|v| !is_text(v))
         .map(|v| v.array())
         .collect::<Result<_>>()?;
-    let what = format!("「{name}」の大きさ");
+    let what = tr!("「{name}」の大きさ", "the size in '{name}'");
     match args.as_slice() {
         [] => Ok((1, 1)),
         [a] if a.numel() == 2 => Ok((count(&Array::scalar(a.data[0]), &what)?, count(&Array::scalar(a.data[1]), &what)?)),
@@ -169,16 +173,16 @@ pub(crate) fn dims(name: &str, args: &[Value]) -> Result<(usize, usize)> {
             Ok((n, n))
         }
         [r, c] => Ok((count(r, &what)?, count(c, &what)?)),
-        _ => bail!("「{name}」の大きさは 2 次元までにしてください。"),
+        _ => bail!("「{name}」の大きさは 2 次元までにしてください。", "The size in '{name}' can have at most 2 dimensions."),
     }
 }
 
 /// 集計する次元。指定がなければ、大きさが 1 でない最初の次元
 pub(crate) fn dim_arg(name: &str, a: &Array, dim: Option<&Value>) -> Result<usize> {
     match dim {
-        Some(d) => match count(d.array()?, &format!("{name} の次元"))? {
+        Some(d) => match count(d.array()?, &tr!("{name} の次元", "the dimension in '{name}'"))? {
             d @ (1 | 2) => Ok(d),
-            d => bail!("{name} の次元は 1 か 2 にしてください（{d}）。"),
+            d => bail!("{name} の次元は 1 か 2 にしてください（{d}）。", "The dimension in '{name}' must be 1 or 2 ({d})."),
         },
         None => Ok(if a.rows != 1 { 1 } else { 2 }),
     }

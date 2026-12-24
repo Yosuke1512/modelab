@@ -131,20 +131,20 @@ impl Diagram {
 pub fn parse(text: &str) -> Result<Diagram> {
     let diagram: Diagram = match serde_json::from_str(text) {
         Ok(d) => d,
-        Err(e) => bail!("図のファイルとして読み込めません（{e}）。"),
+        Err(e) => bail!("図のファイルとして読み込めません（{e}）。", "Cannot read this as a diagram file ({e})."),
     };
     if !(1..=2).contains(&diagram.version) {
-        bail!("図のファイルの版 {} は読めません（1 か 2）。", diagram.version);
+        bail!("図のファイルの版 {} は読めません（1 か 2）。", "Cannot read diagram file version {} (1 or 2).", diagram.version);
     }
     if let Some(ts) = diagram.ts
         && !(ts > 0.0 && ts.is_finite())
     {
-        bail!("図のサンプル時間は正の数にしてください（{ts}）。");
+        bail!("図のサンプル時間は正の数にしてください（{ts}）。", "The sample time of the diagram must be positive ({ts}).");
     }
     let mut ids = std::collections::HashSet::new();
     for node in &diagram.nodes {
         if !ids.insert(node.id()) {
-            bail!("図のファイルに、同じ ID「{}」のノードが 2 つあります。", node.id());
+            bail!("図のファイルに、同じ ID「{}」のノードが 2 つあります。", "The diagram file has two nodes with the same ID '{}'.", node.id());
         }
     }
     Ok(diagram)

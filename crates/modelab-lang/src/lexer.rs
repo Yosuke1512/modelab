@@ -7,6 +7,8 @@
 use std::collections::HashSet;
 
 use crate::error::{Error, Result, Span};
+use crate::lang::pick;
+use crate::tr;
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Tok {
@@ -175,7 +177,7 @@ impl Lexer<'_> {
             self.token(spaced)?;
         }
         if let Some(&(_, at)) = self.groups.last() {
-            return Err(Error::at("かっこが閉じていません。", Span::new(at, at + 1)));
+            return Err(Error::at(pick("かっこが閉じていません。", "Unclosed parenthesis or bracket."), Span::new(at, at + 1)));
         }
         let end = self.b.len();
         self.toks.push(Token { tok: Tok::Eof, span: Span::new(end, end) });
@@ -243,7 +245,7 @@ impl Lexer<'_> {
                 return Ok(());
             }
             if self.at_end() {
-                return Err(Error::at("ブロックコメント「%{」が閉じていません。", Span::new(opened, opened + 2)));
+                return Err(Error::at(pick("ブロックコメント「%{」が閉じていません。", "Unclosed block comment '%{'."), Span::new(opened, opened + 2)));
             }
             self.skip_newline();
         }
@@ -345,7 +347,7 @@ impl Lexer<'_> {
         let mut text = String::new();
         loop {
             if self.at_end() || matches!(self.peek(), b'\n' | b'\r') {
-                return Err(Error::at("文字列が閉じていません。", Span::new(start, self.pos)));
+                return Err(Error::at(pick("文字列が閉じていません。", "Unterminated string."), Span::new(start, self.pos)));
             }
             if self.peek() == quote {
                 if self.at(1) == quote {
@@ -421,7 +423,7 @@ impl Lexer<'_> {
             (b'.', b'\'') => (Tok::DotQuote, 2),
             (b'.', _) if self.prev_ends_value() && n.is_ascii_alphabetic() => (Tok::Dot, 1),
             (b'.', _) => {
-                return Err(Error::at("「.」の使い方が正しくありません。", Span::new(start, start + 1)));
+                return Err(Error::at(pick("「.」の使い方が正しくありません。", "Invalid use of '.'."), Span::new(start, start + 1)));
             }
             (b'=', b'=') => (Tok::EqEq, 2),
             (b'~', b'=') => (Tok::NotEq, 2),
@@ -430,7 +432,7 @@ impl Lexer<'_> {
             (b'&', b'&') => (Tok::AmpAmp, 2),
             (b'|', b'|') => (Tok::BarBar, 2),
             (b'!', _) => {
-                let message = if n == b'=' { "「!=」ではなく「~=」を使ってください。" } else { "否定は「!」ではなく「~」で書いてください。" };
+                let message = if n == b'=' { pick("「!=」ではなく「~=」を使ってください。", "Use '~=' instead of '!='.") } else { pick("否定は「!」ではなく「~」で書いてください。", "Use '~' instead of '!' for negation.") };
                 return Err(Error::at(message, Span::new(start, start + 1)));
             }
             (b'+', _) => (Tok::Plus, 1),
@@ -458,7 +460,7 @@ impl Lexer<'_> {
             _ => {
                 let ch = self.src[start..].chars().next().unwrap_or(' ');
                 let span = Span::new(start, start + ch.len_utf8());
-                return Err(Error::at(format!("使えない文字「{ch}」があります。"), span));
+                return Err(Error::at(tr!("使えない文字「{ch}」があります。", "Invalid character '{ch}'."), span));
             }
         };
         match tok {
@@ -478,7 +480,7 @@ impl Lexer<'_> {
     fn close(&mut self, open: u8, at: usize) -> Result<()> {
         match self.groups.pop() {
             Some((o, _)) if o == open => Ok(()),
-            _ => Err(Error::at("かっこの対応が取れていません。", Span::new(at, at + 1))),
+            _ => Err(Error::at(pick("かっこの対応が取れていません。", "Mismatched parentheses or brackets."), Span::new(at, at + 1))),
         }
     }
 
@@ -513,7 +515,7 @@ impl Lexer<'_> {
         let text = &self.src[start..self.pos];
         let value = text
             .parse::<f64>()
-            .map_err(|_| Error::at(format!("数値「{text}」を読めません。"), Span::new(start, self.pos)))?;
+            .map_err(|_| Error::at(tr!("数値「{text}」を読めません。", "Cannot read the number '{text}'."), Span::new(start, self.pos)))?;
         if matches!(self.peek(), b'i' | b'j') && !is_ident_char(self.at(1)) {
             self.pos += 1;
             self.push(Tok::Imag(value), start);

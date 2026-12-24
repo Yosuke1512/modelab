@@ -9,6 +9,8 @@ use crate::error::{Result, bail};
 use crate::interp::Interp;
 use crate::polynomial as poly;
 use crate::value::{Array, C64, Value};
+use crate::lang::pick;
+use crate::tr;
 
 pub(super) const TABLE: &[(&str, Builtin)] = &[
     ("tf", tf),
@@ -38,17 +40,17 @@ pub(crate) fn tf_arg(value: &Value, what: &str) -> Result<Tf> {
     match value {
         Value::Tf(tf) => Ok((**tf).clone()),
         Value::Array(a) if a.is_scalar() && !a.is_complex() => Ok(Tf::gain(a.data[0], None)),
-        other => bail!("{what}には伝達関数を渡してください（{} が渡されました）。", other.class_name()),
+        other => bail!("{what}には伝達関数を渡してください（{} が渡されました）。", "Expected a transfer function for {what} (got {}).", other.class_name()),
     }
 }
 
 fn coefficients(value: &Value, what: &str) -> Result<Vec<f64>> {
     let a = value.array()?;
     if a.is_complex() {
-        bail!("{what}の係数は実数にしてください。");
+        bail!("{what}の係数は実数にしてください。", "The coefficients of {what} must be real.");
     }
     if !a.is_vector() && !a.is_empty() {
-        bail!("{what}の係数はベクトルにしてください（{}）。", a.size_text());
+        bail!("{what}の係数はベクトルにしてください（{}）。", "The coefficients of {what} must be a vector ({}).", a.size_text());
     }
     Ok(a.data.clone())
 }
@@ -57,7 +59,7 @@ fn sample_time(value: Option<&Value>) -> Result<Option<f64>> {
     match value {
         None => Ok(None),
         Some(v) => {
-            let t = number(v.array()?, "サンプル時間")?;
+            let t = number(v.array()?, pick("サンプル時間", "the sample time"))?;
             // tf(num, den, 0) は連続時間（MATLAB と同じ）
             Ok(if t == 0.0 { None } else { Some(t) })
         }
@@ -77,25 +79,25 @@ fn tf(_: &mut Interp, args: Vec<Value>, _: usize) -> Result<Vec<Value>> {
             "s" => one(Tf::new(vec![1.0, 0.0], vec![1.0], None)?),
             "z" => {
                 let Some(ts) = sample_time(args.get(1))? else {
-                    bail!("tf('z', Ts) のように、サンプル時間を指定してください。");
+                    bail!("tf('z', Ts) のように、サンプル時間を指定してください。", "Give the sample time, as in tf('z', Ts).");
                 };
                 one(Tf::new(vec![1.0, 0.0], vec![1.0], Some(ts))?)
             }
-            other => bail!("tf('{other}') は使えません（'s' か 'z'）。"),
+            other => bail!("tf('{other}') は使えません（'s' か 'z'）。", "tf('{other}') is not supported (use 's' or 'z')."),
         };
     }
     if args.len() == 1 {
         return one(tf_arg(&args[0], "tf")?);
     }
-    let num = coefficients(&args[0], "分子")?;
-    let den = coefficients(&args[1], "分母")?;
+    let num = coefficients(&args[0], pick("分子", "the numerator"))?;
+    let den = coefficients(&args[1], pick("分母", "the denominator"))?;
     one(Tf::new(num, den, sample_time(args.get(2))?)?)
 }
 
 // 根から実数の係数の多項式を作る（根が共役の組でなければエラー）
 fn real_polynomial(roots: &[C64], what: &str) -> Result<Vec<f64>> {
     if !poly::conjugate_pairs(roots) {
-        bail!("{what}が共役の組になっていないので、実数の係数の伝達関数にできません。");
+        bail!("{what}が共役の組になっていないので、実数の係数の伝達関数にできません。", "The {what} do not form conjugate pairs, so there is no transfer function with real coefficients.");
     }
     Ok(poly::real_from_roots(roots))
 }
@@ -105,9 +107,9 @@ fn zpk(_: &mut Interp, args: Vec<Value>, _: usize) -> Result<Vec<Value>> {
     arity("zpk", &args, 3, 4)?;
     let zeros = array(&args, 0)?.complex_values();
     let poles = array(&args, 1)?.complex_values();
-    let k = number(array(&args, 2)?, "zpk のゲイン")?;
-    let num = poly::scale(&real_polynomial(&zeros, "零点")?, k);
-    one(Tf::new(num, real_polynomial(&poles, "極")?, sample_time(args.get(3))?)?)
+    let k = number(array(&args, 2)?, pick("zpk のゲイン", "the gain in zpk"))?;
+    let num = poly::scale(&real_polynomial(&zeros, pick("零点", "zeros"))?, k);
+    one(Tf::new(num, real_polynomial(&poles, pick("極", "poles"))?, sample_time(args.get(3))?)?)
 }
 
 // [num, den, Ts] = tfdata(G)（'v' は付けても付けなくても、行ベクトルで返す）
@@ -145,9 +147,9 @@ fn feedback(_: &mut Interp, args: Vec<Value>, _: usize) -> Result<Vec<Value>> {
     let (g, h) = pair(&args[0], &args[1], "feedback")?;
     let sign = match args.get(2) {
         Some(s) => {
-            let v = number(s.array()?, "feedback の符号")?;
+            let v = number(s.array()?, pick("feedback の符号", "the sign in feedback"))?;
             if v != 1.0 && v != -1.0 {
-                bail!("feedback の符号は +1（正帰還）か -1（負帰還）にしてください。");
+                bail!("feedback の符号は +1（正帰還）か -1（負帰還）にしてください。", "The sign in feedback must be +1 (positive feedback) or -1 (negative feedback).");
             }
             v
         }
@@ -174,7 +176,7 @@ fn minreal(_: &mut Interp, args: Vec<Value>, _: usize) -> Result<Vec<Value>> {
     arity("minreal", &args, 1, 2)?;
     let g = tf_arg(&args[0], "minreal")?;
     let tol = match args.get(1) {
-        Some(t) => Some(number(t.array()?, "minreal の許容誤差")?),
+        Some(t) => Some(number(t.array()?, pick("minreal の許容誤差", "the tolerance in minreal"))?),
         None => None,
     };
     one(g.minreal(tol)?)
@@ -241,7 +243,7 @@ fn damp(interp: &mut Interp, args: Vec<Value>, nargout: usize) -> Result<Vec<Val
         cells.iter().zip(WIDTHS).map(|(c, w)| " ".repeat(w.saturating_sub(display_width(c))) + c).collect::<String>() + "\n"
     };
     let e = |x: f64| exp_text(x, 2);
-    let mut s = line(["極", "減衰比", "固有角周波数", "時定数"]);
+    let mut s = line([pick("極", "Pole"), pick("減衰比", "Damping"), pick("固有角周波数", "Frequency"), pick("時定数", "Time Constant")]);
     s.push_str(&line(["", "", "(rad/s)", "(s)"]));
     s.push('\n');
     for (p, wn, zeta) in rows {
@@ -280,7 +282,7 @@ fn taylor(p: &[C64], z: C64, count: usize) -> Vec<C64> {
 pub(crate) fn partial_fractions(b: &[f64], a: &[f64]) -> Result<(Vec<C64>, Vec<C64>, Vec<f64>)> {
     let a = poly::trim(a);
     if poly::is_zero(&a) {
-        bail!("residue の分母が 0 です。");
+        bail!("residue の分母が 0 です。", "The denominator in residue is 0.");
     }
     let mut b = poly::trim(b);
     let mut k = Vec::new();
@@ -327,7 +329,7 @@ pub(crate) fn partial_fractions(b: &[f64], a: &[f64]) -> Result<(Vec<C64>, Vec<C
 // [r, p, k] = residue(b, a)
 fn residue(_: &mut Interp, args: Vec<Value>, _: usize) -> Result<Vec<Value>> {
     arity("residue", &args, 2, 2)?;
-    let (r, p, k) = partial_fractions(&coefficients(&args[0], "residue の分子")?, &coefficients(&args[1], "residue の分母")?)?;
+    let (r, p, k) = partial_fractions(&coefficients(&args[0], pick("residue の分子", "the numerator in residue"))?, &coefficients(&args[1], pick("residue の分母", "the denominator in residue"))?)?;
     let k = if k.is_empty() { Array::empty() } else { Array::row(k) };
     Ok(vec![column(r).into(), column(p).into(), k.into()])
 }
@@ -338,7 +340,7 @@ fn tf2ss(_: &mut Interp, args: Vec<Value>, _: usize) -> Result<Vec<Value>> {
     let ss = if args.len() == 1 {
         tf_arg(&args[0], "tf2ss")?.state_space()?
     } else {
-        to_ss(&coefficients(&args[0], "分子")?, &coefficients(&args[1], "分母")?)?
+        to_ss(&coefficients(&args[0], pick("分子", "the numerator"))?, &coefficients(&args[1], pick("分母", "the denominator"))?)?
     };
     Ok(vec![ss.a.into(), ss.b.into(), ss.c.into(), Array::scalar(ss.d).into()])
 }
@@ -352,10 +354,10 @@ fn ss2tf(_: &mut Interp, args: Vec<Value>, _: usize) -> Result<Vec<Value>> {
     let d = array(&args, 3)?;
     let n = a.rows;
     if !a.is_square() || b.rows != n || b.cols != 1 || c.cols != n || c.rows != 1 || d.numel() != 1 {
-        bail!("ss2tf は 1 入力 1 出力の A（n×n）、B（n×1）、C（1×n）、D（スカラー）にしてください。");
+        bail!("ss2tf は 1 入力 1 出力の A（n×n）、B（n×1）、C（1×n）、D（スカラー）にしてください。", "ss2tf needs a single-input single-output system: A (n×n), B (n×1), C (1×n) and D (scalar).");
     }
     if a.is_complex() || b.is_complex() || c.is_complex() || d.is_complex() {
-        bail!("ss2tf の行列は実数にしてください。");
+        bail!("ss2tf の行列は実数にしてください。", "The matrices in ss2tf must be real.");
     }
     let (num, den) = to_tf(&StateSpace { a, b, c, d: d.data[0] })?;
     Ok(vec![Array::row(num).into(), Array::row(den).into()])
@@ -364,23 +366,23 @@ fn ss2tf(_: &mut Interp, args: Vec<Value>, _: usize) -> Result<Vec<Value>> {
 // 変換の方法: 'zoh'（既定）、'foh'、'tustin'、'prewarp'（次の引数が角周波数）、'matched'
 fn method(args: &[Value], at: usize, name: &str) -> Result<Method> {
     let Some(value) = args.get(at) else { return Ok(Method::Zoh) };
-    let text = text(value, "変換の方法")?.to_lowercase();
+    let text = text(value, pick("変換の方法", "the conversion method"))?.to_lowercase();
     let method = match text.as_str() {
         "zoh" => Method::Zoh,
         "foh" if name == "c2d" => Method::Foh,
         "tustin" => Method::Tustin(None),
         "matched" => Method::Matched,
         "prewarp" => {
-            let Some(w) = args.get(at + 1) else { bail!("{name}(…, 'prewarp', wc) のように、角周波数を渡してください。") };
-            Method::Tustin(Some(number(w.array()?, "prewarp の角周波数")?))
+            let Some(w) = args.get(at + 1) else { bail!("{name}(…, 'prewarp', wc) のように、角周波数を渡してください。", "Give the frequency, as in {name}(…, 'prewarp', wc).") };
+            Method::Tustin(Some(number(w.array()?, pick("prewarp の角周波数", "the prewarp frequency"))?))
         }
         other => {
-            let list = if name == "c2d" { "'zoh'、'foh'、'tustin'、'prewarp'、'matched'" } else { "'zoh'、'tustin'、'prewarp'、'matched'" };
-            bail!("{name} の方法「{other}」は使えません（{list}）。")
+            let list = if name == "c2d" { "'zoh', 'foh', 'tustin', 'prewarp', 'matched'" } else { "'zoh', 'tustin', 'prewarp', 'matched'" };
+            bail!("{name} の方法「{other}」は使えません（{list}）。", "Unknown method '{other}' for {name} ({list}).")
         }
     };
     if !matches!(method, Method::Tustin(Some(_))) && args.len() > at + 1 {
-        bail!("{name} の引数が多すぎます。");
+        bail!("{name} の引数が多すぎます。", "Too many arguments for {name}.");
     }
     Ok(method)
 }
@@ -389,7 +391,7 @@ fn method(args: &[Value], at: usize, name: &str) -> Result<Method> {
 fn c2d(_: &mut Interp, args: Vec<Value>, _: usize) -> Result<Vec<Value>> {
     arity("c2d", &args, 2, 4)?;
     let g = tf_arg(&args[0], "c2d")?;
-    let ts = number(array(&args, 1)?, "サンプル時間")?;
+    let ts = number(array(&args, 1)?, pick("サンプル時間", "the sample time"))?;
     one(discretize::c2d(&g, ts, method(&args, 2, "c2d")?)?)
 }
 
@@ -403,15 +405,15 @@ fn d2c(_: &mut Interp, args: Vec<Value>, _: usize) -> Result<Vec<Value>> {
 // T = diagtf(file, 'R', 'Y')、diagtf(file, 'R', 'Y', 'symbolic')（記号の形を文字で）。ブロック線図の入力から出力への伝達関数
 fn diagtf(interp: &mut Interp, args: Vec<Value>, _: usize) -> Result<Vec<Value>> {
     arity("diagtf", &args, 3, 4)?;
-    let file = text(&args[0], "diagtf の図のファイル")?;
-    let input = text(&args[1], "diagtf の入力")?;
-    let output = text(&args[2], "diagtf の出力")?;
+    let file = text(&args[0], pick("diagtf の図のファイル", "the diagram file in diagtf"))?;
+    let input = text(&args[1], pick("diagtf の入力", "the input in diagtf"))?;
+    let output = text(&args[2], pick("diagtf の出力", "the output in diagtf"))?;
     let symbolic = match args.get(3) {
         None => false,
-        Some(v) => match text(v, "diagtf の 4 番目の引数")?.to_lowercase().as_str() {
+        Some(v) => match text(v, pick("diagtf の 4 番目の引数", "the 4th argument of diagtf"))?.to_lowercase().as_str() {
             "symbolic" => true,
             "numeric" => false,
-            other => bail!("diagtf の 4 番目の引数「{other}」は使えません（'symbolic' か 'numeric'）。"),
+            other => bail!("diagtf の 4 番目の引数「{other}」は使えません（'symbolic' か 'numeric'）。", "Unknown 4th argument '{other}' for diagtf (use 'symbolic' or 'numeric')."),
         },
     };
     let mut path = super::files::resolve_path(interp, &file);
@@ -420,7 +422,7 @@ fn diagtf(interp: &mut Interp, args: Vec<Value>, _: usize) -> Result<Vec<Value>>
     }
     let content = match std::fs::read_to_string(&path) {
         Ok(c) => c,
-        Err(e) => bail!("図のファイル「{}」を読めません（{e}）。", path.display()),
+        Err(e) => bail!("図のファイル「{}」を読めません（{e}）。", "Cannot read the diagram file '{}' ({e}).", path.display()),
     };
     let diagram = diagram::parse(&content).map_err(|mut e| {
         e.message = format!("{}: {}", path.display(), e.message);
@@ -432,9 +434,11 @@ fn diagtf(interp: &mut Interp, args: Vec<Value>, _: usize) -> Result<Vec<Value>>
     let Some(derived) = derivation.result else {
         let mut message = derivation.error.unwrap_or_default();
         for issue in &derivation.issues {
-            message.push_str(&format!("\n{}{}{}", issue.subject, issue.label.as_deref().map(|l| format!("「{l}」")).unwrap_or_default(), issue.message));
+            // 「ブロック「G」の入力が未接続です」、"Block 'G' has an unconnected input"
+            let label = issue.label.as_deref().map(|l| tr!("「{l}」", " '{l}'")).unwrap_or_default();
+            message.push_str(&format!("\n{}{label}{}{}", issue.subject, pick("", " "), issue.message));
         }
-        bail!("{message}");
+        bail!("{message}", "{message}");
     };
     if symbolic {
         return one(Array::text(&diagram::fraction_text(&derived.numerator, &derived.denominator)));

@@ -11,6 +11,7 @@ use serde::{Deserialize, Serialize};
 
 use super::model::{Diagram, Node, PortRef, Sign};
 use super::poly::Poly;
+use crate::lang::pick;
 
 /// 図の上で強調表示する要素
 #[derive(Debug, Clone, PartialEq, Default, Serialize)]
@@ -95,11 +96,11 @@ impl<'a> Sfg<'a> {
         let mut sfg = Sfg { diagram, signals: Vec::new(), edges: Vec::new(), issues: Vec::new(), wire_into };
         let describe = |node: &Node| -> (String, Option<String>) {
             match node {
-                Node::Input { label, .. } => ("入力端子".into(), Some(label.clone())),
-                Node::Output { label, .. } => ("出力端子".into(), Some(label.clone())),
-                Node::Block { symbol, .. } => ("ブロック".into(), Some(symbol.clone())),
-                Node::Sum { .. } => ("加え合わせ点".into(), None),
-                Node::Branch { .. } => ("引き出し点".into(), None),
+                Node::Input { label, .. } => (pick("入力端子", "Input terminal").into(), Some(label.clone())),
+                Node::Output { label, .. } => (pick("出力端子", "Output terminal").into(), Some(label.clone())),
+                Node::Block { symbol, .. } => (pick("ブロック", "Block").into(), Some(symbol.clone())),
+                Node::Sum { .. } => (pick("加え合わせ点", "Summing point").into(), None),
+                Node::Branch { .. } => (pick("引き出し点", "Branch point").into(), None),
             }
         };
         let mut branch_cycle = false;
@@ -110,12 +111,12 @@ impl<'a> Sfg<'a> {
                 let t = sfg.trace(&port);
                 if t.cycle && !branch_cycle {
                     branch_cycle = true;
-                    issues.push(Issue { subject: "引き出し点".into(), label: None, message: "だけでつながった閉路があります".into(), elements: t.elements });
+                    issues.push(Issue { subject: pick("引き出し点", "Branch points").into(), label: None, message: pick("だけでつながった閉路があります", "form a closed loop by themselves").into(), elements: t.elements });
                 }
                 if !sfg.wire_into.contains_key(&port) {
                     let (subject, label) = describe(node);
                     let elements = Elements { nodes: vec![node.id().to_string()], wires: Vec::new() };
-                    issues.push(Issue { subject, label, message: "の入力が未接続です".into(), elements });
+                    issues.push(Issue { subject, label, message: pick("の入力が未接続です", "has an unconnected input").into(), elements });
                 }
             }
         }
@@ -344,17 +345,17 @@ pub fn derive(diagram: &Diagram, input_id: &str, target: &SignalRef) -> Derivati
     let sfg = Sfg::build(diagram);
     let issues = sfg.issues.clone();
     if !matches!(diagram.node(input_id), Some(Node::Input { .. })) {
-        return Derivation { issues, error: Some("入力端子が見つかりません".into()), result: None };
+        return Derivation { issues, error: Some(pick("入力端子が見つかりません", "No input terminal found").into()), result: None };
     }
     let (signal, target_elements) = resolve_target(&sfg, target);
     let Some(signal) = signal else {
-        return Derivation { issues, error: Some("出力の信号がどこにもつながっていません".into()), result: None };
+        return Derivation { issues, error: Some(pick("出力の信号がどこにもつながっていません", "The output signal is not connected to anything").into()), result: None };
     };
     let loops = find_loops(&sfg);
     let all: Vec<usize> = (0..loops.len()).collect();
     let (delta, combos) = graph_determinant(&loops, &all);
     if delta.is_zero() {
-        let error = "Δ = 0 になるため、伝達関数が定まりません（ループゲインがちょうど 1 の代数ループ）";
+        let error = pick("Δ = 0 になるため、伝達関数が定まりません（ループゲインがちょうど 1 の代数ループ）", "Δ = 0, so the transfer function is undefined (an algebraic loop with a loop gain of exactly 1)");
         return Derivation { issues, error: Some(error.into()), result: None };
     }
     let elements_of = |chain: &Chain| merge(&chain.edges.iter().map(|&e| &sfg.edges[e].elements).collect::<Vec<_>>());

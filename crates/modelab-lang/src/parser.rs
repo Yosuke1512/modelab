@@ -10,6 +10,8 @@ use std::sync::Arc;
 use crate::ast::{AnonFn, BinOp, Block, Expr, Function, LValue, PostOp, Program, Statement, Stmt, UnOp};
 use crate::error::{Error, Result, Span};
 use crate::lexer::{Tok, Token, tokenize};
+use crate::lang::pick;
+use crate::tr;
 
 /// is_variable: その名前が変数かどうか（コマンド形式の判定に使う）
 pub fn parse(src: &str, is_variable: &dyn Fn(&str) -> bool) -> Result<Program> {
@@ -29,13 +31,13 @@ struct Parser<'a> {
 
 fn describe(tok: &Tok) -> String {
     let symbol = match tok {
-        Tok::Eof => return "入力の終わり".into(),
-        Tok::Newline => return "改行".into(),
-        Tok::Num(_) | Tok::Imag(_) => return "数値".into(),
-        Tok::Str(_) => return "文字列".into(),
-        Tok::Ident(name) => return format!("「{name}」"),
-        Tok::Keyword(word) => return format!("「{word}」"),
-        Tok::CommandArgs(_) => return "コマンドの引数".into(),
+        Tok::Eof => return pick("入力の終わり", "the end of input").into(),
+        Tok::Newline => return pick("改行", "a newline").into(),
+        Tok::Num(_) | Tok::Imag(_) => return pick("数値", "a number").into(),
+        Tok::Str(_) => return pick("文字列", "a string").into(),
+        Tok::Ident(name) => return tr!("「{name}」", "'{name}'"),
+        Tok::Keyword(word) => return tr!("「{word}」", "'{word}'"),
+        Tok::CommandArgs(_) => return pick("コマンドの引数", "command arguments").into(),
         Tok::End => "end",
         Tok::Plus => "+",
         Tok::Minus => "-",
@@ -73,7 +75,7 @@ fn describe(tok: &Tok) -> String {
         Tok::Colon => ":",
         Tok::At => "@",
     };
-    format!("「{symbol}」")
+    tr!("「{symbol}」", "'{symbol}'")
 }
 
 fn binary(op: BinOp, lhs: Expr, rhs: Expr) -> Expr {
@@ -81,11 +83,11 @@ fn binary(op: BinOp, lhs: Expr, rhs: Expr) -> Expr {
 }
 
 fn field_target(span: Span) -> Error {
-    Error::at("フィールドには代入できません（構造体と伝達関数は読むだけです）。伝達関数を変えるときは、tf で作り直してください。", span)
+    Error::at(pick("フィールドには代入できません（構造体と伝達関数は読むだけです）。伝達関数を変えるときは、tf で作り直してください。", "Cannot assign to a field (structs and transfer functions are read-only). To change a transfer function, create it again with tf."), span)
 }
 
 fn bad_target(span: Span) -> Error {
-    Error::at("代入の左辺には、変数の名前か、変数の添字を書いてください。", span)
+    Error::at(pick("代入の左辺には、変数の名前か、変数の添字を書いてください。", "The left side of an assignment must be a variable name or an indexed variable."), span)
 }
 
 fn is_keyword(tok: &Tok, word: &str) -> bool {
@@ -127,7 +129,7 @@ impl Parser<'_> {
     }
 
     fn unexpected(&self, expected: &str) -> Error {
-        Error::at(format!("{expected}が必要なところに{}があります。", describe(self.peek())), self.span())
+        Error::at(tr!("{expected}が必要なところに{}があります。", "Expected {expected} but found {}.", describe(self.peek())), self.span())
     }
 
     fn ident(&mut self, what: &str) -> Result<String> {
@@ -178,7 +180,7 @@ impl Parser<'_> {
                 return Ok(block);
             }
             if is_keyword(self.peek(), "function") {
-                return Err(Error::at("関数の定義は、制御構文の中には書けません。", self.span()));
+                return Err(Error::at(pick("関数の定義は、制御構文の中には書けません。", "A function cannot be defined inside a control statement."), self.span()));
             }
             block.push(self.statement()?);
         }
@@ -189,16 +191,16 @@ impl Parser<'_> {
             return Ok(());
         }
         if *self.peek() == Tok::Eof {
-            return Err(Error::at(format!("「{opener}」に対応する「end」がありません。"), open));
+            return Err(Error::at(tr!("「{opener}」に対応する「end」がありません。", "'{opener}' has no matching 'end'."), open));
         }
-        Err(self.unexpected("「end」"))
+        Err(self.unexpected(pick("「end」", "'end'")))
     }
 
     fn statement(&mut self) -> Result<Statement> {
         let start = self.span().start;
         let stmt = match self.peek().clone() {
             Tok::Keyword(word) => self.keyword_statement(&word)?,
-            Tok::End => return Err(Error::at("対応するブロックのない「end」があります。", self.span())),
+            Tok::End => return Err(Error::at(pick("対応するブロックのない「end」があります。", "'end' without a matching block."), self.span())),
             _ => self.simple_statement()?,
         };
         let span = Span::new(start, self.prev_end());
@@ -212,7 +214,7 @@ impl Parser<'_> {
                 true
             }
             Tok::Eof | Tok::End | Tok::Keyword(_) => true,
-            _ => return Err(self.unexpected("文の区切り（改行、「;」、「,」）")),
+            _ => return Err(self.unexpected(pick("文の区切り（改行、「;」、「,」）", "a statement separator (newline, ';' or ',')"))),
         };
         Ok(Statement { stmt, span, display })
     }
@@ -236,7 +238,7 @@ impl Parser<'_> {
             "try" => self.try_statement(open),
             "break" | "continue" => {
                 if self.loop_depth == 0 {
-                    return Err(Error::at(format!("「{word}」は for か while の中でだけ使えます。"), open));
+                    return Err(Error::at(tr!("「{word}」は for か while の中でだけ使えます。", "'{word}' can only be used inside for or while."), open));
                 }
                 self.advance();
                 Ok(if word == "break" { Stmt::Break } else { Stmt::Continue })
@@ -246,16 +248,16 @@ impl Parser<'_> {
                 Ok(Stmt::Return)
             }
             "global" | "persistent" | "parfor" | "spmd" | "classdef" => {
-                Err(Error::at(format!("「{word}」はまだ使えません。"), open))
+                Err(Error::at(tr!("「{word}」はまだ使えません。", "'{word}' is not supported yet."), open))
             }
-            "function" => Err(Error::at("関数の定義は、ファイルの最上位に書いてください。", open)),
+            "function" => Err(Error::at(pick("関数の定義は、ファイルの最上位に書いてください。", "Define functions at the top level of a file."), open)),
             _ => {
                 let opener = match word {
                     "elseif" | "else" => "if",
                     "case" | "otherwise" => "switch",
                     _ => "try",
                 };
-                Err(Error::at(format!("対応する「{opener}」のない「{word}」があります。"), open))
+                Err(Error::at(tr!("対応する「{opener}」のない「{word}」があります。", "'{word}' without a matching '{opener}'."), open))
             }
         }
     }
@@ -291,13 +293,13 @@ impl Parser<'_> {
         if paren {
             self.advance();
         }
-        let var = self.ident("ループの変数の名前")?;
+        let var = self.ident(pick("ループの変数の名前", "a loop variable name"))?;
         if !self.eat(&Tok::Assign) {
-            return Err(self.unexpected("「=」"));
+            return Err(self.unexpected(pick("「=」", "'='")));
         }
         let iter = self.expr()?;
         if paren && !self.eat(&Tok::RParen) {
-            return Err(self.unexpected("「)」"));
+            return Err(self.unexpected(pick("「)」", "')'")));
         }
         self.loop_depth += 1;
         let body = self.block(&["end"]);
@@ -325,7 +327,7 @@ impl Parser<'_> {
                 self.expect_end("switch", open)?;
                 return Ok(Stmt::Switch { subject, cases, otherwise });
             } else {
-                return Err(self.unexpected("「case」か「otherwise」"));
+                return Err(self.unexpected(pick("「case」か「otherwise」", "'case' or 'otherwise'")));
             }
         }
     }
@@ -387,17 +389,17 @@ impl Parser<'_> {
                         self.advance();
                         break;
                     }
-                    _ => return Err(self.unexpected("出力の名前")),
+                    _ => return Err(self.unexpected(pick("出力の名前", "an output name"))),
                 }
             }
             if !self.eat(&Tok::Assign) {
-                return Err(self.unexpected("「=」"));
+                return Err(self.unexpected(pick("「=」", "'='")));
             }
         } else if matches!(self.peek(), Tok::Ident(_)) && *self.peek_at(1) == Tok::Assign {
-            outputs.push(self.ident("出力の名前")?);
+            outputs.push(self.ident(pick("出力の名前", "an output name"))?);
             self.advance();
         }
-        let name = self.ident("関数の名前")?;
+        let name = self.ident(pick("関数の名前", "a function name"))?;
         let mut params = Vec::new();
         if self.eat(&Tok::LParen) {
             loop {
@@ -417,7 +419,7 @@ impl Parser<'_> {
                         self.advance();
                         break;
                     }
-                    _ => return Err(self.unexpected("引数の名前")),
+                    _ => return Err(self.unexpected(pick("引数の名前", "an argument name"))),
                 }
             }
         }
@@ -638,7 +640,7 @@ impl Parser<'_> {
                 }
                 Tok::Dot => {
                     self.advance();
-                    let field = self.ident("フィールドの名前")?;
+                    let field = self.ident(pick("フィールドの名前", "a field name"))?;
                     expr = Expr::Field(Box::new(expr), field);
                 }
                 _ => return Ok(expr),
@@ -663,7 +665,7 @@ impl Parser<'_> {
                     continue;
                 }
                 if !self.eat(&Tok::RParen) {
-                    return Err(self.unexpected("「)」か「,」"));
+                    return Err(self.unexpected(pick("「)」か「,」", "')' or ','")));
                 }
                 break;
             }
@@ -681,18 +683,18 @@ impl Parser<'_> {
             Tok::Str(s) => Ok(Expr::Str(s)),
             Tok::Ident(name) => Ok(Expr::Ident(name)),
             Tok::End if self.index_depth > 0 => Ok(Expr::End),
-            Tok::End => Err(Error::at("「end」は添字の中でだけ使えます。", span)),
+            Tok::End => Err(Error::at(pick("「end」は添字の中でだけ使えます。", "'end' can only be used inside an index."), span)),
             Tok::LParen => {
                 let expr = self.expr()?;
                 if !self.eat(&Tok::RParen) {
-                    return Err(self.unexpected("「)」"));
+                    return Err(self.unexpected(pick("「)」", "')'")));
                 }
                 Ok(expr)
             }
             Tok::LBracket => self.matrix(),
-            Tok::LBrace => Err(Error::at("セル配列（{ }）は使えません。", span)),
+            Tok::LBrace => Err(Error::at(pick("セル配列（{ }）は使えません。", "Cell arrays ({ }) are not supported."), span)),
             Tok::At => self.function_handle(span),
-            tok => Err(Error::at(format!("式が必要なところに{}があります。", describe(&tok)), span)),
+            tok => Err(Error::at(tr!("式が必要なところに{}があります。", "Expected an expression but found {}.", describe(&tok)), span)),
         }
     }
 
@@ -703,7 +705,7 @@ impl Parser<'_> {
             return Ok(Expr::FuncRef(name));
         }
         if !self.eat(&Tok::LParen) {
-            return Err(self.unexpected("関数の名前か「(」"));
+            return Err(self.unexpected(pick("関数の名前か「(」", "a function name or '('")));
         }
         let mut params = Vec::new();
         loop {
@@ -723,7 +725,7 @@ impl Parser<'_> {
                     self.advance();
                     break;
                 }
-                _ => return Err(self.unexpected("引数の名前")),
+                _ => return Err(self.unexpected(pick("引数の名前", "an argument name"))),
             }
         }
         // 本体の中の end は、本体の添字の中でだけ使える
@@ -751,12 +753,12 @@ impl Parser<'_> {
                 Tok::Comma => {
                     self.advance();
                 }
-                Tok::Eof => return Err(self.unexpected("「]」")),
+                Tok::Eof => return Err(self.unexpected(pick("「]」", "']'"))),
                 _ => {
                     let element = self.expr()?;
                     rows.last_mut().expect("行は 1 つ以上ある").push(element);
                     if !matches!(self.peek(), Tok::RBracket | Tok::Semicolon | Tok::Newline | Tok::Comma) {
-                        return Err(self.unexpected("「,」か「;」か「]」"));
+                        return Err(self.unexpected(pick("「,」か「;」か「]」", "',', ';' or ']'")));
                     }
                 }
             }

@@ -20,6 +20,7 @@ use crate::index::{self, Sub};
 use crate::ops::{self, RangeSpec};
 use crate::parser::parse;
 use crate::value::{Array, Exception, FuncHandle, Source, Value};
+use crate::tr;
 
 // 関数の呼び出しの深さの上限（再帰が止まらないとき。MATLAB の既定と同じ）
 const MAX_DEPTH: usize = 500;
@@ -273,7 +274,7 @@ impl Interp {
     pub fn set_cwd(&mut self, dir: impl Into<PathBuf>) -> Result<()> {
         let dir = dir.into();
         if !dir.is_dir() {
-            bail!("フォルダ「{}」がありません。", dir.display());
+            bail!("フォルダ「{}」がありません。", "The folder '{}' does not exist.", dir.display());
         }
         self.cwd = dir;
         Ok(())
@@ -327,7 +328,7 @@ impl Interp {
         let program = parse(src, &|name| vars.contains_key(name)).map_err(|e| self.locate_parse_error(e, None, src))?;
         let expr = match program.statements.as_slice() {
             [Statement { stmt: Stmt::Expr(expr), .. }] if program.functions.is_empty() => expr.clone(),
-            _ => bail!("式は 1 つの式にしてください（代入や複数の文は書けません）。"),
+            _ => bail!("式は 1 つの式にしてください（代入や複数の文は書けません）。", "Write a single expression (no assignments or multiple statements)."),
         };
         let source = Arc::new(make_source(None, src.to_string(), program));
         let frame = Frame { vars, source, function: None, nargin: 0, nargout: 1 };
@@ -445,7 +446,7 @@ impl Interp {
     }
 
     pub(crate) fn warn(&mut self, message: impl Into<String>) {
-        self.out.push(Output::Warning(format!("警告: {}\n", message.into())));
+        self.out.push(Output::Warning(tr!("警告: {}\n", "Warning: {}\n", message.into())));
         self.maybe_flush();
     }
 
@@ -556,7 +557,7 @@ impl Interp {
             Stmt::MultiAssign(names, rhs) => {
                 let values = self.eval_nargout(rhs, names.len())?;
                 if values.len() < names.len() {
-                    bail!("出力の数が多すぎます（{} 個を受けようとしましたが、{} 個しか返りません）。", names.len(), values.len());
+                    bail!("出力の数が多すぎます（{} 個を受けようとしましたが、{} 個しか返りません）。", "Too many outputs ({} requested, but only {} returned).", names.len(), values.len());
                 }
                 for (name, value) in names.iter().zip(values) {
                     if let Some(name) = name {
@@ -680,7 +681,7 @@ impl Interp {
         let rhs = self.eval_expr(rhs)?.into_array()?;
         let size = match self.var(name) {
             Some(Value::Array(a)) => (a.rows, a.cols),
-            Some(other) => bail!("{} には添字で代入できません。", other.class_name()),
+            Some(other) => bail!("{} には添字で代入できません。", "Cannot assign to a {} with an index.", other.class_name()),
             None => (0, 0),
         };
         let subs = self.subscripts(args, size)?;
@@ -735,10 +736,10 @@ impl Interp {
                 let args = self.eval_args(args)?;
                 match self.call_handle(&f, args, 1)?.into_iter().next() {
                     Some(v) => Ok(v),
-                    None => bail!("関数ハンドル {} は値を返しません。", f.text()),
+                    None => bail!("関数ハンドル {} は値を返しません。", "The function handle {} returns no value.", f.text()),
                 }
             }
-            Value::Exception(_) => bail!("エラーの情報には添字を付けられません。"),
+            Value::Exception(_) => bail!("エラーの情報には添字を付けられません。", "An error object cannot be indexed."),
             value @ (Value::Tf(_) | Value::Record(_)) => {
                 let subs = self.subscripts(args, (1, 1))?;
                 index::read(&Array::scalar(0.0), &subs)?;
@@ -765,12 +766,12 @@ impl Interp {
                 Some(v) => v.clone(),
                 None => return self.call_single(name, Vec::new()),
             },
-            Expr::Colon => bail!("「:」だけの添字は、添字の中でだけ使えます。"),
+            Expr::Colon => bail!("「:」だけの添字は、添字の中でだけ使えます。", "A bare ':' can only be used inside an index."),
             Expr::End => match self.end_stack.last() {
                 Some(&n) => Array::scalar(n as f64).into(),
-                None => bail!("「end」は変数の添字の中でだけ使えます。"),
+                None => bail!("「end」は変数の添字の中でだけ使えます。", "'end' can only be used inside the index of a variable."),
             },
-            Expr::Tilde => bail!("「~」は、受けない出力の印として、代入の左辺でだけ使えます。"),
+            Expr::Tilde => bail!("「~」は、受けない出力の印として、代入の左辺でだけ使えます。", "'~' can only be used on the left side of an assignment, to ignore an output."),
             Expr::Unary(op, a) => match (op, self.eval_expr(a)?) {
                 (crate::ast::UnOp::Neg, Value::Tf(tf)) => tf.neg().into(),
                 (crate::ast::UnOp::Plus, value @ Value::Tf(_)) => value,
@@ -822,7 +823,7 @@ impl Interp {
                         let value = self.eval_expr(base)?;
                         return self.index_value(value, args);
                     }
-                    _ => bail!("添字は変数の名前の後ろにだけ付けられます。"),
+                    _ => bail!("添字は変数の名前の後ろにだけ付けられます。", "Indices can only follow a variable name."),
                 };
                 match self.var(name).cloned() {
                     Some(Value::Array(a)) => {
@@ -834,10 +835,10 @@ impl Interp {
                         let values = self.call_handle(&f, args, 1)?;
                         match values.into_iter().next() {
                             Some(v) => v,
-                            None => bail!("関数ハンドル {} は値を返しません。", f.text()),
+                            None => bail!("関数ハンドル {} は値を返しません。", "The function handle {} returns no value.", f.text()),
                         }
                     }
-                    Some(Value::Exception(_)) => bail!("エラーの情報には添字を付けられません。"),
+                    Some(Value::Exception(_)) => bail!("エラーの情報には添字を付けられません。", "An error object cannot be indexed."),
                     // 1 入力 1 出力の伝達関数と 1×1 の構造体は、G(1) や G(1, 1) で自分自身
                     Some(value @ (Value::Tf(_) | Value::Record(_))) => {
                         let subs = self.subscripts(args, (1, 1))?;
@@ -856,22 +857,22 @@ impl Interp {
                     (Value::Exception(e), "message") => Array::text(&e.message).into(),
                     (Value::Exception(e), "identifier") => Array::text(&e.identifier).into(),
                     (Value::Exception(_), other) => {
-                        bail!("エラーの情報には「{other}」はありません（message と identifier を読めます）。")
+                        bail!("エラーの情報には「{other}」はありません（message と identifier を読めます）。", "An error object has no '{other}' (you can read message and identifier).")
                     }
                     (Value::Record(r), name) => match r.get(name) {
                         Some(v) => v.clone(),
                         None => {
                             let names: Vec<&str> = r.fields.iter().map(|(k, _)| k.as_str()).collect();
-                            bail!("構造体にフィールド「{name}」はありません（{}）。", names.join("、"))
+                            bail!("構造体にフィールド「{name}」はありません（{}）。", "The struct has no field '{name}' ({}).", names.join(crate::lang::pick("、", ", ")))
                         }
                     },
                     (Value::Tf(tf), "num" | "Numerator") => Array::row(tf.num.clone()).into(),
                     (Value::Tf(tf), "den" | "Denominator") => Array::row(tf.den.clone()).into(),
                     (Value::Tf(tf), "Ts") => Array::scalar(tf.ts.unwrap_or(0.0)).into(),
                     (Value::Tf(_), other) => {
-                        bail!("伝達関数には「{other}」はありません（num、den、Ts を読めます）。")
+                        bail!("伝達関数には「{other}」はありません（num、den、Ts を読めます）。", "A transfer function has no '{other}' (you can read num, den and Ts).")
                     }
-                    _ => bail!("{} にはフィールドがありません（.{field}）。", value.class_name()),
+                    _ => bail!("{} にはフィールドがありません（.{field}）。", "A {} has no fields (.{field}).", value.class_name()),
                 }
             }
             Expr::AnonFn(def) => {
@@ -931,7 +932,7 @@ impl Interp {
             for element in row {
                 let value = self.eval_expr(element)?;
                 if !matches!(value, Value::Array(_)) {
-                    bail!("{} は行列に並べられません。", value.class_name());
+                    bail!("{} は行列に並べられません。", "A {} cannot be put in a matrix.", value.class_name());
                 }
                 items.push(value.into_array()?);
             }
@@ -1017,7 +1018,7 @@ impl Interp {
     }
 
     fn read_source(&self, path: &Path) -> Result<Source> {
-        let bytes = std::fs::read(path).map_err(|e| Error::new(format!("ファイル「{}」を読めません: {e}", path.display())))?;
+        let bytes = std::fs::read(path).map_err(|e| Error::new(tr!("ファイル「{}」を読めません: {e}", "Cannot read the file '{}': {e}", path.display())))?;
         let (text, _) = crate::text::decode_text(&bytes);
         let program = parse(&text, &|_| false).map_err(|e| self.locate_parse_error(e, Some(path), &text))?;
         Ok(make_source(Some(path.to_path_buf()), text, program))
@@ -1028,7 +1029,7 @@ impl Interp {
             Some(Target::User(function, source)) => self.call_user(&function, source, args, nargout),
             Some(Target::Script(source)) => {
                 if !args.is_empty() || nargout > 0 {
-                    bail!("「{name}」はスクリプトなので、引数や戻り値は使えません。");
+                    bail!("「{name}」はスクリプトなので、引数や戻り値は使えません。", "'{name}' is a script, so it takes no arguments and returns no values.");
                 }
                 self.run_script(source)?;
                 Ok(Vec::new())
@@ -1036,18 +1037,18 @@ impl Interp {
             Some(Target::Builtin(builtin)) => {
                 // 複素数に対応していない組み込み関数に、複素数を渡さない（虚部を黙って捨てないように）
                 if !builtins::accepts_complex(name) && args.iter().any(|v| matches!(v, Value::Array(a) if a.is_complex())) {
-                    bail!("「{name}」は複素数に対応していません。real や imag で実部と虚部に分けてから渡してください。");
+                    bail!("「{name}」は複素数に対応していません。real や imag で実部と虚部に分けてから渡してください。", "'{name}' does not support complex numbers. Split them into real and imaginary parts with real and imag.");
                 }
                 builtin(self, args, nargout)
             }
-            None => bail!("変数または関数「{name}」が定義されていません。"),
+            None => bail!("変数または関数「{name}」が定義されていません。", "Undefined variable or function '{name}'."),
         }
     }
 
     fn call_single(&mut self, name: &str, args: Vec<Value>) -> Result<Value> {
         match self.call(name, args, 1)?.into_iter().next() {
             Some(v) => Ok(v),
-            None => bail!("関数「{name}」は値を返しません。"),
+            None => bail!("関数「{name}」は値を返しません。", "The function '{name}' returns no value."),
         }
     }
 
@@ -1063,7 +1064,7 @@ impl Interp {
             }
             FuncHandle::Anonymous { def, captured, source } => {
                 if args.len() > def.params.len() {
-                    bail!("無名関数 {} の引数が多すぎます（{} 個まで）。", def.text, def.params.len());
+                    bail!("無名関数 {} の引数が多すぎます（{} 個まで）。", "Too many arguments for the anonymous function {} (at most {}).", def.text, def.params.len());
                 }
                 let mut vars = captured.clone();
                 for (param, value) in def.params.iter().zip(args) {
@@ -1082,7 +1083,7 @@ impl Interp {
 
     fn enter(&mut self, frame: Frame) -> Result<()> {
         if self.frames.len() > MAX_DEPTH {
-            bail!("関数の呼び出しが深すぎます（{MAX_DEPTH} 段まで）。再帰が止まっていないかもしれません。");
+            bail!("関数の呼び出しが深すぎます（{MAX_DEPTH} 段まで）。再帰が止まっていないかもしれません。", "Function calls are nested too deeply (at most {MAX_DEPTH} levels). The recursion may not stop.");
         }
         self.frames.push(frame);
         self.depth += 1;
@@ -1096,10 +1097,10 @@ impl Interp {
 
     fn call_user(&mut self, f: &Function, source: Arc<Source>, args: Vec<Value>, nargout: usize) -> Result<Vec<Value>> {
         if args.len() > f.params.len() {
-            bail!("「{}」の引数が多すぎます（{} 個まで）。", f.name, f.params.len());
+            bail!("「{}」の引数が多すぎます（{} 個まで）。", "Too many arguments for '{}' (at most {}).", f.name, f.params.len());
         }
         if nargout > f.outputs.len() {
-            bail!("「{}」の出力が多すぎます（{} 個まで）。", f.name, f.outputs.len());
+            bail!("「{}」の出力が多すぎます（{} 個まで）。", "Too many outputs for '{}' (at most {}).", f.name, f.outputs.len());
         }
         let nargin = args.len();
         let mut vars = BTreeMap::new();
@@ -1116,7 +1117,7 @@ impl Interp {
         for (k, name) in f.outputs.iter().take(nargout.max(1)).enumerate() {
             match frame.vars.get(name) {
                 Some(v) => outputs.push(v.clone()),
-                None if k < nargout => bail!("「{}」の出力「{name}」に値が設定されていません。", f.name),
+                None if k < nargout => bail!("「{}」の出力「{name}」に値が設定されていません。", "The output '{name}' of '{}' was not set.", f.name),
                 None => break,
             }
         }
@@ -1137,7 +1138,7 @@ impl Interp {
         let path = if path.is_absolute() { path.to_path_buf() } else { self.cwd.join(path) };
         let path = if path.extension().is_none() { path.with_extension("m") } else { path };
         let Some(source) = self.load_file(&path)? else {
-            bail!("ファイル「{}」がありません。", path.display());
+            bail!("ファイル「{}」がありません。", "The file '{}' does not exist.", path.display());
         };
         if source.function_file {
             let function = source.functions[0].clone();
@@ -1219,7 +1220,7 @@ pub(crate) fn concat_h(items: Vec<Array>) -> Result<Array> {
     let Some(first) = items.first() else { return Ok(Array::empty()) };
     let rows = first.rows;
     if let Some(bad) = items.iter().find(|a| a.rows != rows) {
-        bail!("横に並べる行列の行の数が合いません（{} と {}）。", first.size_text(), bad.size_text());
+        bail!("横に並べる行列の行の数が合いません（{} と {}）。", "The numbers of rows do not match for horizontal concatenation ({} and {}).", first.size_text(), bad.size_text());
     }
     let cols = items.iter().map(|a| a.cols).sum();
     let complex = items.iter().any(Array::is_complex);
@@ -1237,7 +1238,7 @@ pub(crate) fn concat_v(items: Vec<Array>) -> Result<Array> {
     }
     let cols = first.cols;
     if let Some(bad) = items.iter().find(|a| a.cols != cols) {
-        bail!("縦に並べる行列の列の数が合いません（{} と {}）。", first.size_text(), bad.size_text());
+        bail!("縦に並べる行列の列の数が合いません（{} と {}）。", "The numbers of columns do not match for vertical concatenation ({} and {}).", first.size_text(), bad.size_text());
     }
     let rows: usize = items.iter().map(|a| a.rows).sum();
     let complex = items.iter().any(Array::is_complex);

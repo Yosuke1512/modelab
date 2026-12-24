@@ -6,6 +6,8 @@ use crate::display::fmt_g;
 use crate::error::{Result, bail};
 use crate::interp::Interp;
 use crate::value::{Array, C64, Value};
+use crate::lang::pick;
+use crate::tr;
 
 pub(super) const TABLE: &[(&str, Builtin)] = &[("fzero", fzero), ("fminsearch", fminsearch), ("integral", integral)];
 
@@ -25,12 +27,12 @@ fn fzero(interp: &mut Interp, args: Vec<Value>, nargout: usize) -> Result<Vec<Va
             let (a, b) = (x0.data[0], x0.data[1]);
             let (fa, fb) = (call_at(interp, f, a, "fzero")?, call_at(interp, f, b, "fzero")?);
             if fa.signum() == fb.signum() && fa != 0.0 && fb != 0.0 {
-                bail!("fzero の区間 [{}, {}] の両端で、関数の符号が同じです（{} と {}）。", fmt_g(a, 5), fmt_g(b, 5), fmt_g(fa, 4), fmt_g(fb, 4));
+                bail!("fzero の区間 [{}, {}] の両端で、関数の符号が同じです（{} と {}）。", "The function has the same sign at both ends of the interval [{}, {}] in fzero ({} and {}).", fmt_g(a, 5), fmt_g(b, 5), fmt_g(fa, 4), fmt_g(fb, 4));
             }
             (a, b, fa, fb)
         }
         1 => bracket(interp, f, x0.data[0])?,
-        _ => bail!("fzero の初期値はスカラーか、区間 [a b] にしてください。"),
+        _ => bail!("fzero の初期値はスカラーか、区間 [a b] にしてください。", "The initial value in fzero must be a scalar or an interval [a b]."),
     };
     let x = if fa == 0.0 {
         a
@@ -71,7 +73,7 @@ fn bracket(interp: &mut Interp, f: &Value, x0: f64) -> Result<(f64, f64, f64, f6
             return Ok((x0, b, f0, fb));
         }
     }
-    bail!("fzero で、初期値 {x0} の近くに関数の符号が変わる区間が見つかりません。区間 [a b] を指定してください。");
+    bail!("fzero で、初期値 {x0} の近くに関数の符号が変わる区間が見つかりません。区間 [a b] を指定してください。", "fzero found no sign change near the initial value {x0}. Give an interval [a b].");
 }
 
 // ブレント法（Forsythe, Malcolm, Moler の zeroin）
@@ -143,7 +145,7 @@ fn fminsearch(interp: &mut Interp, args: Vec<Value>, nargout: usize) -> Result<V
     let x0 = array(&args, 1)?.clone();
     let n = x0.numel();
     if n == 0 {
-        bail!("fminsearch の初期値が空です。");
+        bail!("fminsearch の初期値が空です。", "The initial value in fminsearch is empty.");
     }
     let (tol_x, tol_f): (f64, f64) = (1e-4, 1e-4);
     let (max_iter, max_evals) = (200 * n, 200 * n);
@@ -296,17 +298,17 @@ fn gauss_kronrod(interp: &mut Interp, f: &Value, map: Map, a: f64, b: f64) -> Re
     nodes.push(center);
     nodes.extend(XGK[..7].iter().rev().map(|x| center + half * x));
     let (xs, jacobians): (Vec<f64>, Vec<f64>) = nodes.iter().map(|&t| map.apply(t)).unzip();
-    const HINT: &str = "integral の関数は、ベクトルを受けて同じ大きさのベクトルを返すようにしてください（* / ^ の代わりに .* ./ .^ を使います）";
+    let hint = pick("integral の関数は、ベクトルを受けて同じ大きさのベクトルを返すようにしてください（* / ^ の代わりに .* ./ .^ を使います）", "The function in integral must take a vector and return a vector of the same size (use .* ./ .^ instead of * / ^)");
     let values = call_function(interp, f, vec![Array::row(xs).into()], 1).map_err(|mut e| {
         if !e.interrupted {
-            e.message = format!("{}\n{HINT}。", e.message);
+            e.message = crate::tr!("{}\n{hint}。", "{}\n{hint}.", e.message);
         }
         e
     })?;
-    let Some(value) = values.into_iter().next() else { bail!("integral の関数が値を返しません。") };
+    let Some(value) = values.into_iter().next() else { bail!("integral の関数が値を返しません。", "The function in integral returns no value.") };
     let y = value.array()?;
     if y.numel() != 15 {
-        bail!("{HINT}（15 個の点に {} 個の値を返しました）。", y.numel());
+        bail!("{hint}（15 個の点に {} 個の値を返しました）。", "{hint} (it returned {} values for 15 points).", y.numel());
     }
     let fy: Vec<C64> = (0..15).map(|i| y.c(i) * jacobians[i]).collect();
     let weight = |k: usize| WGK[k.min(14 - k)];
@@ -316,7 +318,7 @@ fn gauss_kronrod(interp: &mut Interp, f: &Value, map: Map, a: f64, b: f64) -> Re
     let value = kronrod * half;
     let error = ((kronrod - gauss) * half).norm();
     if !value.re.is_finite() || !value.im.is_finite() {
-        bail!("integral で、関数の値が Inf か NaN になりました（区間の端に特異点があるかもしれません）。");
+        bail!("integral で、関数の値が Inf か NaN になりました（区間の端に特異点があるかもしれません）。", "The function in integral returned Inf or NaN (there may be a singularity at an end of the interval).");
     }
     Ok(Interval { a, b, value, error })
 }
@@ -325,20 +327,20 @@ fn gauss_kronrod(interp: &mut Interp, f: &Value, map: Map, a: f64, b: f64) -> Re
 fn integral(interp: &mut Interp, args: Vec<Value>, _: usize) -> Result<Vec<Value>> {
     arity("integral", &args, 3, usize::MAX)?;
     let f = &args[0];
-    let mut a = number(array(&args, 1)?, "integral の下端")?;
-    let mut b = number(array(&args, 2)?, "integral の上端")?;
+    let mut a = number(array(&args, 1)?, pick("integral の下端", "the lower limit in integral"))?;
+    let mut b = number(array(&args, 2)?, pick("integral の上端", "the upper limit in integral"))?;
     let (mut rel_tol, mut abs_tol) = (1e-6, 1e-10);
     let mut k = 3;
     while k < args.len() {
         if !is_text(&args[k]) || k + 1 >= args.len() {
-            bail!("integral のオプションは、'RelTol', 値 のように名前と値の組で指定してください。");
+            bail!("integral のオプションは、'RelTol', 値 のように名前と値の組で指定してください。", "Give the options of integral as name-value pairs, like 'RelTol', value.");
         }
         let name = text(&args[k], "")?;
         let value = number(array(&args, k + 1)?, &name)?;
         match name.to_lowercase().as_str() {
             "reltol" => rel_tol = value,
             "abstol" => abs_tol = value,
-            _ => bail!("integral のオプション「{name}」は使えません（RelTol、AbsTol）。"),
+            _ => bail!("integral のオプション「{name}」は使えません（RelTol、AbsTol）。", "Unknown option '{name}' for integral (RelTol, AbsTol)."),
         }
         k += 2;
     }
@@ -372,7 +374,7 @@ fn integral(interp: &mut Interp, args: Vec<Value>, _: usize) -> Result<Vec<Value
             break;
         }
         if intervals.len() >= MAX_INTERVALS {
-            interp.warn(format!("integral の誤差が許容誤差に届きませんでした（誤差の見積もり {error:.2e}）。"));
+            interp.warn(tr!("integral の誤差が許容誤差に届きませんでした（誤差の見積もり {error:.2e}）。", "integral did not reach the tolerance (estimated error {error:.2e})."));
             break;
         }
         // 誤差が最も大きい区間を 2 つに分ける

@@ -106,7 +106,7 @@ pub fn eval_c(p: &[C64], z: C64) -> C64 {
 /// 根。先頭の 0 は除き、末尾の 0 は根 0 にする。残りはコンパニオン行列の固有値（MATLAB と同じ）
 pub fn roots(p: &[C64]) -> Result<Vec<C64>> {
     if p.iter().any(|z| !z.re.is_finite() || !z.im.is_finite()) {
-        bail!("多項式の係数に Inf や NaN があるので、根を求められません。");
+        bail!("多項式の係数に Inf や NaN があるので、根を求められません。", "Cannot find the roots of a polynomial with Inf or NaN coefficients.");
     }
     let nonzero: Vec<usize> = (0..p.len()).filter(|&i| p[i] != ZERO).collect();
     let (Some(&first), Some(&last)) = (nonzero.first(), nonzero.last()) else {
@@ -171,7 +171,7 @@ pub fn real_from_roots(r: &[C64]) -> Vec<f64> {
 pub fn divide(b: &[f64], a: &[f64]) -> Result<(Vec<f64>, Vec<f64>)> {
     let a = trim(a);
     if is_zero(&a) {
-        bail!("多項式を 0 で割ることはできません。");
+        bail!("多項式を 0 で割ることはできません。", "Cannot divide a polynomial by 0.");
     }
     if b.len() < a.len() {
         return Ok((vec![0.0], b.to_vec()));

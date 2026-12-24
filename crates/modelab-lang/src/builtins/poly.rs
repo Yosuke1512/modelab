@@ -9,6 +9,7 @@ use crate::polynomial::{
     trim_c as trim,
 };
 use crate::value::{Array, C64, Value};
+use crate::lang::pick;
 
 pub(super) const TABLE: &[(&str, Builtin)] = &[
     ("roots", roots),
@@ -23,7 +24,7 @@ pub(super) const TABLE: &[(&str, Builtin)] = &[
 
 fn vector<'a>(name: &str, a: &'a Array) -> Result<&'a Array> {
     if !a.is_vector() && !a.is_empty() {
-        bail!("「{name}」の多項式はベクトルにしてください（{}）。", a.size_text());
+        bail!("「{name}」の多項式はベクトルにしてください（{}）。", "The polynomial in '{name}' must be a vector ({}).", a.size_text());
     }
     Ok(a)
 }
@@ -61,7 +62,7 @@ fn poly(_: &mut Interp, args: Vec<Value>, _: usize) -> Result<Vec<Value>> {
     } else if a.is_square() {
         (linalg::eig(a, false)?.0, real_input)
     } else {
-        bail!("poly には根のベクトルか、正方行列を渡してください（{}）。", a.size_text());
+        bail!("poly には根のベクトルか、正方行列を渡してください（{}）。", "poly needs a vector of roots or a square matrix ({}).", a.size_text());
     };
     let mut c = from_roots(&r);
     if real_result {
@@ -94,7 +95,7 @@ fn deconv(_: &mut Interp, args: Vec<Value>, nargout: usize) -> Result<Vec<Value>
     let b = coefficients("deconv", array(&args, 0)?)?;
     let a = coefficients("deconv", array(&args, 1)?)?;
     let Some(&lead) = a.first().filter(|z| **z != C64::new(0.0, 0.0)) else {
-        bail!("deconv の割る多項式の先頭の係数は 0 にできません。");
+        bail!("deconv の割る多項式の先頭の係数は 0 にできません。", "The leading coefficient of the divisor in deconv cannot be 0.");
     };
     if b.len() < a.len() {
         let mut out = vec![Array::scalar(0.0).into()];
@@ -128,9 +129,9 @@ fn polyfit(_: &mut Interp, args: Vec<Value>, _: usize) -> Result<Vec<Value>> {
     arity("polyfit", &args, 3, 3)?;
     let x = vector("polyfit", array(&args, 0)?)?;
     let y = vector("polyfit", array(&args, 1)?)?;
-    let n = count(array(&args, 2)?, "polyfit の次数")?;
+    let n = count(array(&args, 2)?, pick("polyfit の次数", "the degree in polyfit"))?;
     if x.numel() != y.numel() {
-        bail!("polyfit の x と y の要素の数が合いません（{} と {}）。", x.numel(), y.numel());
+        bail!("polyfit の x と y の要素の数が合いません（{} と {}）。", "The numbers of elements of x and y in polyfit differ ({} and {}).", x.numel(), y.numel());
     }
     let m = x.numel();
     // ヴァンデルモンド行列（列優先）

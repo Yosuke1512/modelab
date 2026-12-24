@@ -10,6 +10,8 @@ use crate::interp::Interp;
 use crate::parser::parse;
 use crate::value::{Array, Class, FuncHandle, Value};
 use crate::ast::Stmt;
+use crate::lang::pick;
+use crate::tr;
 
 pub(super) const TABLE: &[(&str, Builtin)] = &[
     ("pi", pi),
@@ -105,7 +107,7 @@ fn nargin(interp: &mut Interp, args: Vec<Value>, _: usize) -> Result<Vec<Value>>
     arity("nargin", &args, 0, 0)?;
     match interp.arg_counts() {
         Some((n, _)) => one(Array::scalar(n as f64)),
-        None => bail!("nargin は関数の中でだけ使えます。"),
+        None => bail!("nargin は関数の中でだけ使えます。", "nargin can only be used inside a function."),
     }
 }
 
@@ -113,7 +115,7 @@ fn nargout(interp: &mut Interp, args: Vec<Value>, _: usize) -> Result<Vec<Value>
     arity("nargout", &args, 0, 0)?;
     match interp.arg_counts() {
         Some((_, n)) => one(Array::scalar(n as f64)),
-        None => bail!("nargout は関数の中でだけ使えます。"),
+        None => bail!("nargout は関数の中でだけ使えます。", "nargout can only be used inside a function."),
     }
 }
 
@@ -125,9 +127,9 @@ fn is_identifier(s: &str) -> bool {
 // error と warning の引数から、識別子と文を作る。引数が 1 つなら書式は使わない
 fn message_of(args: &[Value], name: &str) -> Result<(String, String)> {
     arity(name, args, 1, usize::MAX)?;
-    let first = text(&args[0], &format!("{name} の文"))?;
+    let first = text(&args[0], &tr!("{name} の文", "the message in {name}"))?;
     if args.len() >= 2 && is_identifier(&first) {
-        let spec = text(&args[1], &format!("{name} の文"))?;
+        let spec = text(&args[1], &tr!("{name} の文", "the message in {name}"))?;
         return Ok((first, super::strings::format(&spec, &args[2..])?));
     }
     if args.len() == 1 {
@@ -161,7 +163,7 @@ fn rethrow(_: &mut Interp, args: Vec<Value>, _: usize) -> Result<Vec<Value>> {
     arity("rethrow", &args, 1, 1)?;
     match &args[0] {
         Value::Exception(e) => Err(Error::new(e.message.clone()).with_identifier(e.identifier.clone())),
-        _ => bail!("rethrow には catch で受けたエラーの情報を渡してください。"),
+        _ => bail!("rethrow には catch で受けたエラーの情報を渡してください。", "rethrow needs an error object caught with catch."),
     }
 }
 
@@ -175,20 +177,20 @@ pub(crate) fn call_function(interp: &mut Interp, f: &Value, args: Vec<Value>, na
     match f {
         Value::Func(handle) => interp.call_handle(handle, args, nargout),
         _ if is_text(f) => {
-            let name = text(f, "関数の名前")?;
+            let name = text(f, pick("関数の名前", "the function name"))?;
             interp.call(&name, args, nargout)
         }
-        _ => bail!("関数ハンドルか関数の名前を渡してください。"),
+        _ => bail!("関数ハンドルか関数の名前を渡してください。", "Give a function handle or a function name."),
     }
 }
 
 /// 関数を呼んで、スカラーの数値を 1 つ受け取る（fzero、arrayfun など）
 pub(crate) fn call_scalar(interp: &mut Interp, f: &Value, args: Vec<Value>, what: &str) -> Result<f64> {
     let values = call_function(interp, f, args, 1)?;
-    let Some(value) = values.into_iter().next() else { bail!("{what}の関数が値を返しません。") };
+    let Some(value) = values.into_iter().next() else { bail!("{what}の関数が値を返しません。", "The function in {what} returns no value.") };
     let a = value.array()?;
     if a.numel() != 1 {
-        bail!("{what}の関数はスカラーを返すようにしてください（{} の値を返しました）。", a.size_text());
+        bail!("{what}の関数はスカラーを返すようにしてください（{} の値を返しました）。", "The function in {what} must return a scalar (it returned a {} value).", a.size_text());
     }
     Ok(a.data[0])
 }
@@ -203,13 +205,13 @@ fn func2str(_: &mut Interp, args: Vec<Value>, _: usize) -> Result<Vec<Value>> {
     arity("func2str", &args, 1, 1)?;
     match &args[0] {
         Value::Func(f) => one(Array::text(&f.text())),
-        _ => bail!("func2str には関数ハンドルを渡してください。"),
+        _ => bail!("func2str には関数ハンドルを渡してください。", "func2str needs a function handle."),
     }
 }
 
 fn str2func(interp: &mut Interp, args: Vec<Value>, _: usize) -> Result<Vec<Value>> {
     arity("str2func", &args, 1, 1)?;
-    let s = text(&args[0], "str2func の引数")?;
+    let s = text(&args[0], pick("str2func の引数", "the argument of str2func"))?;
     if s.trim_start().starts_with('@') {
         let program = parse(&s, &|_| false)?;
         if let [statement] = program.statements.as_slice()
@@ -217,7 +219,7 @@ fn str2func(interp: &mut Interp, args: Vec<Value>, _: usize) -> Result<Vec<Value
         {
             return Ok(vec![interp.eval_expr(expr)?]);
         }
-        bail!("str2func の「{s}」は無名関数として読めません。");
+        bail!("str2func の「{s}」は無名関数として読めません。", "Cannot read '{s}' in str2func as an anonymous function.");
     }
     one_value(Value::Func(Arc::new(FuncHandle::Named { name: s.trim().to_string(), source: None })))
 }
@@ -232,14 +234,14 @@ fn arrayfun(interp: &mut Interp, mut args: Vec<Value>, nargout: usize) -> Result
     if args.len() >= 4 && is_text(&args[args.len() - 2]) {
         let option = text(&args[args.len() - 2], "")?;
         if option.eq_ignore_ascii_case("UniformOutput") {
-            bail!("arrayfun の 'UniformOutput', false はセル配列を返すので使えません。");
+            bail!("arrayfun の 'UniformOutput', false はセル配列を返すので使えません。", "'UniformOutput', false in arrayfun returns a cell array, which is not supported.");
         }
     }
     let f = args.remove(0);
     let arrays: Vec<Array> = args.into_iter().map(Value::into_array).collect::<Result<_>>()?;
     let (rows, cols) = (arrays[0].rows, arrays[0].cols);
     if arrays.iter().any(|a| a.rows != rows || a.cols != cols) {
-        bail!("arrayfun に渡す配列は、すべて同じ大きさにしてください。");
+        bail!("arrayfun に渡す配列は、すべて同じ大きさにしてください。", "All arrays given to arrayfun must have the same size.");
     }
     let outputs = nargout.max(1);
     let mut results: Vec<Vec<f64>> = vec![Vec::with_capacity(rows * cols); outputs];
@@ -249,12 +251,12 @@ fn arrayfun(interp: &mut Interp, mut args: Vec<Value>, nargout: usize) -> Result
         let call_args = arrays.iter().map(|a| Array::new(a.class, 1, 1, vec![a.data[k]]).into()).collect();
         let values = call_function(interp, &f, call_args, outputs)?;
         if values.len() < outputs {
-            bail!("arrayfun の関数が、求めた数の値を返しません。");
+            bail!("arrayfun の関数が、求めた数の値を返しません。", "The function in arrayfun does not return the requested number of values.");
         }
         for (j, value) in values.into_iter().take(outputs).enumerate() {
             let a = value.array()?;
             if a.numel() != 1 {
-                bail!("arrayfun の関数はスカラーを返すようにしてください（{} の値を返しました）。", a.size_text());
+                bail!("arrayfun の関数はスカラーを返すようにしてください（{} の値を返しました）。", "The function in arrayfun must return a scalar (it returned a {} value).", a.size_text());
             }
             classes[j] = a.class;
             results[j].push(a.data[0]);
@@ -265,7 +267,7 @@ fn arrayfun(interp: &mut Interp, mut args: Vec<Value>, nargout: usize) -> Result
 
 fn isa(_: &mut Interp, args: Vec<Value>, _: usize) -> Result<Vec<Value>> {
     arity("isa", &args, 2, 2)?;
-    let name = text(&args[1], "isa の型の名前")?;
+    let name = text(&args[1], pick("isa の型の名前", "the class name in isa"))?;
     let class = args[0].class_name();
     let result = match name.as_str() {
         "numeric" | "float" => class == "double",
@@ -281,7 +283,7 @@ fn class(_: &mut Interp, args: Vec<Value>, _: usize) -> Result<Vec<Value>> {
 
 fn exist(interp: &mut Interp, args: Vec<Value>, _: usize) -> Result<Vec<Value>> {
     arity("exist", &args, 1, 2)?;
-    let name = text(&args[0], "exist の名前")?;
+    let name = text(&args[0], pick("exist の名前", "the name in exist"))?;
     one(Array::scalar(f64::from(interp.exists(&name)?)))
 }
 
@@ -390,7 +392,7 @@ fn who(interp: &mut Interp, args: Vec<Value>, _: usize) -> Result<Vec<Value>> {
     arity("who", &args, 0, 0)?;
     let names: Vec<String> = interp.var_list().into_iter().map(|(name, _)| name).collect();
     if !names.is_empty() {
-        interp.print(format!("変数:\n\n{}\n\n", names.join("  ")));
+        interp.print(tr!("変数:\n\n{}\n\n", "Your variables are:\n\n{}\n\n", names.join("  ")));
     }
     none()
 }
@@ -415,7 +417,7 @@ fn whos(interp: &mut Interp, args: Vec<Value>, _: usize) -> Result<Vec<Value>> {
         return none();
     }
     let width = vars.iter().map(|(n, _)| n.chars().count()).max().unwrap_or(4).max(4) + 2;
-    let mut s = format!("  {:<width$}{:<12}{:>10}  {}\n\n", "名前", "大きさ", "バイト", "型");
+    let mut s = format!("  {:<width$}{:<12}{:>10}  {}\n\n", pick("名前", "Name"), pick("大きさ", "Size"), pick("バイト", "Bytes"), pick("型", "Class"));
     for (name, value) in vars {
         let bytes = value_bytes(&value);
         s.push_str(&format!("  {name:<width$}{:<12}{bytes:>10}  {}\n", value.size_text(), value.class_name()));
@@ -436,7 +438,7 @@ fn format(interp: &mut Interp, args: Vec<Value>, _: usize) -> Result<Vec<Value>>
             "long" => interp.format.long = true,
             "compact" => interp.format.compact = true,
             "loose" => interp.format.compact = false,
-            _ => bail!("format の「{option}」は使えません（short、long、compact、loose）。"),
+            _ => bail!("format の「{option}」は使えません（short、long、compact、loose）。", "Unknown option '{option}' for format (short, long, compact, loose)."),
         }
     }
     none()
@@ -450,25 +452,25 @@ fn tic(interp: &mut Interp, args: Vec<Value>, _: usize) -> Result<Vec<Value>> {
 
 fn toc(interp: &mut Interp, args: Vec<Value>, nargout: usize) -> Result<Vec<Value>> {
     arity("toc", &args, 0, 0)?;
-    let Some(start) = interp.tic else { bail!("toc の前に tic を実行してください。") };
+    let Some(start) = interp.tic else { bail!("toc の前に tic を実行してください。", "Run tic before toc.") };
     let seconds = start.elapsed().as_secs_f64();
     if nargout > 0 {
         return one(Array::scalar(seconds));
     }
-    interp.print(format!("経過時間は {seconds:.6} 秒です。\n"));
+    interp.print(tr!("経過時間は {seconds:.6} 秒です。\n", "Elapsed time is {seconds:.6} seconds.\n"));
     none()
 }
 
 fn pause(interp: &mut Interp, args: Vec<Value>, _: usize) -> Result<Vec<Value>> {
     arity("pause", &args, 0, 1)?;
     let Some(arg) = args.first() else {
-        bail!("pause には秒数を指定してください（キーの入力を待つ pause はまだ使えません）。");
+        bail!("pause には秒数を指定してください（キーの入力を待つ pause はまだ使えません）。", "Give pause a number of seconds (pause without arguments, which waits for a key, is not supported yet).");
     };
     if is_text(arg) {
         // pause('on') などは受け付けるだけ
         return none();
     }
-    let seconds = number(array(&args, 0)?, "pause の秒数")?;
+    let seconds = number(array(&args, 0)?, pick("pause の秒数", "the pause duration"))?;
     // 待つ前に図を描き直す（MATLAB と同じ。アニメーションに使う）
     interp.flush_figures();
     let deadline = Instant::now() + Duration::from_secs_f64(seconds.clamp(0.0, 1e6));

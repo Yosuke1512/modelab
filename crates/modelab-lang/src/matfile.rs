@@ -12,6 +12,8 @@ use std::sync::Arc;
 use crate::control::Tf;
 use crate::error::{Result, bail};
 use crate::value::{Array, Class, Record, Value};
+use crate::lang::pick;
+use crate::tr;
 
 // データ要素の型
 const MI_INT8: u32 = 1;
@@ -180,7 +182,7 @@ impl<'a> Reader<'a> {
     }
 
     fn u32_at(&self, at: usize) -> Result<u32> {
-        let Some(b) = self.bytes.get(at..at + 4) else { bail!("MAT ファイルが途中で切れています。") };
+        let Some(b) = self.bytes.get(at..at + 4) else { bail!("MAT ファイルが途中で切れています。", "The MAT file is truncated.") };
         let b = [b[0], b[1], b[2], b[3]];
         Ok(if self.big_endian { u32::from_be_bytes(b) } else { u32::from_le_bytes(b) })
     }
@@ -195,7 +197,7 @@ impl<'a> Reader<'a> {
         if first >> 16 != 0 {
             let (data_type, len) = (first & 0xFFFF, (first >> 16) as usize);
             if len > 4 {
-                bail!("MAT ファイルの小さなデータ要素の長さが正しくありません。");
+                bail!("MAT ファイルの小さなデータ要素の長さが正しくありません。", "Invalid length of a small data element in the MAT file.");
             }
             let data = &self.bytes[self.pos + 4..self.pos + 4 + len];
             self.pos += 8;
@@ -204,7 +206,7 @@ impl<'a> Reader<'a> {
         let data_type = first;
         let len = self.u32_at(self.pos + 4)? as usize;
         let start = self.pos + 8;
-        let Some(data) = self.bytes.get(start..start + len) else { bail!("MAT ファイルが途中で切れています。") };
+        let Some(data) = self.bytes.get(start..start + len) else { bail!("MAT ファイルが途中で切れています。", "The MAT file is truncated.") };
         // 圧縮した要素は 8 バイトの境界にそろえない
         self.pos = if data_type == MI_COMPRESSED { start + len } else { start + len.next_multiple_of(8) };
         Ok(Element { data_type, data })
@@ -236,7 +238,7 @@ fn numbers(element: &Element, big_endian: bool) -> Result<Vec<f64>> {
         MI_DOUBLE => read!(f64, 8),
         MI_INT64 => read!(i64, 8),
         MI_UINT64 => read!(u64, 8),
-        other => bail!("MAT ファイルのデータ要素の型 {other} は読めません。"),
+        other => bail!("MAT ファイルのデータ要素の型 {other} は読めません。", "Cannot read data elements of type {other} in the MAT file."),
     })
 }
 
@@ -258,13 +260,13 @@ enum Parsed {
 
 fn class_name(class: u8) -> &'static str {
     match class {
-        MX_CELL => "セル配列",
-        MX_STRUCT => "構造体",
-        MX_OBJECT => "オブジェクト",
-        MX_SPARSE => "疎行列",
-        16 => "オブジェクト",
-        17 => "関数ハンドル",
-        _ => "読めない型",
+        MX_CELL => pick("セル配列", "a cell array"),
+        MX_STRUCT => pick("構造体", "a struct"),
+        MX_OBJECT => pick("オブジェクト", "an object"),
+        MX_SPARSE => pick("疎行列", "a sparse matrix"),
+        16 => pick("オブジェクト", "an object"),
+        17 => pick("関数ハンドル", "a function handle"),
+        _ => pick("読めない型", "an unsupported type"),
     }
 }
 
@@ -284,13 +286,13 @@ fn parse_matrix(data: &[u8], big_endian: bool) -> Result<Parsed> {
     }
     // 3 次元以上は、後ろの大きさがすべて 1 のときだけ読む
     if dims.len() > 2 && dims[2..].iter().any(|&d| d != 1) {
-        return Ok(Parsed::Skipped(name, "3 次元以上の配列".into()));
+        return Ok(Parsed::Skipped(name, pick("3 次元以上の配列", "an array with 3 or more dimensions").into()));
     }
     let (rows, cols) = (dims.first().copied().unwrap_or(0), dims.get(1).copied().unwrap_or(1));
     let real_element = r.element()?;
     let real = if class == MX_CHAR { decode_chars(&real_element, big_endian)? } else { numbers(&real_element, big_endian)? };
     if real.len() != rows * cols {
-        bail!("MAT ファイルの変数「{name}」の要素の数が大きさと合いません。");
+        bail!("MAT ファイルの変数「{name}」の要素の数が大きさと合いません。", "The number of elements of '{name}' in the MAT file does not match its size.");
     }
     let imag = if bits & FLAG_COMPLEX != 0 { Some(numbers(&r.element()?, big_endian)?) } else { None };
     let array_class = if class == MX_CHAR {
@@ -303,7 +305,7 @@ fn parse_matrix(data: &[u8], big_endian: bool) -> Result<Parsed> {
     let mut array = Array::new(array_class, rows, cols, real);
     if let Some(im) = imag {
         if im.len() != rows * cols {
-            bail!("MAT ファイルの変数「{name}」の虚部の要素の数が合いません。");
+            bail!("MAT ファイルの変数「{name}」の虚部の要素の数が合いません。", "The number of imaginary elements of '{name}' in the MAT file does not match.");
         }
         array.imag = Some(im);
         array = array.simplify();
@@ -314,7 +316,7 @@ fn parse_matrix(data: &[u8], big_endian: bool) -> Result<Parsed> {
 // 1×1 の構造体を読む。num・den・Ts だけを持つものは伝達関数に戻す
 fn parse_struct(r: &mut Reader, name: String, dims: &[usize], big_endian: bool) -> Result<Parsed> {
     if dims.iter().product::<usize>() != 1 {
-        return Ok(Parsed::Skipped(name, "構造体の配列".into()));
+        return Ok(Parsed::Skipped(name, pick("構造体の配列", "a struct array").into()));
     }
     let width = numbers(&r.element()?, big_endian)?.first().copied().unwrap_or(0.0) as usize;
     let names_element = r.element()?;
@@ -330,7 +332,7 @@ fn parse_struct(r: &mut Reader, name: String, dims: &[usize], big_endian: bool) 
     for field in names {
         let element = r.element()?;
         if element.data_type != MI_MATRIX {
-            bail!("MAT ファイルの構造体「{name}」のフィールド「{field}」が読めません。");
+            bail!("MAT ファイルの構造体「{name}」のフィールド「{field}」が読めません。", "Cannot read the field '{field}' of the struct '{name}' in the MAT file.");
         }
         // 空のフィールドは、中身のない行列の要素として書かれる
         let value = if element.data.is_empty() {
@@ -339,7 +341,7 @@ fn parse_struct(r: &mut Reader, name: String, dims: &[usize], big_endian: bool) 
             match parse_matrix(element.data, big_endian)? {
                 Parsed::Variable(_, v) => v,
                 Parsed::Skipped(_, reason) => {
-                    return Ok(Parsed::Skipped(name, format!("{reason}を含む構造体")));
+                    return Ok(Parsed::Skipped(name, tr!("{reason}を含む構造体", "a struct containing {reason}")));
                 }
             }
         };
@@ -381,7 +383,7 @@ fn parse_elements(bytes: &[u8], big_endian: bool, contents: &mut MatContents) ->
                 let mut inflated = Vec::new();
                 flate2::read::ZlibDecoder::new(element.data)
                     .read_to_end(&mut inflated)
-                    .or_else(|e| bail!("MAT ファイルの圧縮されたデータを読めません: {e}"))?;
+                    .or_else(|e| bail!("MAT ファイルの圧縮されたデータを読めません: {e}", "Cannot read the compressed data in the MAT file: {e}"))?;
                 parse_elements(&inflated, big_endian, contents)?;
             }
             // ほかの要素は読み飛ばす
@@ -394,16 +396,16 @@ fn parse_elements(bytes: &[u8], big_endian: bool, contents: &mut MatContents) ->
 /// MAT ファイルの中身を読む
 pub fn read(bytes: &[u8]) -> Result<MatContents> {
     if bytes.len() < HEADER_LEN {
-        bail!("MAT ファイルではないか、壊れています。");
+        bail!("MAT ファイルではないか、壊れています。", "Not a MAT file, or the file is corrupt.");
     }
     let text = String::from_utf8_lossy(&bytes[..116]);
     if text.starts_with("MATLAB 7.3") {
-        bail!("v7.3（HDF5）の MAT ファイルはまだ読めません。MATLAB で save(…, '-v7') として保存し直してください。");
+        bail!("v7.3（HDF5）の MAT ファイルはまだ読めません。MATLAB で save(…, '-v7') として保存し直してください。", "v7.3 (HDF5) MAT files are not supported yet. Save the file again in MATLAB with save(…, '-v7').");
     }
     let big_endian = match &bytes[126..128] {
         b"IM" => false,
         b"MI" => true,
-        _ => bail!("MAT ファイルではないか、v4 の古い形式です（v5 以降の形式だけ読めます）。"),
+        _ => bail!("MAT ファイルではないか、v4 の古い形式です（v5 以降の形式だけ読めます）。", "Not a MAT file, or an old v4 file (only v5 and later can be read)."),
     };
     let mut contents = MatContents::default();
     parse_elements(&bytes[HEADER_LEN..], big_endian, &mut contents)?;

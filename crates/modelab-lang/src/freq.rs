@@ -71,7 +71,7 @@ pub fn grid(g: &Tf, (wmin, wmax): (f64, f64), per_decade: f64) -> Vec<f64> {
 /// 周波数を確かめる（正の有限の数）
 pub fn check_frequencies(w: &[f64]) -> Result<()> {
     if w.iter().any(|x| !x.is_finite() || *x < 0.0) {
-        bail!("周波数は 0 以上の有限の数にしてください。");
+        bail!("周波数は 0 以上の有限の数にしてください。", "Frequencies must be finite and nonnegative.");
     }
     Ok(())
 }

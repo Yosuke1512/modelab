@@ -98,7 +98,7 @@ impl Error {
     }
 
     pub fn interrupted() -> Self {
-        let mut error = Self::new("中断しました。");
+        let mut error = Self::new(crate::lang::pick("中断しました。", "Interrupted."));
         error.interrupted = true;
         error
     }
@@ -118,10 +118,10 @@ impl std::error::Error for Error {}
 
 pub type Result<T> = std::result::Result<T, Error>;
 
-/// エラーを返して関数を抜ける
+/// エラーを返して関数を抜ける。文は日本語と英語を並べて書く（bail!("「{name}」がありません。", "'{name}' does not exist.")。tr! と同じ）
 macro_rules! bail {
-    ($($arg:tt)*) => {
-        return Err($crate::error::Error::new(format!($($arg)*)))
+    ($($arg:tt)+) => {
+        return Err($crate::error::Error::new($crate::tr!($($arg)+)))
     };
 }
 

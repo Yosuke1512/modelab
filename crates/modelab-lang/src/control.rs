@@ -6,6 +6,8 @@ use crate::display::fmt_g;
 use crate::error::{Result, bail};
 use crate::polynomial as poly;
 use crate::value::{Array, C64, Value};
+use crate::tr;
+use crate::lang::pick;
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Tf {
@@ -29,15 +31,15 @@ const ZERO: C64 = C64::new(0.0, 0.0);
 impl Tf {
     pub fn new(num: Vec<f64>, den: Vec<f64>, ts: Option<f64>) -> Result<Self> {
         if num.iter().chain(&den).any(|c| !c.is_finite()) {
-            bail!("伝達関数の係数に Inf や NaN は使えません。");
+            bail!("伝達関数の係数に Inf や NaN は使えません。", "Transfer function coefficients cannot be Inf or NaN.");
         }
         if poly::is_zero(&den) {
-            bail!("伝達関数の分母が 0 です。");
+            bail!("伝達関数の分母が 0 です。", "The denominator of the transfer function is 0.");
         }
         if let Some(t) = ts
             && !(t > 0.0 && t.is_finite())
         {
-            bail!("サンプル時間は正の数にしてください（{}）。", fmt_g(t, 5));
+            bail!("サンプル時間は正の数にしてください（{}）。", "The sample time must be positive ({}).", fmt_g(t, 5));
         }
         let num = if num.is_empty() { vec![0.0] } else { poly::trim(&num) };
         Ok(Self { num, den: poly::trim(&den), ts })
@@ -61,8 +63,8 @@ impl Tf {
         match (self.ts, other.ts) {
             (None, None) => Ok(None),
             (Some(a), Some(b)) if a == b => Ok(Some(a)),
-            (Some(a), Some(b)) => bail!("サンプル時間の違う伝達関数は組み合わせられません（{} と {}）。", fmt_g(a, 5), fmt_g(b, 5)),
-            _ => bail!("連続時間と離散時間の伝達関数は組み合わせられません。"),
+            (Some(a), Some(b)) => bail!("サンプル時間の違う伝達関数は組み合わせられません（{} と {}）。", "Cannot combine transfer functions with different sample times ({} and {}).", fmt_g(a, 5), fmt_g(b, 5)),
+            _ => bail!("連続時間と離散時間の伝達関数は組み合わせられません。", "Cannot combine continuous-time and discrete-time transfer functions."),
         }
     }
 
@@ -92,7 +94,7 @@ impl Tf {
     pub fn div(&self, other: &Tf) -> Result<Tf> {
         let ts = self.common_ts(other)?;
         if poly::is_zero(&other.num) {
-            bail!("伝達関数を 0 で割ることはできません。");
+            bail!("伝達関数を 0 で割ることはできません。", "Cannot divide a transfer function by 0.");
         }
         Tf::new(poly::multiply(&self.num, &other.den), poly::multiply(&self.den, &other.num), ts)
     }
@@ -201,9 +203,9 @@ impl Tf {
         }
         s.push('\n');
         match self.ts {
-            None if self.den == [1.0] && self.num.len() == 1 => s.push_str("静的なゲイン\n"),
-            None => s.push_str("連続時間の伝達関数\n"),
-            Some(t) => s.push_str(&format!("サンプル時間: {} 秒\n離散時間の伝達関数\n", fmt_g(t, 5))),
+            None if self.den == [1.0] && self.num.len() == 1 => s.push_str(pick("静的なゲイン\n", "Static gain.\n")),
+            None => s.push_str(pick("連続時間の伝達関数\n", "Continuous-time transfer function.\n")),
+            Some(t) => s.push_str(&tr!("サンプル時間: {} 秒\n離散時間の伝達関数\n", "Sample time: {} seconds\nDiscrete-time transfer function.\n", fmt_g(t, 5))),
         }
         s
     }
@@ -321,11 +323,11 @@ pub fn tf2ss(num: &[f64], den: &[f64]) -> Result<StateSpace> {
     let den = poly::trim(den);
     let num = poly::trim(num);
     if poly::is_zero(&den) {
-        bail!("分母が 0 です。");
+        bail!("分母が 0 です。", "The denominator is 0.");
     }
     let n = den.len() - 1;
     if !poly::is_zero(&num) && num.len() > den.len() {
-        bail!("分子の次数が分母より高い（プロパーでない）伝達関数は、状態空間にできません。");
+        bail!("分子の次数が分母より高い（プロパーでない）伝達関数は、状態空間にできません。", "An improper transfer function (numerator degree higher than the denominator) has no state-space form.");
     }
     let a0 = den[0];
     let den: Vec<f64> = den.iter().map(|c| c / a0).collect();
@@ -380,10 +382,10 @@ fn as_tf(value: &Value, ts: Option<f64>) -> Result<Tf> {
         Value::Tf(tf) => Ok((**tf).clone()),
         Value::Array(a) if a.is_scalar() && !a.is_complex() => Ok(Tf::gain(a.data[0], ts)),
         Value::Array(a) if a.is_scalar() => {
-            bail!("伝達関数と複素数は組み合わせられません（係数は実数だけです）。")
+            bail!("伝達関数と複素数は組み合わせられません（係数は実数だけです）。", "Cannot combine a transfer function with a complex number (coefficients must be real).")
         }
-        Value::Array(a) => bail!("伝達関数と {} の行列は組み合わせられません（スカラーの数値か伝達関数にしてください）。", a.size_text()),
-        other => bail!("伝達関数と {} は組み合わせられません。", other.class_name()),
+        Value::Array(a) => bail!("伝達関数と {} の行列は組み合わせられません（スカラーの数値か伝達関数にしてください）。", "Cannot combine a transfer function with a {} matrix (use a scalar or a transfer function).", a.size_text()),
+        other => bail!("伝達関数と {} は組み合わせられません。", "Cannot combine a transfer function with {}.", other.class_name()),
     }
 }
 
@@ -397,7 +399,7 @@ pub fn binary(op: BinOp, a: &Value, b: &Value) -> Result<Value> {
         let base = as_tf(a, ts)?;
         let exponent = match b {
             Value::Array(e) if e.is_scalar() && e.data[0].fract() == 0.0 && e.data[0].abs() <= 64.0 => e.data[0] as i32,
-            _ => bail!("伝達関数の累乗は、整数の指数（-64〜64）だけ使えます。"),
+            _ => bail!("伝達関数の累乗は、整数の指数（-64〜64）だけ使えます。", "A transfer function can only be raised to an integer power (-64 to 64)."),
         };
         return Ok(base.powi(exponent)?.into());
     }
@@ -408,7 +410,7 @@ pub fn binary(op: BinOp, a: &Value, b: &Value) -> Result<Value> {
         BinOp::Mul | BinOp::ElemMul => x.mul(&y)?,
         BinOp::Div | BinOp::ElemDiv => x.div(&y)?,
         BinOp::LeftDiv | BinOp::ElemLeftDiv => y.div(&x)?,
-        other => bail!("伝達関数に「{}」は使えません。", other.symbol()),
+        other => bail!("伝達関数に「{}」は使えません。", "The operator '{}' cannot be used with transfer functions.", other.symbol()),
     };
     Ok(result.into())
 }

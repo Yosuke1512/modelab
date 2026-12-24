@@ -6,6 +6,8 @@ use super::{Builtin, arity, none, one, text, texts};
 use crate::error::{Result, bail};
 use crate::interp::Interp;
 use crate::value::{Array, Value};
+use crate::lang::pick;
+use crate::tr;
 
 pub(super) const TABLE: &[(&str, Builtin)] = &[
     ("cd", cd),
@@ -51,7 +53,7 @@ fn strip_verbatim(path: PathBuf) -> PathBuf {
 fn cd(interp: &mut Interp, args: Vec<Value>, nargout: usize) -> Result<Vec<Value>> {
     arity("cd", &args, 0, 1)?;
     if let Some(arg) = args.first() {
-        let dir = normalize(&resolve_path(interp, &text(arg, "cd のフォルダ")?));
+        let dir = normalize(&resolve_path(interp, &text(arg, pick("cd のフォルダ", "the folder in cd"))?));
         interp.set_cwd(dir)?;
     } else if nargout == 0 {
         let cwd = interp.cwd.display().to_string();
@@ -73,10 +75,10 @@ fn pwd(interp: &mut Interp, args: Vec<Value>, _: usize) -> Result<Vec<Value>> {
 fn ls(interp: &mut Interp, args: Vec<Value>, _: usize) -> Result<Vec<Value>> {
     arity("ls", &args, 0, 1)?;
     let dir = match args.first() {
-        Some(arg) => resolve_path(interp, &text(arg, "ls のフォルダ")?),
+        Some(arg) => resolve_path(interp, &text(arg, pick("ls のフォルダ", "the folder in ls"))?),
         None => interp.cwd.clone(),
     };
-    let entries = std::fs::read_dir(&dir).or_else(|e| bail!("フォルダ「{}」を読めません: {e}", dir.display()))?;
+    let entries = std::fs::read_dir(&dir).or_else(|e| bail!("フォルダ「{}」を読めません: {e}", "Cannot read the folder '{}': {e}", dir.display()))?;
     let mut names: Vec<String> = entries
         .filter_map(|entry| entry.ok())
         .map(|entry| {
@@ -100,7 +102,7 @@ fn addpath(interp: &mut Interp, args: Vec<Value>, _: usize) -> Result<Vec<Value>
         }
         let dir = normalize(&resolve_path(interp, &dir));
         if !dir.is_dir() {
-            interp.warn(format!("フォルダ「{}」がありません。", dir.display()));
+            interp.warn(tr!("フォルダ「{}」がありません。", "The folder '{}' does not exist.", dir.display()));
             continue;
         }
         interp.search_path.retain(|p| p != &dir);
@@ -125,7 +127,7 @@ fn path(interp: &mut Interp, args: Vec<Value>, nargout: usize) -> Result<Vec<Val
         let separator = if cfg!(windows) { ";" } else { ":" };
         return one(Array::text(&dirs.join(separator)));
     }
-    let mut s = String::from("検索パス（現在のフォルダの次に探す）:\n\n");
+    let mut s = tr!("検索パス（現在のフォルダの次に探す）:\n\n", "Search path (searched after the current folder):\n\n");
     for dir in &dirs {
         s.push_str(&format!("  {dir}\n"));
     }
@@ -136,7 +138,7 @@ fn path(interp: &mut Interp, args: Vec<Value>, nargout: usize) -> Result<Vec<Val
 
 fn run(interp: &mut Interp, args: Vec<Value>, _: usize) -> Result<Vec<Value>> {
     arity("run", &args, 1, 1)?;
-    let file = text(&args[0], "run のファイル")?;
+    let file = text(&args[0], pick("run のファイル", "the file in run"))?;
     let path = resolve_path(interp, &file);
     interp.run_file(&path)?;
     none()
@@ -150,7 +152,7 @@ fn openable(path: &Path) -> bool {
 // open file: スクリプト（.m）はエディタ、図（.mld、loop-canvas の .json）は図のエディタで開く。拡張子を省くと .m、.mld の順に探す
 fn open(interp: &mut Interp, args: Vec<Value>, _: usize) -> Result<Vec<Value>> {
     arity("open", &args, 1, 1)?;
-    let name = text(&args[0], "open のファイル")?;
+    let name = text(&args[0], pick("open のファイル", "the file in open"))?;
     let mut path = resolve_path(interp, &name);
     if !path.exists()
         && path.extension().is_none()
@@ -159,10 +161,10 @@ fn open(interp: &mut Interp, args: Vec<Value>, _: usize) -> Result<Vec<Value>> {
         path = found;
     }
     if !path.is_file() {
-        bail!("ファイル「{}」がありません。", path.display());
+        bail!("ファイル「{}」がありません。", "The file '{}' does not exist.", path.display());
     }
     if !openable(&path) {
-        bail!("open で開けるのは、スクリプト（.m）と図（.mld）です（{}）。", path.display());
+        bail!("open で開けるのは、スクリプト（.m）と図（.mld）です（{}）。", "open can open scripts (.m) and diagrams (.mld) ({}).", path.display());
     }
     interp.open_requests.push(normalize(&path));
     none()
@@ -171,18 +173,18 @@ fn open(interp: &mut Interp, args: Vec<Value>, _: usize) -> Result<Vec<Value>> {
 // edit file: スクリプトをエディタで開く（拡張子を省くと .m）。なければ空のファイルを作る
 fn edit(interp: &mut Interp, args: Vec<Value>, _: usize) -> Result<Vec<Value>> {
     arity("edit", &args, 1, 1)?;
-    let name = text(&args[0], "edit のファイル")?;
+    let name = text(&args[0], pick("edit のファイル", "the file in edit"))?;
     let mut path = resolve_path(interp, &name);
     if path.extension().is_none() {
         path = path.with_extension("m");
     }
     if !openable(&path) {
-        bail!("edit で開けるのは、スクリプト（.m）と図（.mld）です（{}）。", path.display());
+        bail!("edit で開けるのは、スクリプト（.m）と図（.mld）です（{}）。", "edit can open scripts (.m) and diagrams (.mld) ({}).", path.display());
     }
     if !path.exists()
         && let Err(e) = std::fs::write(&path, "")
     {
-        bail!("ファイル「{}」を作れません（{e}）。", path.display());
+        bail!("ファイル「{}」を作れません（{e}）。", "Cannot create the file '{}' ({e}).", path.display());
     }
     interp.open_requests.push(normalize(&path));
     none()

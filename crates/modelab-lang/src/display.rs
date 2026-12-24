@@ -1,6 +1,7 @@
 // 値の表示。MATLAB の format short / long、loose / compact に合わせる。
 
 use crate::value::{Array, Class, Record, Value};
+use crate::tr;
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Format {
@@ -256,7 +257,7 @@ pub fn preview(value: &Value) -> String {
         Value::Func(f) => return f.text(),
         Value::Exception(e) => return e.message.clone(),
         Value::Tf(tf) => return tf.compact(),
-        Value::Record(r) => return format!("1×1 struct（{} 個のフィールド）", r.fields.len()),
+        Value::Record(r) => return tr!("1×1 struct（{} 個のフィールド）", "1×1 struct with {} fields", r.fields.len()),
     };
     if a.class == Class::Char && a.rows <= 1 {
         return format!("'{}'", if a.rows == 1 { a.row_text(0) } else { String::new() });
@@ -280,7 +281,7 @@ pub fn preview(value: &Value) -> String {
             (0..a.rows).map(|r| (0..a.cols).map(|c| cell(c * a.rows + r)).collect::<Vec<_>>().join(",")).collect();
         return format!("[{}]", rows.join(";"));
     }
-    let complex = if a.is_complex() { "（複素数）" } else { "" };
+    let complex = if a.is_complex() { crate::lang::pick("（複素数）", " (complex)") } else { "" };
     format!("{} {}{complex}", a.size_text(), a.class.name())
 }
 

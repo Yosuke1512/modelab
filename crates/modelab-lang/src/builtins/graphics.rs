@@ -6,6 +6,8 @@ use crate::error::{Result, bail};
 use crate::figure::{Axes, FigureEvent, LineStyle, Scale, SeriesKind, parse_style, series_of};
 use crate::interp::Interp;
 use crate::value::{Array, Value};
+use crate::lang::pick;
+use crate::tr;
 
 pub(super) const TABLE: &[(&str, Builtin)] = &[
     ("plot", plot),
@@ -42,13 +44,13 @@ fn with_axes<T>(interp: &mut Interp, f: impl FnOnce(&mut Axes) -> Result<T>) -> 
 
 fn draw(interp: &mut Interp, name: &str, args: Vec<Value>, kind: SeriesKind, scales: (Scale, Scale)) -> Result<Vec<Value>> {
     if args.is_empty() {
-        bail!("{name} にはデータを渡してください（{name}(y)、{name}(x, y) など）。");
+        bail!("{name} にはデータを渡してください（{name}(y)、{name}(x, y) など）。", "{name} needs data ({name}(y), {name}(x, y) and so on).");
     }
     let mut series = Vec::new();
     let mut i = 0;
     while i < args.len() {
         if is_text(&args[i]) {
-            bail!("{name} の {} 番目の引数は数値にしてください。", i + 1);
+            bail!("{name} の {} 番目の引数は数値にしてください。", "Argument {} of {name} must be numeric.", i + 1);
         }
         let (x, y) = if args.get(i + 1).is_some_and(|a| !is_text(a)) {
             i += 2;
@@ -58,12 +60,12 @@ fn draw(interp: &mut Interp, name: &str, args: Vec<Value>, kind: SeriesKind, sca
             (None, args[i - 1].array()?)
         };
         if x.is_some_and(|x| x.is_complex()) || y.is_complex() {
-            bail!("{name} に複素数は渡せません。real と imag で分けるか、plot(real(z), imag(z)) のように描いてください。");
+            bail!("{name} に複素数は渡せません。real と imag で分けるか、plot(real(z), imag(z)) のように描いてください。", "{name} does not accept complex numbers. Split them with real and imag, or plot as plot(real(z), imag(z)).");
         }
         let style = match args.get(i) {
             Some(s) if is_text(s) => {
                 i += 1;
-                parse_style(&text(s, "線の書式")?)?
+                parse_style(&text(s, pick("線の書式", "the line style"))?)?
             }
             _ => LineStyle::default(),
         };
@@ -108,9 +110,9 @@ fn stairs(interp: &mut Interp, args: Vec<Value>, _: usize) -> Result<Vec<Value>>
 }
 
 fn figure_number(value: &Value) -> Result<u32> {
-    let n = count(value.array()?, "図の番号")?;
+    let n = count(value.array()?, pick("図の番号", "the figure number"))?;
     if n == 0 || n > u32::MAX as usize {
-        bail!("図の番号は 1 以上の整数にしてください。");
+        bail!("図の番号は 1 以上の整数にしてください。", "The figure number must be a positive integer.");
     }
     Ok(n as u32)
 }
@@ -145,14 +147,14 @@ fn subplot(interp: &mut Interp, args: Vec<Value>, _: usize) -> Result<Vec<Value>
     arity("subplot", &args, 1, 3)?;
     let (rows, cols, position) = match args.as_slice() {
         [mnp] => {
-            let v = count(mnp.array()?, "subplot の位置")?;
+            let v = count(mnp.array()?, pick("subplot の位置", "the subplot position"))?;
             if !(111..=999).contains(&v) {
-                bail!("subplot(mnp) の mnp は 3 桁の数にしてください（subplot(211) など）。");
+                bail!("subplot(mnp) の mnp は 3 桁の数にしてください（subplot(211) など）。", "mnp in subplot(mnp) must be a 3-digit number (such as subplot(211)).");
             }
             (v / 100, v / 10 % 10, v % 10)
         }
-        [m, n, p] => (count(m.array()?, "subplot の行の数")?, count(n.array()?, "subplot の列の数")?, count(p.array()?, "subplot の位置")?),
-        _ => bail!("subplot は subplot(m, n, p) の形で使ってください。"),
+        [m, n, p] => (count(m.array()?, pick("subplot の行の数", "the number of rows in subplot"))?, count(n.array()?, pick("subplot の列の数", "the number of columns in subplot"))?, count(p.array()?, pick("subplot の位置", "the subplot position"))?),
+        _ => bail!("subplot は subplot(m, n, p) の形で使ってください。", "Use subplot as subplot(m, n, p)."),
     };
     let figure = interp.figures.current();
     figure.subplot(rows, cols, position)?;
@@ -168,7 +170,7 @@ fn hold(interp: &mut Interp, args: Vec<Value>, _: usize) -> Result<Vec<Value>> {
             None => !axes.hold,
             Some("on" | "all") => true,
             Some("off") => false,
-            Some(other) => bail!("hold の「{other}」は使えません（on か off）。"),
+            Some(other) => bail!("hold の「{other}」は使えません（on か off）。", "Unknown option '{other}' for hold (on or off)."),
         };
         Ok(())
     })?;
@@ -178,7 +180,7 @@ fn hold(interp: &mut Interp, args: Vec<Value>, _: usize) -> Result<Vec<Value>> {
 // title('…')、xlabel('…')、ylabel('…')。後ろの 'FontSize' などの組は無視する
 fn set_label(interp: &mut Interp, name: &str, args: &[Value], set: fn(&mut Axes, String)) -> Result<Vec<Value>> {
     arity(name, args, 1, usize::MAX)?;
-    let label = text(&args[0], &format!("「{name}」の文字"))?;
+    let label = text(&args[0], &tr!("「{name}」の文字", "the text in '{name}'"))?;
     with_axes(interp, |axes| {
         set(axes, label);
         Ok(())
@@ -235,7 +237,7 @@ fn grid(interp: &mut Interp, args: Vec<Value>, _: usize) -> Result<Vec<Value>> {
             None => !axes.grid,
             Some("on" | "minor") => true,
             Some("off") => false,
-            Some(other) => bail!("grid の「{other}」は使えません（on か off）。"),
+            Some(other) => bail!("grid の「{other}」は使えません（on か off）。", "Unknown option '{other}' for grid (on or off)."),
         };
         Ok(())
     })?;
@@ -246,7 +248,7 @@ fn limits(value: &Value, what: &str) -> Result<[f64; 2]> {
     let a = value.array()?;
     // NaN を含むときも、範囲として認めない
     if a.numel() != 2 || a.data[0].partial_cmp(&a.data[1]) != Some(std::cmp::Ordering::Less) {
-        bail!("{what}は [小さい値 大きい値] の形にしてください。");
+        bail!("{what}は [小さい値 大きい値] の形にしてください。", "{what} must be of the form [min max].");
     }
     Ok([a.data[0], a.data[1]])
 }
@@ -264,10 +266,10 @@ fn axis(interp: &mut Interp, args: Vec<Value>, _: usize) -> Result<Vec<Value>> {
     if !is_text(&args[0]) {
         let a = array(&args, 0)?;
         if a.numel() != 4 {
-            bail!("axis の範囲は [xmin xmax ymin ymax] の形にしてください。");
+            bail!("axis の範囲は [xmin xmax ymin ymax] の形にしてください。", "The axis limits must be of the form [xmin xmax ymin ymax].");
         }
-        let x = limits(&Array::row(a.data[..2].to_vec()).into(), "axis の x の範囲")?;
-        let y = limits(&Array::row(a.data[2..].to_vec()).into(), "axis の y の範囲")?;
+        let x = limits(&Array::row(a.data[..2].to_vec()).into(), pick("axis の x の範囲", "The x limits in axis"))?;
+        let y = limits(&Array::row(a.data[2..].to_vec()).into(), pick("axis の y の範囲", "The y limits in axis"))?;
         with_axes(interp, |axes| {
             axes.xlim = Some(x);
             axes.ylim = Some(y);
@@ -296,8 +298,8 @@ fn axis(interp: &mut Interp, args: Vec<Value>, _: usize) -> Result<Vec<Value>> {
                 axes.ylim = data_range(axes, true);
                 Ok(())
             })?,
-            "on" | "square" | "image" | "off" => interp.warn(format!("axis {option} はまだ使えません。")),
-            other => bail!("axis の「{other}」は使えません（[xmin xmax ymin ymax]、auto、tight、equal、normal）。"),
+            "on" | "square" | "image" | "off" => interp.warn(tr!("axis {option} はまだ使えません。", "axis {option} is not supported yet.")),
+            other => bail!("axis の「{other}」は使えません（[xmin xmax ymin ymax]、auto、tight、equal、normal）。", "Unknown option '{other}' for axis ([xmin xmax ymin ymax], auto, tight, equal, normal)."),
         }
     }
     none()
@@ -315,10 +317,10 @@ fn set_limits(interp: &mut Interp, name: &str, args: &[Value], y: bool) -> Resul
     let range = if is_text(arg) {
         match text(arg, "")?.as_str() {
             "auto" => None,
-            other => bail!("{name} の「{other}」は使えません（[小さい値 大きい値] か 'auto'）。"),
+            other => bail!("{name} の「{other}」は使えません（[小さい値 大きい値] か 'auto'）。", "Unknown option '{other}' for {name} ([min max] or 'auto')."),
         }
     } else {
-        Some(limits(arg, &format!("{name} の範囲"))?)
+        Some(limits(arg, &tr!("{name} の範囲", "The limits in {name}"))?)
     };
     with_axes(interp, |axes| {
         if y {

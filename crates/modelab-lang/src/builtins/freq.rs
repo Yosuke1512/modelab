@@ -12,6 +12,8 @@ use crate::figure::{Axes, Figure, FigureEvent, LineStyle, Scale, Series, SeriesK
 use crate::freq::{self, BODE_POINTS_PER_DECADE, NYQUIST_POINTS_PER_DECADE};
 use crate::interp::Interp;
 use crate::value::{Array, C64, Record, Value};
+use crate::lang::pick;
+use crate::tr;
 
 pub(super) const TABLE: &[(&str, Builtin)] = &[
     ("freqresp", freqresp),
@@ -40,7 +42,7 @@ pub(crate) fn systems(name: &str, args: &[Value]) -> Result<(Vec<System>, Option
                 let style = match args.get(i + 1) {
                     Some(s) if is_text(s) => {
                         i += 1;
-                        parse_style(&text(s, "線の書式")?)?
+                        parse_style(&text(s, pick("線の書式", "the line style"))?)?
                     }
                     _ => LineStyle::default(),
                 };
@@ -48,17 +50,17 @@ pub(crate) fn systems(name: &str, args: &[Value]) -> Result<(Vec<System>, Option
             }
             Value::Array(a) if i == args.len() - 1 && !out.is_empty() && !is_text(&args[i]) => {
                 if a.is_complex() || !(a.is_vector() || a.is_scalar()) {
-                    bail!("{name} の最後の引数は実数のベクトルにしてください（{}）。", a.size_text());
+                    bail!("{name} の最後の引数は実数のベクトルにしてください（{}）。", "The last argument of {name} must be a real vector ({}).", a.size_text());
                 }
                 extra = Some(a.data.clone());
             }
-            other if is_text(other) => bail!("{name} の {} 番目の引数「{}」は、伝達関数の後ろに置いてください。", i + 1, text(other, "")?),
-            other => bail!("{name} の {} 番目の引数は伝達関数にしてください（{} が渡されました）。", i + 1, other.class_name()),
+            other if is_text(other) => bail!("{name} の {} 番目の引数「{}」は、伝達関数の後ろに置いてください。", "Put argument {} ('{}') of {name} after a transfer function.", i + 1, text(other, "")?),
+            other => bail!("{name} の {} 番目の引数は伝達関数にしてください（{} が渡されました）。", "Argument {} of {name} must be a transfer function (got {}).", i + 1, other.class_name()),
         }
         i += 1;
     }
     if out.is_empty() {
-        bail!("{name} には伝達関数を渡してください。");
+        bail!("{name} には伝達関数を渡してください。", "{name} needs a transfer function.");
     }
     Ok((out, extra))
 }
@@ -66,7 +68,7 @@ pub(crate) fn systems(name: &str, args: &[Value]) -> Result<(Vec<System>, Option
 /// 値を返すときは、系を 1 つだけにする
 pub(crate) fn single<'a>(name: &str, systems: &'a [System]) -> Result<&'a Tf> {
     if systems.len() != 1 {
-        bail!("{name} で値を受け取るときは、伝達関数を 1 つだけ渡してください。");
+        bail!("{name} で値を受け取るときは、伝達関数を 1 つだけ渡してください。", "To get values from {name}, give only one transfer function.");
     }
     Ok(&systems[0].tf)
 }
@@ -108,13 +110,14 @@ fn freqresp(_: &mut Interp, args: Vec<Value>, _: usize) -> Result<Vec<Value>> {
 // evalfr(G, x): x（複素数でよい）での値
 fn evalfr(_: &mut Interp, args: Vec<Value>, _: usize) -> Result<Vec<Value>> {
     arity("evalfr", &args, 2, 2)?;
-    let Value::Tf(g) = &args[0] else { bail!("evalfr の 1 番目の引数は伝達関数にしてください。") };
+    let Value::Tf(g) = &args[0] else { bail!("evalfr の 1 番目の引数は伝達関数にしてください。", "The 1st argument of evalfr must be a transfer function.") };
     let x = args[1].array()?;
     one(Array::from_complex(x.rows, x.cols, x.complex_values().into_iter().map(|z| g.eval(z))))
 }
 
-const MAGNITUDE_LABEL: &str = "ゲイン (dB)";
-const PHASE_LABEL: &str = "位相 (deg)";
+// ボード線図の縦軸の名前（[日本語, 英語]。描いたあとに言語を切り替えても、ボード線図の図だと分かるように両方を見る）
+const MAGNITUDE_LABEL: [&str; 2] = ["ゲイン (dB)", "Magnitude (dB)"];
+const PHASE_LABEL: [&str; 2] = ["位相 (deg)", "Phase (deg)"];
 
 /// 1 つの軸に描く図（ナイキスト線図・時間応答・極と零点）の軸を用意する。今の軸に描き（subplot の中でもよい）、
 /// hold off なら軸を描き直す。ボード線図の図（2×1）の上に描くときは、図全体を描き直す。戻り値は、hold on で線を足すか
@@ -122,8 +125,8 @@ pub(crate) fn prepare_axes(figure: &mut Figure) -> bool {
     let bode = figure.rows == 2
         && figure.cols == 1
         && figure.axes.len() == 2
-        && figure.axes[0].ylabel == MAGNITUDE_LABEL
-        && figure.axes[1].ylabel == PHASE_LABEL;
+        && MAGNITUDE_LABEL.contains(&figure.axes[0].ylabel.as_str())
+        && PHASE_LABEL.contains(&figure.axes[1].ylabel.as_str());
     let keep = figure.current_axes().hold;
     if !keep {
         if bode {
@@ -191,10 +194,10 @@ fn draw_bode(interp: &mut Interp, curves: Vec<BodeCurve>, title: String, marks: 
             axes.ytick_degrees = position == 2;
             if position == 1 {
                 axes.title = title.clone();
-                axes.ylabel = MAGNITUDE_LABEL.into();
+                axes.ylabel = pick(MAGNITUDE_LABEL[0], MAGNITUDE_LABEL[1]).into();
             } else {
-                axes.ylabel = PHASE_LABEL.into();
-                axes.xlabel = "周波数 (rad/s)".into();
+                axes.ylabel = pick(PHASE_LABEL[0], PHASE_LABEL[1]).into();
+                axes.xlabel = pick("周波数 (rad/s)", "Frequency (rad/s)").into();
             }
         }
         for c in &curves {
@@ -231,7 +234,7 @@ fn bode(interp: &mut Interp, args: Vec<Value>, nargout: usize) -> Result<Vec<Val
         return Ok(vec![column(curve.values.iter().map(|v| v.norm()).collect()).into(), column(curve.phase).into(), column(curve.w).into()]);
     }
     let curves = bode_curves(&systems, &w)?;
-    draw_bode(interp, curves, "ボード線図".into(), None)?;
+    draw_bode(interp, curves, pick("ボード線図", "Bode Diagram").into(), None)?;
     none()
 }
 
@@ -261,9 +264,9 @@ fn nyquist(interp: &mut Interp, args: Vec<Value>, nargout: usize) -> Result<Vec<
     let keep = prepare_axes(figure);
     let axes = figure.current_axes_mut();
     if !keep {
-        axes.title = "ナイキスト線図".into();
-        axes.xlabel = "実軸".into();
-        axes.ylabel = "虚軸".into();
+        axes.title = pick("ナイキスト線図", "Nyquist Diagram").into();
+        axes.xlabel = pick("実軸", "Real Axis").into();
+        axes.ylabel = pick("虚軸", "Imaginary Axis").into();
         axes.grid = true;
         axes.equal = true;
     }
@@ -295,12 +298,12 @@ fn nyquist(interp: &mut Interp, args: Vec<Value>, nargout: usize) -> Result<Vec<
 
 fn margin_text(gm: (f64, f64), pm: (f64, f64)) -> String {
     let gain = if gm.0.is_finite() {
-        format!("Gm = {} dB（{} rad/s）", fmt_g(20.0 * gm.0.log10(), 3), fmt_g(gm.1, 3))
+        tr!("Gm = {} dB（{} rad/s）", "Gm = {} dB (at {} rad/s)", fmt_g(20.0 * gm.0.log10(), 3), fmt_g(gm.1, 3))
     } else {
         "Gm = Inf".into()
     };
-    let phase = if pm.0.is_finite() { format!("Pm = {}°（{} rad/s）", fmt_g(pm.0, 3), fmt_g(pm.1, 3)) } else { "Pm = Inf".into() };
-    format!("{gain}、{phase}")
+    let phase = if pm.0.is_finite() { tr!("Pm = {}°（{} rad/s）", "Pm = {}° (at {} rad/s)", fmt_g(pm.0, 3), fmt_g(pm.1, 3)) } else { "Pm = Inf".into() };
+    tr!("{gain}、{phase}", "{gain}, {phase}")
 }
 
 // [Gm, Pm, Wcg, Wcp] = margin(G)（Gm は比、Pm は度）。戻り値を受けなければ、余裕を書き込んだボード線図を描く
@@ -345,7 +348,7 @@ fn bandwidth(_: &mut Interp, args: Vec<Value>, _: usize) -> Result<Vec<Value>> {
     let drop = match drop.as_deref() {
         None => -3.0,
         Some([d]) if *d < 0.0 => *d,
-        _ => bail!("bandwidth の dbdrop は負のスカラーにしてください（既定は -3）。"),
+        _ => bail!("bandwidth の dbdrop は負のスカラーにしてください（既定は -3）。", "dbdrop in bandwidth must be a negative scalar (default -3)."),
     };
     one(Array::scalar(freq::bandwidth(g, drop)?))
 }

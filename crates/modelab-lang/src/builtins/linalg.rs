@@ -6,6 +6,7 @@ use crate::interp::Interp;
 use crate::linalg;
 use crate::ops;
 use crate::value::{Array, C64, Value};
+use crate::lang::pick;
 
 pub(super) const TABLE: &[(&str, Builtin)] = &[
     ("inv", inv),
@@ -26,14 +27,14 @@ pub(super) const TABLE: &[(&str, Builtin)] = &[
 
 fn square(name: &str, a: &Array) -> Result<()> {
     if !a.is_square() {
-        bail!("「{name}」は正方行列にだけ使えます（{}）。", a.size_text());
+        bail!("「{name}」は正方行列にだけ使えます（{}）。", "'{name}' needs a square matrix ({}).", a.size_text());
     }
     Ok(())
 }
 
 fn finite(name: &str, a: &Array) -> Result<()> {
     if a.data.iter().chain(a.imag.iter().flatten()).any(|x| !x.is_finite()) {
-        bail!("「{name}」には Inf や NaN を含む行列は使えません。");
+        bail!("「{name}」には Inf や NaN を含む行列は使えません。", "'{name}' cannot be used with a matrix containing Inf or NaN.");
     }
     Ok(())
 }
@@ -117,9 +118,9 @@ fn economy(arg: Option<&Value>) -> Result<bool> {
         None => Ok(false),
         Some(v) if is_text(v) => match text(v, "")?.as_str() {
             "econ" | "0" => Ok(true),
-            other => bail!("「{other}」は使えません（'econ' か 0）。"),
+            other => bail!("「{other}」は使えません（'econ' か 0）。", "Unknown option '{other}' ('econ' or 0)."),
         },
-        Some(v) => Ok(number(v.array()?, "経済サイズの指定")? == 0.0),
+        Some(v) => Ok(number(v.array()?, pick("経済サイズの指定", "the economy-size flag"))? == 0.0),
     }
 }
 
@@ -150,7 +151,7 @@ fn spacing(x: f64) -> f64 {
 
 fn tolerance_arg(args: &[Value], k: usize, a: &Array, s: &[f64]) -> Result<f64> {
     match args.get(k) {
-        Some(t) => number(t.array()?, "許容誤差"),
+        Some(t) => number(t.array()?, pick("許容誤差", "the tolerance")),
         None => Ok(default_tolerance(a, s)),
     }
 }
@@ -173,9 +174,9 @@ fn norm(_: &mut Interp, args: Vec<Value>, _: usize) -> Result<Vec<Value>> {
         Some(v) if is_text(v) => match text(v, "")?.to_lowercase().as_str() {
             "fro" => -2.5,
             "inf" => f64::INFINITY,
-            other => bail!("norm の「{other}」は使えません（1、2、Inf、'fro'）。"),
+            other => bail!("norm の「{other}」は使えません（1、2、Inf、'fro'）。", "Unknown type '{other}' for norm (1, 2, Inf, 'fro')."),
         },
-        Some(v) => number(v.array()?, "norm の種類")?,
+        Some(v) => number(v.array()?, pick("norm の種類", "the type in norm"))?,
     };
     let abs: Vec<f64> = a.complex_values().iter().map(|z| z.norm()).collect();
     let frobenius = || abs.iter().map(|x| x * x).sum::<f64>().sqrt();
@@ -194,7 +195,7 @@ fn norm(_: &mut Interp, args: Vec<Value>, _: usize) -> Result<Vec<Value>> {
         } else if p > 0.0 {
             abs.iter().map(|v| v.powf(p)).sum::<f64>().powf(1.0 / p)
         } else {
-            bail!("ベクトルの norm の種類は正の数か Inf にしてください。");
+            bail!("ベクトルの norm の種類は正の数か Inf にしてください。", "The type of a vector norm must be a positive number or Inf.");
         }
     } else if p == 1.0 {
         // 列の絶対値の和の最大
@@ -206,7 +207,7 @@ fn norm(_: &mut Interp, args: Vec<Value>, _: usize) -> Result<Vec<Value>> {
         finite("norm", a)?;
         linalg::singular_values(a)?.first().copied().unwrap_or(0.0)
     } else {
-        bail!("行列の norm の種類は 1、2、Inf、'fro' にしてください。");
+        bail!("行列の norm の種類は 1、2、Inf、'fro' にしてください。", "The type of a matrix norm must be 1, 2, Inf or 'fro'.");
     };
     one(Array::scalar(result))
 }
@@ -282,7 +283,7 @@ fn chol(_: &mut Interp, args: Vec<Value>, nargout: usize) -> Result<Vec<Value>> 
         Some(r) if nargout >= 2 => Ok(vec![r.into(), Array::scalar(0.0).into()]),
         Some(r) => one(r),
         None if nargout >= 2 => Ok(vec![Array::empty().into(), Array::scalar(1.0).into()]),
-        None => bail!("行列が正定値ではないので、コレスキー分解できません。"),
+        None => bail!("行列が正定値ではないので、コレスキー分解できません。", "The matrix is not positive definite, so it has no Cholesky factorization."),
     }
 }
 

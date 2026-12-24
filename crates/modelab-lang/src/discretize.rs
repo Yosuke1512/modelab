@@ -12,6 +12,7 @@ use crate::error::{Result, bail};
 use crate::linalg;
 use crate::polynomial as poly;
 use crate::value::{Array, C64};
+use crate::lang::pick;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Method {
@@ -24,7 +25,7 @@ pub enum Method {
 
 fn check_proper(g: &Tf) -> Result<()> {
     if g.relative_degree() < 0 {
-        bail!("分子の次数が分母より高い（プロパーでない）伝達関数は、変換できません。");
+        bail!("分子の次数が分母より高い（プロパーでない）伝達関数は、変換できません。", "Cannot convert an improper transfer function (numerator degree higher than the denominator).");
     }
     Ok(())
 }
@@ -44,10 +45,10 @@ fn block(m: &Array, r0: usize, c0: usize, rows: usize, cols: usize) -> Array {
 /// c2d(G, T, method)
 pub fn c2d(g: &Tf, t: f64, method: Method) -> Result<Tf> {
     if g.is_discrete() {
-        bail!("c2d には連続時間の伝達関数を渡してください（離散時間の系を連続時間にするのは d2c）。");
+        bail!("c2d には連続時間の伝達関数を渡してください（離散時間の系を連続時間にするのは d2c）。", "c2d needs a continuous-time transfer function (use d2c to convert a discrete-time system to continuous time).");
     }
     if !(t > 0.0 && t.is_finite()) {
-        bail!("サンプル時間は正の数にしてください。");
+        bail!("サンプル時間は正の数にしてください。", "The sample time must be positive.");
     }
     check_proper(g)?;
     match method {
@@ -115,7 +116,7 @@ fn tustin_k(t: f64, prewarp: Option<f64>) -> Result<f64> {
         None => Ok(2.0 / t),
         Some(w) => {
             if !(w > 0.0 && w < std::f64::consts::PI / t) {
-                bail!("prewarp の角周波数は 0 より大きく π/Ts より小さくしてください。");
+                bail!("prewarp の角周波数は 0 より大きく π/Ts より小さくしてください。", "The prewarp frequency must be larger than 0 and smaller than π/Ts.");
             }
             Ok(w / (w * t / 2.0).tan())
         }
@@ -160,7 +161,7 @@ fn matched_c2d(g: &Tf, t: f64) -> Result<Tf> {
 
 /// d2c(Gd, method)
 pub fn d2c(g: &Tf, method: Method) -> Result<Tf> {
-    let Some(t) = g.ts else { bail!("d2c には離散時間の伝達関数を渡してください（連続時間の系を離散時間にするのは c2d）。") };
+    let Some(t) = g.ts else { bail!("d2c には離散時間の伝達関数を渡してください（連続時間の系を離散時間にするのは c2d）。", "d2c needs a discrete-time transfer function (use c2d to convert a continuous-time system to discrete time).") };
     check_proper(g)?;
     match method {
         Method::Zoh => zoh_d2c(g, t),
@@ -173,14 +174,14 @@ pub fn d2c(g: &Tf, method: Method) -> Result<Tf> {
             monic(num, den, None)
         }
         Method::Matched => matched_d2c(g, t),
-        Method::Foh => bail!("d2c で使える方法は 'zoh'、'tustin'、'prewarp'、'matched' です。"),
+        Method::Foh => bail!("d2c で使える方法は 'zoh'、'tustin'、'prewarp'、'matched' です。", "The methods for d2c are 'zoh', 'tustin', 'prewarp' and 'matched'."),
     }
 }
 
 // s = log(z)/T。z = 0 や負の実軸の上の z は写せない
 fn log_map(z: C64, t: f64, what: &str) -> Result<C64> {
     if z.norm() == 0.0 || (z.re < 0.0 && z.im.abs() <= 1e-12 * z.norm()) {
-        bail!("{what} {} は z = 0 か負の実軸の上にあるので、連続時間に写せません。", crate::display::fmt_g(z.re, 5));
+        bail!("{what} {} は z = 0 か負の実軸の上にあるので、連続時間に写せません。", "The {what} {} is at z = 0 or on the negative real axis, so it cannot be mapped to continuous time.", crate::display::fmt_g(z.re, 5));
     }
     Ok(z.ln() / t)
 }
@@ -191,9 +192,9 @@ fn zoh_d2c(g: &Tf, t: f64) -> Result<Tf> {
     if n == 0 {
         return Ok(Tf::gain(gd.num[0], None));
     }
-    let poles: Vec<C64> = gd.poles()?.into_iter().map(|z| log_map(z, t, "極")).collect::<Result<_>>()?;
+    let poles: Vec<C64> = gd.poles()?.into_iter().map(|z| log_map(z, t, pick("極", "pole"))).collect::<Result<_>>()?;
     if !poly::conjugate_pairs(&poles) {
-        bail!("極が共役の組にならないので、連続時間の実数の伝達関数にできません。");
+        bail!("極が共役の組にならないので、連続時間の実数の伝達関数にできません。", "The poles do not form conjugate pairs, so there is no real continuous-time transfer function.");
     }
     let den = poly::real_from_roots(&poles);
     // 分子の基底 s^k（k = 0..n）を zoh で離散化した分子を並べ、Gd の分子に合う係数を解く
@@ -222,16 +223,16 @@ fn zoh_d2c(g: &Tf, t: f64) -> Result<Tf> {
 }
 
 fn matched_d2c(g: &Tf, t: f64) -> Result<Tf> {
-    let poles: Vec<C64> = g.poles()?.into_iter().map(|z| log_map(z, t, "極")).collect::<Result<_>>()?;
+    let poles: Vec<C64> = g.poles()?.into_iter().map(|z| log_map(z, t, pick("極", "pole"))).collect::<Result<_>>()?;
     // z = −1 の零点は、無限遠の零点として捨てる
     let zeros: Vec<C64> = g
         .zeros()?
         .into_iter()
         .filter(|z| (*z + 1.0).norm() > 1e-9)
-        .map(|z| log_map(z, t, "零点"))
+        .map(|z| log_map(z, t, pick("零点", "zero")))
         .collect::<Result<_>>()?;
     if !poly::conjugate_pairs(&poles) || !poly::conjugate_pairs(&zeros) {
-        bail!("極や零点が共役の組にならないので、連続時間の実数の伝達関数にできません。");
+        bail!("極や零点が共役の組にならないので、連続時間の実数の伝達関数にできません。", "The poles or zeros do not form conjugate pairs, so there is no real continuous-time transfer function.");
     }
     if poly::is_zero(&g.num) {
         return Ok(Tf::gain(0.0, None));

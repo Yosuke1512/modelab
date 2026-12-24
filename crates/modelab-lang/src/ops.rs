@@ -29,7 +29,7 @@ fn bool_to_f64(b: bool) -> f64 {
 /// 要素を論理値として読む
 pub fn truth(x: f64) -> Result<bool> {
     if x.is_nan() {
-        bail!("NaN は論理値に変換できません。");
+        bail!("NaN は論理値に変換できません。", "NaN cannot be converted to a logical value.");
     }
     Ok(x != 0.0)
 }
@@ -37,7 +37,7 @@ pub fn truth(x: f64) -> Result<bool> {
 /// 複素数の要素を論理値として読む（0 でなければ真）
 pub fn truth_c(z: C64) -> Result<bool> {
     if z.re.is_nan() || z.im.is_nan() {
-        bail!("NaN は論理値に変換できません。");
+        bail!("NaN は論理値に変換できません。", "NaN cannot be converted to a logical value.");
     }
     Ok(z.re != 0.0 || z.im != 0.0)
 }
@@ -45,7 +45,7 @@ pub fn truth_c(z: C64) -> Result<bool> {
 /// &&、|| の片側。スカラーでなければエラー
 pub fn scalar_truth(a: &Array, op: BinOp) -> Result<bool> {
     if a.numel() != 1 {
-        bail!("「{}」の両辺は、スカラーの論理値にしてください（{} の値があります）。", op.symbol(), a.size_text());
+        bail!("「{}」の両辺は、スカラーの論理値にしてください（{} の値があります）。", "Both sides of '{}' must be scalar logical values (got a {} value).", op.symbol(), a.size_text());
     }
     truth_c(a.c(0))
 }
@@ -164,7 +164,7 @@ fn expand(m: usize, n: usize) -> Option<usize> {
 }
 
 fn size_error(op: BinOp, a: &Array, b: &Array) -> crate::error::Error {
-    crate::error::Error::new(format!("行列の大きさが合いません: {} と {} の「{}」。", a.size_text(), b.size_text(), op.symbol()))
+    crate::error::Error::new(crate::tr!("行列の大きさが合いません: {} と {} の「{}」。", "Matrix sizes do not match: {} and {} for '{}'.", a.size_text(), b.size_text(), op.symbol()))
 }
 
 fn pick(a: &Array, r: usize, c: usize) -> f64 {
@@ -213,6 +213,7 @@ pub fn matmul(a: &Array, b: &Array) -> Result<Array> {
     if a.cols != b.rows {
         bail!(
             "行列の積の大きさが合いません: {} と {}。左の列の数と右の行の数をそろえてください。要素ごとの積なら「.*」を使います。",
+            "Matrix sizes do not match for the product: {} and {}. The number of columns on the left must equal the number of rows on the right. For an elementwise product, use '.*'.",
             a.size_text(),
             b.size_text()
         );
@@ -302,11 +303,13 @@ impl Lu {
     }
 }
 
-pub const SINGULAR_WARNING: &str = "行列が特異なため、結果は正しくない可能性があります。";
+pub fn singular_warning() -> String {
+    crate::lang::pick("行列が特異なため、結果は正しくない可能性があります。", "Matrix is singular. The result may be inaccurate.").to_string()
+}
 
 fn left_divide(a: &Array, b: &Array, symbol: &str, warnings: &mut Vec<String>) -> Result<Array> {
     if a.rows != b.rows {
-        bail!("「{symbol}」の大きさが合いません: {} と {}。", a.size_text(), b.size_text());
+        bail!("「{symbol}」の大きさが合いません: {} と {}。", "Sizes do not match for '{symbol}': {} and {}.", a.size_text(), b.size_text());
     }
     if !a.is_square() {
         // 正方でなければ最小二乗解（MATLAB と同じ）
@@ -315,32 +318,32 @@ fn left_divide(a: &Array, b: &Array, symbol: &str, warnings: &mut Vec<String>) -
     if a.is_complex() || b.is_complex() {
         let (x, singular) = linalg::solve(a, b);
         if singular {
-            warnings.push(SINGULAR_WARNING.into());
+            warnings.push(singular_warning());
         }
         return Ok(x);
     }
     let lu = lu(a);
     if lu.singular {
-        warnings.push(SINGULAR_WARNING.into());
+        warnings.push(singular_warning());
     }
     Ok(lu.solve(b))
 }
 
 pub fn inverse(a: &Array, warnings: &mut Vec<String>) -> Result<Array> {
     if !a.is_square() {
-        bail!("逆行列は正方行列にだけ求められます（{}）。", a.size_text());
+        bail!("逆行列は正方行列にだけ求められます（{}）。", "The inverse is defined only for square matrices ({}).", a.size_text());
     }
     if a.is_complex() {
         let (inv, singular) = linalg::inverse(a);
         if singular {
-            warnings.push(SINGULAR_WARNING.into());
+            warnings.push(singular_warning());
             return Ok(Array::num(a.rows, a.cols, vec![f64::INFINITY; a.numel()]));
         }
         return Ok(inv);
     }
     let lu = lu(a);
     if lu.singular {
-        warnings.push(SINGULAR_WARNING.into());
+        warnings.push(singular_warning());
         return Ok(Array::num(a.rows, a.cols, vec![f64::INFINITY; a.numel()]));
     }
     Ok(lu.solve(&identity(a.rows)))
@@ -358,13 +361,13 @@ fn matrix_power(a: &Array, b: &Array, warnings: &mut Vec<String>) -> Result<Arra
     if a.is_scalar() && b.is_scalar() {
         return Ok(Array::complex_scalar(cpow(a.c(0), b.c(0))));
     }
-    let usage = "行列の累乗は、正方行列の整数乗だけ使えます。要素ごとの累乗なら「.^」を使います";
+    let usage = crate::lang::pick("行列の累乗は、正方行列の整数乗だけ使えます。要素ごとの累乗なら「.^」を使います", "A matrix power needs a square matrix and an integer exponent. For an elementwise power, use '.^'");
     if !b.is_scalar() || !a.is_square() || b.is_complex() {
-        bail!("{usage}（{} と {}）。", a.size_text(), b.size_text());
+        bail!("{usage}（{} と {}）。", "{usage} ({} and {}).", a.size_text(), b.size_text());
     }
     let e = b.data[0];
     if e.fract() != 0.0 || !e.is_finite() {
-        bail!("{usage}（指数 {}）。", crate::display::fmt_g(e, 5));
+        bail!("{usage}（指数 {}）。", "{usage} (exponent {}).", crate::display::fmt_g(e, 5));
     }
     let mut base = if e < 0.0 { inverse(a, warnings)? } else { a.clone().with_class(Class::Double) };
     let mut k = e.abs() as u64;

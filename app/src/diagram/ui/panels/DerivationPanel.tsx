@@ -196,11 +196,14 @@ export function DerivationPanel({
           {issues.map((issue, i) => (
             <div key={i} className="lc-derive-item lc-issue" {...hover(issue.elements, "error")}>
               {issue.subject}
-              {issue.label && (
+              {issue.label ? (
                 <>
                   {" "}
                   <MathLabel text={issue.label} size={DETAIL_SIZE} />{" "}
                 </>
+              ) : (
+                // 英語は「Branch points form …」のように、主語と述語の間に空白を入れる
+                tr("", " ")
               )}
               {issue.message}
             </div>

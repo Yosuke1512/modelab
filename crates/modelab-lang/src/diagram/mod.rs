@@ -21,6 +21,8 @@ use crate::error::{Result, bail};
 use crate::interp::Interp;
 use crate::polynomial;
 use crate::value::Value;
+use crate::lang::pick;
+use crate::tr;
 
 /// 図のファイルの場所（中身の図（ref）を探すフォルダと、循環を見つけるための自分のファイル。まだ保存していない図は file なし）
 #[derive(Debug, Clone, PartialEq)]
@@ -65,7 +67,7 @@ fn source_of<'a>(diagram: &'a Diagram, symbol: &str) -> std::result::Result<Sour
     let mut refs: Vec<&str> = blocks.iter().filter_map(|(_, r)| r.as_deref().map(str::trim).filter(|r| !r.is_empty())).collect();
     refs.dedup();
     if refs.len() > 1 {
-        return Err("同じ記号のブロックに、違う中身の図があります".into());
+        return Err(pick("同じ記号のブロックに、違う中身の図があります", "Blocks with the same symbol have different inner diagrams").into());
     }
     if let Some(file) = refs.first() {
         return Ok(Source::Subsystem(file));
@@ -73,14 +75,14 @@ fn source_of<'a>(diagram: &'a Diagram, symbol: &str) -> std::result::Result<Sour
     let mut exprs: Vec<&str> = blocks.iter().filter_map(|(e, _)| e.as_deref().map(str::trim).filter(|e| !e.is_empty())).collect();
     exprs.dedup();
     if exprs.len() > 1 {
-        return Err("同じ記号のブロックに、違う式があります".into());
+        return Err(pick("同じ記号のブロックに、違う式があります", "Blocks with the same symbol have different expressions").into());
     }
     if let Some(expr) = exprs.first() {
         return Ok(Source::Expr(expr));
     }
     match variable_name(symbol) {
         Some(name) => Ok(Source::Variable(name)),
-        None => Err("記号から変数の名前を作れません。式を入れてください".into()),
+        None => Err(pick("記号から変数の名前を作れません。式を入れてください", "Cannot make a variable name from the symbol. Enter an expression").into()),
     }
 }
 
@@ -90,15 +92,15 @@ fn as_tf(value: Value, ts: Option<f64>) -> std::result::Result<Tf, String> {
         Value::Tf(g) => {
             if g.ts != ts {
                 return Err(match ts {
-                    None => "連続時間の図に、離散時間の伝達関数は使えません".into(),
-                    Some(_) if g.ts.is_none() => "離散時間の図に、連続時間の伝達関数は使えません".into(),
-                    Some(t) => format!("サンプル時間が図（{t}）と違います"),
+                    None => pick("連続時間の図に、離散時間の伝達関数は使えません", "A discrete-time transfer function cannot be used in a continuous-time diagram").into(),
+                    Some(_) if g.ts.is_none() => pick("離散時間の図に、連続時間の伝達関数は使えません", "A continuous-time transfer function cannot be used in a discrete-time diagram").into(),
+                    Some(t) => tr!("サンプル時間が図（{t}）と違います", "The sample time differs from the diagram ({t})"),
                 });
             }
             Ok((*g).clone())
         }
         Value::Array(a) if a.is_scalar() && !a.is_complex() && a.data[0].is_finite() => Ok(Tf::gain(a.data[0], ts)),
-        other => Err(format!("値は伝達関数かスカラーにしてください（{} {}）", other.size_text(), other.class_name())),
+        other => Err(tr!("値は伝達関数かスカラーにしてください（{} {}）", "The value must be a transfer function or a scalar ({} {})", other.size_text(), other.class_name())),
     }
 }
 
@@ -119,7 +121,7 @@ pub enum NumericError {
 impl NumericError {
     pub fn message(&self) -> String {
         match self {
-            NumericError::Blocks(problems) => problems.iter().map(|p| format!("ブロック「{}」: {}。", p.symbol, p.message)).collect::<Vec<_>>().join("\n"),
+            NumericError::Blocks(problems) => problems.iter().map(|p| tr!("ブロック「{}」: {}。", "Block '{}': {}.", p.symbol, p.message)).collect::<Vec<_>>().join("\n"),
             NumericError::Failed(message) => message.clone(),
         }
     }
@@ -130,12 +132,12 @@ fn subsystem(interp: &mut Interp, file: &str, ts: Option<f64>, place: &Place, vi
     let path = place.dir.join(file);
     let key = key_of(&path);
     if visiting.contains(&key) {
-        return Err(format!("中身の図 {file} が、それを含む図を中身に持っています（循環）"));
+        return Err(tr!("中身の図 {file} が、それを含む図を中身に持っています（循環）", "The inner diagram {file} contains a diagram that contains it (a cycle)"));
     }
-    let text = std::fs::read_to_string(&path).map_err(|e| format!("中身の図 {file} を読めません（{e}）"))?;
-    let child = parse(&text).map_err(|e| format!("中身の図 {file}: {}", e.message.trim_end_matches('。')))?;
+    let text = std::fs::read_to_string(&path).map_err(|e| tr!("中身の図 {file} を読めません（{e}）", "Cannot read the inner diagram {file} ({e})"))?;
+    let child = parse(&text).map_err(|e| tr!("中身の図 {file}: {}", "Inner diagram {file}: {}", e.message.trim_end_matches(['。', '.'])))?;
     if child.ts != ts {
-        return Err(format!("中身の図 {file} の連続時間・離散時間（サンプル時間）が、この図と違います"));
+        return Err(tr!("中身の図 {file} の連続時間・離散時間（サンプル時間）が、この図と違います", "The inner diagram {file} differs from this diagram in continuous or discrete time (sample time)"));
     }
     let ids = |input: bool| -> Vec<String> {
         child
@@ -147,20 +149,20 @@ fn subsystem(interp: &mut Interp, file: &str, ts: Option<f64>, place: &Place, vi
     };
     let (inputs, outputs) = (ids(true), ids(false));
     if inputs.len() != 1 || outputs.len() != 1 {
-        return Err(format!("中身の図 {file} には、入力端子と出力端子を 1 つずつ置いてください"));
+        return Err(tr!("中身の図 {file} には、入力端子と出力端子を 1 つずつ置いてください", "The inner diagram {file} needs exactly one input terminal and one output terminal"));
     }
     let derivation = derive(&child, &inputs[0], &SignalRef::Output { node_id: outputs[0].clone() });
     let Some(derived) = derivation.result else {
-        return Err(format!("中身の図 {file}: {}", derivation.error.unwrap_or_default()));
+        return Err(tr!("中身の図 {file}: {}", "Inner diagram {file}: {}", derivation.error.unwrap_or_default()));
     };
     visiting.push(key);
     let result = numeric_inner(interp, &child, &derived, &Place::of_file(&path), visiting);
     visiting.pop();
     result.map_err(|e| match e {
         NumericError::Blocks(problems) => {
-            problems.iter().map(|p| format!("中身の図 {file} のブロック「{}」: {}", p.symbol, p.message)).collect::<Vec<_>>().join("、")
+            problems.iter().map(|p| tr!("中身の図 {file} のブロック「{}」: {}", "Inner diagram {file}, block '{}': {}", p.symbol, p.message)).collect::<Vec<_>>().join(pick("、", "; "))
         }
-        NumericError::Failed(message) => format!("中身の図 {file}: {}", message.trim_end_matches('。')),
+        NumericError::Failed(message) => tr!("中身の図 {file}: {}", "Inner diagram {file}: {}", message.trim_end_matches(['。', '.'])),
     })
 }
 
@@ -191,7 +193,7 @@ fn block_values_inner(
             Ok(Source::Expr(expr)) => interp.eval_in_base(expr, &[(variable, laplace.clone())]).map_err(|e| e.message.trim_end_matches('。').to_string()),
             Ok(Source::Variable(name)) => match interp.variable(&name) {
                 Some(v) => Ok(v.clone()),
-                None => Err(format!("{name} が定義されていません")),
+                None => Err(tr!("{name} が定義されていません", "{name} is undefined")),
             },
             Ok(Source::Subsystem(file)) => subsystem(interp, file, ts, place, visiting).map(Value::from),
         };
@@ -233,7 +235,7 @@ fn expand(p: &Poly, values: &HashMap<String, Tf>, highest: &[(String, u32)]) -> 
 pub fn numeric(interp: &mut Interp, diagram: &Diagram, derived: &Derived, place: &Place) -> Result<Tf> {
     match numeric_checked(interp, diagram, derived, place) {
         Ok(g) => Ok(g),
-        Err(e) => bail!("{}", e.message()),
+        Err(e) => bail!("{}", "{}", e.message()),
     }
 }
 
@@ -256,7 +258,7 @@ fn numeric_inner(interp: &mut Interp, diagram: &Diagram, derived: &Derived, plac
     let num = expand(&derived.numerator, &values, &highest);
     let den = expand(&derived.denominator, &values, &highest);
     if polynomial::is_zero(&den) {
-        return Err(NumericError::Failed("ブロックの値を代入すると分母（Δ）が 0 になるので、伝達関数が定まりません。".into()));
+        return Err(NumericError::Failed(pick("ブロックの値を代入すると分母（Δ）が 0 になるので、伝達関数が定まりません。", "With the block values substituted, the denominator (Δ) is 0, so the transfer function is undefined.").into()));
     }
     let failed = |e: crate::error::Error| NumericError::Failed(e.message.clone());
     Tf::new(num, den, diagram.ts).map_err(failed)?.minreal(None).map_err(failed)
@@ -276,7 +278,7 @@ pub fn find_input(diagram: &Diagram, name: &str) -> Result<String> {
         Some((id, _)) => Ok(id.to_string()),
         None => {
             let names: Vec<String> = inputs.iter().map(|(_, l)| label_key(l)).collect();
-            bail!("図に入力端子「{name}」がありません（{}）。", if names.is_empty() { "入力端子がありません".into() } else { names.join("、") })
+            bail!("図に入力端子「{name}」がありません（{}）。", "The diagram has no input terminal '{name}' ({}).", if names.is_empty() { pick("入力端子がありません", "there are no input terminals").into() } else { names.join(pick("、", ", ")) })
         }
     }
 }
@@ -302,7 +304,7 @@ pub fn find_output(diagram: &Diagram, name: &str) -> Result<SignalRef> {
         })
         .collect();
     names.extend(diagram.wires.iter().filter_map(|w| w.label.as_deref().map(label_key)));
-    bail!("図に出力端子かラベル付きの信号線「{name}」がありません（{}）。", if names.is_empty() { "出力がありません".into() } else { names.join("、") })
+    bail!("図に出力端子かラベル付きの信号線「{name}」がありません（{}）。", "The diagram has no output terminal or labeled signal '{name}' ({}).", if names.is_empty() { pick("出力がありません", "there are no outputs").into() } else { names.join(pick("、", ", ")) })
 }
 
 /// 応答パネルで値を変えられる変数（ブロックの式に出てくる名前と、式のないブロックの記号の変数）。value がなければまだ決まっていない

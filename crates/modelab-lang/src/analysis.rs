@@ -19,7 +19,7 @@ pub struct BodeData {
 
 fn check_range(wmin: f64, wmax: f64) -> Result<()> {
     if !(wmin > 0.0 && wmax > wmin && wmax.is_finite()) {
-        bail!("角周波数の範囲は 0 < 下限 < 上限 にしてください。");
+        bail!("角周波数の範囲は 0 < 下限 < 上限 にしてください。", "The frequency range must satisfy 0 < lower < upper.");
     }
     Ok(())
 }
@@ -147,7 +147,7 @@ pub struct TimeData {
 /// 0 から t_end までの時間応答と、特性値
 pub fn time_response(g: &Tf, kind: ResponseKind, t_end: f64) -> Result<TimeData> {
     if !(t_end > 0.0 && t_end.is_finite()) {
-        bail!("時間の範囲には正の数を入れてください。");
+        bail!("時間の範囲には正の数を入れてください。", "The time range must be a positive number.");
     }
     let input = match kind {
         ResponseKind::Step => Input::Step,
@@ -180,7 +180,7 @@ pub fn simulate(g: &Tf, t: &[f64], u: &[f64]) -> Result<Vec<f64>> {
         None => time::simulate(g, t, u),
         Some(_) => {
             if t.len() != u.len() {
-                bail!("時刻と入力の数が合いません（{} と {}）。", t.len(), u.len());
+                bail!("時刻と入力の数が合いません（{} と {}）。", "The numbers of times and inputs differ ({} and {}).", t.len(), u.len());
             }
             time::discrete_input(g, u)
         }

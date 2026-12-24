@@ -6,6 +6,7 @@ use std::collections::HashSet;
 use crate::display::fmt_g;
 use crate::error::{Result, bail};
 use crate::value::{Array, Class};
+use crate::lang::pick;
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Sub {
@@ -20,7 +21,7 @@ pub fn to_sub(a: &Array) -> Result<Sub> {
         return Ok(Sub::All);
     }
     if a.is_complex() {
-        bail!("添字に複素数は使えません。");
+        bail!("添字に複素数は使えません。", "Indices cannot be complex.");
     }
     if a.class == Class::Logical {
         let idx: Vec<usize> = a.data.iter().enumerate().filter(|(_, x)| **x != 0.0).map(|(i, _)| i).collect();
@@ -31,7 +32,7 @@ pub fn to_sub(a: &Array) -> Result<Sub> {
     let mut idx = Vec::with_capacity(a.numel());
     for &v in &a.data {
         if !(v >= 1.0 && v.fract() == 0.0 && v.is_finite()) {
-            bail!("添字は正の整数か論理値にしてください（{}）。", fmt_g(v, 5));
+            bail!("添字は正の整数か論理値にしてください（{}）。", "Indices must be positive integers or logical values ({}).", fmt_g(v, 5));
         }
         idx.push(v as usize - 1);
     }
@@ -55,14 +56,14 @@ fn normalize(subs: &[Sub]) -> Result<&[Sub]> {
         if subs[2..].iter().all(is_one) {
             return Ok(&subs[..2]);
         }
-        bail!("3 次元以上の添字は使えません。");
+        bail!("3 次元以上の添字は使えません。", "Indices with 3 or more dimensions are not supported.");
     }
     Ok(subs)
 }
 
 fn check_bounds(idx: &[usize], n: usize, what: &str) -> Result<()> {
     if let Some(&i) = idx.iter().find(|&&i| i >= n) {
-        bail!("{what}の添字が範囲外です: {}（{what}の数は {n}）。", i + 1);
+        bail!("{what}の添字が範囲外です: {}（{what}の数は {n}）。", "Index {} is out of range ({n} {what}).", i + 1);
     }
     Ok(())
 }
@@ -81,7 +82,7 @@ fn read_linear(a: &Array, sub: &Sub) -> Result<Array> {
     let Sub::Pos { idx, rows, cols } = sub else {
         return Ok(a.gather(n, 1, &(0..n).collect::<Vec<_>>()));
     };
-    check_bounds(idx, n, "要素")?;
+    check_bounds(idx, n, pick("要素", "elements"))?;
     let k = idx.len();
     // ベクトルをベクトルの添字で読むと、元のベクトルの向きになる
     let index_is_vector = *rows == 1 || *cols == 1;
@@ -98,8 +99,8 @@ fn read_linear(a: &Array, sub: &Sub) -> Result<Array> {
 fn read_2d(a: &Array, r: &Sub, c: &Sub) -> Result<Array> {
     let ri = positions(r, a.rows);
     let ci = positions(c, a.cols);
-    check_bounds(&ri, a.rows, "行")?;
-    check_bounds(&ci, a.cols, "列")?;
+    check_bounds(&ri, a.rows, pick("行", "rows"))?;
+    check_bounds(&ci, a.cols, pick("列", "columns"))?;
     let idx: Vec<usize> = ci.iter().flat_map(|&j| ri.iter().map(move |&i| j * a.rows + i)).collect();
     Ok(a.gather(ri.len(), ci.len(), &idx))
 }
@@ -116,7 +117,7 @@ pub fn assign(a: &mut Array, defined: bool, subs: &[Sub], rhs: Array) -> Result<
     let deleting = rhs.class == Class::Double && rhs.rows == 0 && rhs.cols == 0;
     if deleting {
         if !defined {
-            bail!("未定義の変数からは要素を削除できません。");
+            bail!("未定義の変数からは要素を削除できません。", "Cannot delete elements from an undefined variable.");
         }
         *a = delete(a, subs)?;
         return Ok(());
@@ -129,10 +130,10 @@ pub fn assign(a: &mut Array, defined: bool, subs: &[Sub], rhs: Array) -> Result<
         _ => Class::Double,
     };
     if rhs.is_complex() && class != Class::Double {
-        bail!("文字や論理値の行列に、複素数は代入できません。");
+        bail!("文字や論理値の行列に、複素数は代入できません。", "Cannot assign complex values to a char or logical matrix.");
     }
     let targets = match subs {
-        [] => bail!("添字のない代入はできません。"),
+        [] => bail!("添字のない代入はできません。", "Assignment needs an index."),
         [sub] => prepare_linear(a, sub, &rhs)?,
         [r, c] => prepare_2d(a, r, c, &rhs)?,
         _ => unreachable!(),
@@ -159,7 +160,7 @@ pub fn assign(a: &mut Array, defined: bool, subs: &[Sub], rhs: Array) -> Result<
 
 fn check_count(targets: usize, rhs: &Array) -> Result<()> {
     if !rhs.is_scalar() && rhs.numel() != targets {
-        bail!("代入する要素の数が合いません（左辺は {targets} 個、右辺は {} 個）。", rhs.numel());
+        bail!("代入する要素の数が合いません（左辺は {targets} 個、右辺は {} 個）。", "The numbers of elements do not match in the assignment ({targets} on the left, {} on the right).", rhs.numel());
     }
     Ok(())
 }
@@ -175,7 +176,7 @@ fn prepare_linear(a: &mut Array, sub: &Sub, rhs: &Array) -> Result<Vec<usize>> {
         } else if a.cols == 1 {
             (needed, 1)
         } else {
-            bail!("{} の行列は、線形の添字では広げられません。A(i, j) の形で指定してください。", a.size_text());
+            bail!("{} の行列は、線形の添字では広げられません。A(i, j) の形で指定してください。", "A {} matrix cannot be grown with a linear index. Use the form A(i, j).", a.size_text());
         };
         a.rows = rows;
         a.cols = cols;
@@ -226,7 +227,7 @@ fn delete(a: &Array, subs: &[Sub]) -> Result<Array> {
     match subs {
         [Sub::All] => Ok(Array::new(a.class, 0, 0, Vec::new())),
         [Sub::Pos { idx, .. }] => {
-            check_bounds(idx, a.numel(), "要素")?;
+            check_bounds(idx, a.numel(), pick("要素", "elements"))?;
             let removed: HashSet<usize> = idx.iter().copied().collect();
             let keep: Vec<usize> = (0..a.numel()).filter(|i| !removed.contains(i)).collect();
             let k = keep.len();
@@ -236,8 +237,8 @@ fn delete(a: &Array, subs: &[Sub]) -> Result<Array> {
         [r, c] => {
             let ri = positions(r, a.rows);
             let ci = positions(c, a.cols);
-            check_bounds(&ri, a.rows, "行")?;
-            check_bounds(&ci, a.cols, "列")?;
+            check_bounds(&ri, a.rows, pick("行", "rows"))?;
+            check_bounds(&ci, a.cols, pick("列", "columns"))?;
             let all_rows = ri.iter().copied().collect::<HashSet<_>>().len() == a.rows;
             let all_cols = ci.iter().copied().collect::<HashSet<_>>().len() == a.cols;
             if all_cols {
@@ -249,9 +250,9 @@ fn delete(a: &Array, subs: &[Sub]) -> Result<Array> {
                 let keep: Vec<usize> = (0..a.cols).filter(|j| !removed.contains(j)).collect();
                 read_2d(a, &Sub::All, &Sub::Pos { rows: 1, cols: keep.len(), idx: keep })
             } else {
-                bail!("削除するときは、行か列の全体を「:」で指定してください（A(2, :) = [] など）。");
+                bail!("削除するときは、行か列の全体を「:」で指定してください（A(2, :) = [] など）。", "To delete, select whole rows or columns with ':' (such as A(2, :) = []).");
             }
         }
-        _ => bail!("添字のない削除はできません。"),
+        _ => bail!("添字のない削除はできません。", "Deletion needs an index."),
     }
 }

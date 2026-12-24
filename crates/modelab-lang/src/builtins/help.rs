@@ -5,6 +5,7 @@ use crate::error::{Result, bail};
 use crate::help;
 use crate::interp::Interp;
 use crate::value::Value;
+use crate::tr;
 
 pub(super) const TABLE: &[(&str, Builtin)] = &[("help", help_), ("doc", help_), ("lookfor", lookfor)];
 
@@ -20,13 +21,13 @@ fn help_(interp: &mut Interp, args: Vec<Value>, _: usize) -> Result<Vec<Value>> 
     if let Some(text) = interp.user_file_text(name) {
         match help::file_help(&text) {
             Some(body) => interp.print(body),
-            None => interp.print(format!("{name} には説明のコメントがありません（function の行のすぐ後に % で書くと、help で出ます）。\n")),
+            None => interp.print(tr!("{name} には説明のコメントがありません（function の行のすぐ後に % で書くと、help で出ます）。\n", "{name} has no help comments (comments with % right after the function line are shown by help).\n")),
         }
         return none();
     }
     match help::lookup(name) {
         Some(entry) => interp.print(help::entry_text(entry)),
-        None => bail!("「{name}」の説明はありません。「help」で関数の一覧、「lookfor 言葉」で探せます。"),
+        None => bail!("「{name}」の説明はありません。「help」で関数の一覧、「lookfor 言葉」で探せます。", "No help for '{name}'. Type help for a list of functions, or lookfor word to search."),
     }
     none()
 }
