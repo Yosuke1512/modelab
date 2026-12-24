@@ -1,5 +1,6 @@
 // コンソール。入力して Enter で実行し、結果を下に積む。Shift+Enter で改行する。
 // 実行中の出力は少しずつ出す。↑ ↓ で履歴（途中まで打ってから ↑ を押すと、その文字で始まる行だけ）、Tab で補完。
+// かっこと引用符は、閉じる方も入れる（console/pairs.ts）。
 // エディタなどからの実行（run）も、ここで順に実行して結果を出す。
 
 import { useImperativeHandle, useLayoutEffect, useRef, useState, type KeyboardEvent, type Ref } from "react";
@@ -7,6 +8,7 @@ import { complete, completePath, evaluate, interrupt, type ErrorLocation, type E
 import { StreamAssembler } from "./stream";
 import { tr, useLang } from "../i18n";
 import { completionContext } from "./complete";
+import { historyPrefix, pairKey } from "./pairs";
 
 type Entry =
   | { id: number; kind: "input" | "text" | "warning" | "hint"; text: string }
@@ -181,9 +183,9 @@ export function Console({ ref, onReply, onOpenLocation }: Props) {
   };
 
   // 履歴を 1 つたどる。動けなければ undefined
-  const step = (direction: -1 | 1): string | undefined => {
+  const step = (direction: -1 | 1, caret: number): string | undefined => {
     const h = history.current;
-    const state = browsing.current ?? { index: h.length, prefix: input, draft: input };
+    const state = browsing.current ?? { index: h.length, prefix: historyPrefix(input, caret), draft: input };
     let i = state.index;
     do i += direction;
     while (i >= 0 && i < h.length && !h[i].startsWith(state.prefix));
@@ -242,7 +244,7 @@ export function Console({ ref, onReply, onOpenLocation }: Props) {
       const up = event.key === "ArrowUp";
       if (up && target.value.slice(0, target.selectionStart).includes("\n")) return;
       if (!up && target.value.slice(target.selectionEnd).includes("\n")) return;
-      const next = step(up ? -1 : 1);
+      const next = step(up ? -1 : 1, target.selectionStart);
       if (next !== undefined) {
         event.preventDefault();
         setInput(next);
@@ -250,6 +252,17 @@ export function Console({ ref, onReply, onOpenLocation }: Props) {
     } else if (event.key === "Escape") {
       browsing.current = null;
       setInput("");
+    } else if (!busy && !event.metaKey && (!event.ctrlKey || event.altKey)) {
+      // かっこと引用符の自動ペア（AltGr は Ctrl+Alt として届く）
+      const edit = pairKey(target.value, target.selectionStart, target.selectionEnd, event.key);
+      if (!edit) return;
+      event.preventDefault();
+      // execCommand なら、Ctrl+Z で戻せて onChange も呼ばれる
+      if (edit.from !== edit.to || edit.insert !== "") {
+        target.setSelectionRange(edit.from, edit.to);
+        document.execCommand(edit.insert === "" ? "delete" : "insertText", false, edit.insert);
+      }
+      target.setSelectionRange(edit.start, edit.end);
     }
   };
 

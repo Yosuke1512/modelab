@@ -37,4 +37,12 @@ describe("completionContext", () => {
     expect(completionContext("B = A' * x")).toEqual({ kind: "name", prefix: "x" });
     expect(completionContext("s = 'it''s ok")).toEqual({ kind: "path", token: "it''s ok", dirsOnly: false });
   });
+
+  it("キーワードの後ろは名前、コメントの中は補わない", () => {
+    expect(completionContext("if le")).toEqual({ kind: "name", prefix: "le" });
+    expect(completionContext("function y = na")).toEqual({ kind: "name", prefix: "na" });
+    expect(completionContext("x = 1; % co")).toBeUndefined();
+    expect(completionContext("% it's\nli")).toEqual({ kind: "name", prefix: "li" });
+    expect(completionContext("fprintf('%d da")).toEqual({ kind: "path", token: "%d da", dirsOnly: false });
+  });
 });
