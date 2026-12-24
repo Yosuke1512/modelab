@@ -280,6 +280,8 @@ impl Interp {
         };
         let dir = if dir_part.is_empty() { self.cwd.clone() } else { builtins::resolve_path(self, dir_part) };
         let Ok(entries) = std::fs::read_dir(&dir) else { return Vec::new() };
+        // フォルダの後ろに付ける区切りは、打った区切りに合わせる（C:\Users\yo → C:\Users\yosuk\）
+        let separator = if dir_part.ends_with('\\') { '\\' } else { '/' };
         // Windows のファイル名は大文字と小文字を区別しない
         let matches = |name: &str| if cfg!(windows) { name.to_lowercase().starts_with(&base.to_lowercase()) } else { name.starts_with(base) };
         let mut names: Vec<String> = entries
@@ -293,7 +295,7 @@ impl Interp {
                 if dirs_only && !is_dir {
                     return None;
                 }
-                Some(format!("{dir_part}{name}{}", if is_dir { "/" } else { "" }))
+                Some(if is_dir { format!("{dir_part}{name}{separator}") } else { format!("{dir_part}{name}") })
             })
             .collect();
         names.sort();

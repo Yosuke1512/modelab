@@ -239,6 +239,10 @@ fn path_completions() {
     assert_eq!(interp.path_completions("~", true), ["~/"]);
     interp.set_cwd(base.join("sub")).unwrap();
     assert_eq!(interp.path_completions("../Doc", true), ["../Documents/"]);
+    // Windows では \ も区切り。フォルダの後ろにも \ を付ける
+    if cfg!(windows) {
+        assert_eq!(interp.path_completions("..\\Doc", true), ["..\\Documents\\"]);
+    }
     assert!(interp.path_completions("nosuch/x", false).is_empty());
     std::fs::remove_dir_all(&base).unwrap();
 }
