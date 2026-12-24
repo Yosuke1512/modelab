@@ -27,6 +27,27 @@
   "bundle": {
     "active": true,
     "targets": "all",
+    "publisher": "Yosuke Nakamura",
+    "copyright": "Copyright (c) 2026 Yosuke Nakamura. MIT OR Apache-2.0",
+    "license": "MIT OR Apache-2.0",
+    "category": "Education",
+    "shortDescription": "Numerical computing and control system design",
+    "longDescription": "A MATLAB-like numerical computing language with control system analysis functions and a block diagram editor.",
+    "homepage": "https://github.com/Yosuke1512/modelab",
+    "resources": {
+      "../../LICENSE-MIT": "LICENSE-MIT",
+      "../../LICENSE-APACHE": "LICENSE-APACHE",
+      "../../THIRD-PARTY-LICENSES.txt": "THIRD-PARTY-LICENSES.txt"
+    },
+    "fileAssociations": [
+      {
+        "ext": ["mld"],
+        "name": "modelab.diagram",
+        "description": "modelab block diagram",
+        "role": "Editor",
+        "mimeType": "application/x-modelab-diagram"
+      }
+    ],
     "icon": ["icons/32x32.png", "icons/128x128.png", "icons/128x128@2x.png", "icons/icon.icns", "icons/icon.ico"]
   }
 }

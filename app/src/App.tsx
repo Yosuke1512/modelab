@@ -1,9 +1,9 @@
 // メインウィンドウ。左に現在のフォルダ、中央の上に文書（ブロック線図・スクリプト・行列エディタ）のタブ、
 // 中央の下にコンソール、右に変数ブラウザを並べる（MATLAB のデスクトップと同じ並び）。ペインの境はドラッグで動かせる。
 
-import { emit } from "@tauri-apps/api/event";
+import { emit, listen } from "@tauri-apps/api/event";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { baseName, createFile, evaluate, getCwd, setCwd as changeDir, setLanguage, writeTextFile, type EvalReply, type VarInfo } from "./backend";
+import { baseName, createFile, dirName, evaluate, getCwd, setCwd as changeDir, setLanguage, takeStartupFiles, writeTextFile, type EvalReply, type VarInfo } from "./backend";
 import { Console, type ConsoleHandle } from "./console/Console";
 import { serializeDiagram } from "./diagram/core/model/serialize";
 import { DEFAULT_FILE_NAME, isDiagramPath } from "./diagram/io/file";
@@ -111,6 +111,23 @@ export function App() {
   // ファイルを種類に合わせて開く（図は図のエディタ、ほかはスクリプトのエディタ）
   const openFile = useCallback((path: string, line?: number) => (isDiagramPath(path) ? openDiagram(path) : openScript(path, line)), [openDiagram, openScript]);
   openFileRef.current = openFile;
+
+  // エクスプローラーで .mld・.m をダブルクリックして渡されたファイルを開く。起動したときの引数と、
+  // 起動しているときにもう一度開いたもの（Windows では 2 つ目のアプリを起動せず、こちらに渡す）。
+  // 起動したときは、現在のフォルダを最初のファイルのフォルダにする（図の変数を作るスクリプトなどを、すぐに実行できるように）
+  useEffect(() => {
+    void takeStartupFiles().then(async (paths) => {
+      if (paths.length === 0) return;
+      try {
+        setCwd(await changeDir(dirName(paths[0])));
+      } catch {
+        // フォルダに移れなくても、ファイルは開く
+      }
+      paths.forEach((path) => openFileRef.current(path));
+    });
+    const unlisten = listen<string[]>("open-files", (event) => event.payload.forEach((path) => openFileRef.current(path)));
+    return () => void unlisten.then((off) => off());
+  }, []);
 
   // 現在のフォルダに、空の図のファイルを作って開く
   const createDiagram = useCallback(

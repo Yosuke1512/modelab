@@ -4,6 +4,9 @@ description = "modelab のデスクトップアプリ（Tauri）"
 version.workspace = true
 edition.workspace = true
 publish.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
 
 [lib]
 name = "modelab_app_lib"
@@ -21,3 +24,7 @@ trash = "5"
 # 図を画像に保存するときのダイアログ
 tauri-plugin-dialog = "2"
 modelab-lang = { path = "../../crates/modelab-lang" }
+
+# エクスプローラーでファイルをダブルクリックしたとき、2 つ目のアプリを起動せず、起動しているアプリにファイルを渡す
+[target.'cfg(windows)'.dependencies]
+tauri-plugin-single-instance = "2"

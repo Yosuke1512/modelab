@@ -92,6 +92,8 @@ export const getFigure = (id: number) => invoke<FigureView | null>("get_figure",
 /** 表示の言語（エラー・警告・help の言語）を Rust の側に伝える */
 export const setLanguage = (language: "ja" | "en") => invoke<void>("set_language", { language });
 export const getLanguage = () => invoke<"ja" | "en">("get_language");
+/** 起動したときにコマンドラインで渡されたファイル（.mld・.m の絶対パス）。最初の 1 回だけ返す */
+export const takeStartupFiles = () => invoke<string[]>("take_startup_files");
 export const writeBinaryFile = (path: string, bytes: Uint8Array) => invoke<void>("write_binary_file", { path, bytes: Array.from(bytes) });
 
 export const listDir = (path: string) => invoke<DirEntry[]>("list_dir", { path });

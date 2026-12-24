@@ -1,11 +1,12 @@
 #!/usr/bin/env bash
 # Windows 版の実行ファイルを、WSL でクロスビルドして作る（cargo-xwin。Windows の側には何も入れない）。
-# 中身は Linux 版と同じソース（コミットしていない変更も含む）。インストーラーは GitHub Actions で作る（.github/workflows/windows.yml）。
+# 中身は Linux 版と同じソース（コミットしていない変更も含む）。配るインストーラーは GitHub Actions でも作る（.github/workflows/windows.yml）。
 #
-#   scripts/build-windows.sh
+#   scripts/build-windows.sh              実行ファイルだけ
+#   scripts/build-windows.sh --installer  NSIS のインストーラーも（makensis が要る: sudo apt install nsis）
 #
-# できた実行ファイルは、Windows の側のフォルダ（既定は C:\Users\<名前>\dev\modelab\modelab.exe）に写す
-# （WSL のフォルダから起動すると遅いため）。写し先は MODELAB_WINDOWS_DIR に WSL のパスで指定して変えられる。
+# できたものは、Windows の側のフォルダ（既定は C:\Users\<名前>\dev\modelab\）に写す（WSL のフォルダから起動すると遅いため）。
+# 実行ファイルは modelab.exe、インストーラーは modelab_<版>_x64-setup.exe。写し先は MODELAB_WINDOWS_DIR に WSL のパスで指定して変えられる。
 #
 # 前に用意するもの（README の「Windows 版を作る」）:
 #   cargo install --locked cargo-xwin
@@ -14,8 +15,15 @@ set -euo pipefail
 
 root="$(cd "$(dirname "$0")/.." && pwd)"
 
+installer=false
+[ "${1:-}" = "--installer" ] && installer=true
+
 cd "$root/app"
-pnpm tauri build --runner cargo-xwin --target x86_64-pc-windows-msvc --no-bundle
+if $installer; then
+  pnpm tauri build --runner cargo-xwin --target x86_64-pc-windows-msvc --bundles nsis
+else
+  pnpm tauri build --runner cargo-xwin --target x86_64-pc-windows-msvc --no-bundle
+fi
 
 exe="$root/target/x86_64-pc-windows-msvc/release/modelab-app.exe"
 # Windows のコマンドは、Windows のフォルダで実行する（WSL のフォルダ（UNC パス）だと cmd.exe が警告を出す）
@@ -25,3 +33,9 @@ mkdir -p "$dest"
 cp "$exe" "$dest/modelab.exe"
 echo
 echo "できた: $(wslpath -w "$dest/modelab.exe")"
+if $installer; then
+  for setup in "$root"/target/x86_64-pc-windows-msvc/release/bundle/nsis/*-setup.exe; do
+    cp "$setup" "$dest/"
+    echo "できた: $(wslpath -w "$dest/$(basename "$setup")")"
+  done
+fi

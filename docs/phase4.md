@@ -16,6 +16,7 @@
 
 - フェーズ 2 で残した図の画面の改善（ボード線図の横軸の連動、位相の目盛り、ナイキスト線図の縦横の比）を段階 1 に入れる
 - 段階 3 は量が多い（画面の文字 約 300 行、言語のメッセージ 約 520 行、help 約 1500 行）ので、3 つに分ける: 3a 切り替えの仕組みと画面の文字、3b 言語のエラー・警告・表示、3c help の英語
+- ライセンスは MIT と Apache-2.0 のデュアル。コード署名は最初の版ではしない（段階 4。仕様書 17 章の未決事項 2・7）
 - 文は日本語と英語を並べて書く（画面は `tr("日本語", "English")`、Rust は `tr!("日本語 {x}", "English {x}")`）。キーで引く辞書にしないのは、文とその訳を同じ場所で見比べられるようにするため
 - 言語は画面の右上で選び、すぐに切り替える（起動し直さない）。初めて起動したときは OS の言語が日本語なら日本語、ほかは英語（LANG=C などで分からないときは日本語）
 
@@ -27,7 +28,7 @@
   - [x] 3a. 切り替えの仕組みと画面の文字（2026-12-24）
   - [x] 3b. 言語のエラー・警告・表示（2026-12-24）
   - [x] 3c. help の英語（2026-12-24）
-- [ ] 4. 配布
+- [x] 4. 配布（2026-12-24）
 - [ ] 5. サンプルとチュートリアル
 
 ## 段階 1 の結果
@@ -70,3 +71,17 @@
 - `help/en.txt`: 組み込み関数 236 個と文法のキーワードの英語の説明。`ja.txt` と同じ項目を同じ順に、同じ分類の区切りで書く。「関連:」は「See also:」。分類の名前も英語（Language、Control: frequency response など）
 - `help`・`doc`・`lookfor` は、表示の言語の方の説明を使う（`help::catalog_for(Lang)`）。一覧の見出し・見つからないときの文も英語にした
 - テスト: `tests/help.rs`（英語と日本語で項目・順・分類の区切り・本文の行の数が同じこと、英語の説明に日本語が混じらないこと、両方の「関連」の名前に説明があること）、`tests/english.rs`（英語の help・lookfor の表示）
+
+## 段階 4 の結果
+
+- ライセンス: MIT と Apache-2.0 のデュアル（`LICENSE-MIT`、`LICENSE-APACHE`。Cargo と package.json にも書く）。ブロック線図のエディタの元の loop-canvas も同じ作者なので、同じライセンスにまとめる
+- インストーラー: NSIS だけ（`app/src-tauri/tauri.windows.conf.json`）。ユーザー単位（`%LOCALAPPDATA%\modelab`、管理者権限なし）。インストーラーの言語は Windows の言語に合わせて英語か日本語。MSI は管理者権限が要るので作らない。コード署名はしない（SmartScreen の進め方を README に書く）
+- `.mld` の関連付け（`tauri.conf.json` の `bundle.fileAssociations`。ユーザー単位のレジストリに書く）。ダブルクリックで起動すると、そのファイルを開き、現在のフォルダをそのファイルのフォルダにする。起動しているときにもう一度開くと、2 つ目のアプリは起動せず、起動しているウィンドウで開く（Windows だけ `tauri-plugin-single-instance`。Linux 版は開発用なので入れない）。`.m` は関連付けない（仕様書 17 章の 1。MATLAB と取り合わないように）
+  - Tauri のインストーラーは関連付けを書いたあとでエクスプローラーに知らせない（`SHChangeNotify` を呼ばない）ので、`.mld` に modelab のアイコンが出なかった。インストーラーに足す処理（`app/src-tauri/windows/installer-hooks.nsh`、`installerHooks`）で、インストールとアンインストールのあとに知らせる
+- ビルド: `scripts/build-windows.sh --installer` で WSL からインストーラーもクロスビルドできる（`makensis` が要る）。GitHub Actions は NSIS だけを Artifacts に置き、`v` のタグのときはリリースの下書きを作る
+- テスト: `file_args`（コマンドラインの引数から、開くファイルを選ぶ）
+- ライブラリのライセンスの一覧（`THIRD-PARTY-LICENSES.txt`）: MIT・Apache-2.0 などのライブラリは、配るときに著作権とライセンスの表示を付ける条件があるので、インストーラーに入れる（`LICENSE-MIT`、`LICENSE-APACHE` と一緒に、インストールしたフォルダに置く。`bundle.resources`）。`scripts/third-party-licenses.mjs` で作る
+  - Rust: `cargo-about`（設定は `about.toml`）。Windows 版の実行ファイルに入るもの 255 個（ビルドのときだけ使うものは除く）。使ってよいライセンスを `accepted` に並べ、ほかのライセンスのライブラリが入ると作るときにエラーになる
+  - 画面: `pnpm licenses list --prod`（本番用の依存 59 個）。パッケージのフォルダのライセンスのファイルを集める。ファイルのないもの（react-compiler-runtime、@mathjax/mathjax-newcm-font）は、同じリポジトリのパッケージの文か、標準の文を入れる
+  - 同じ文のライセンスは 1 つにまとめ、使っているライブラリを並べる。先頭に Cargo.lock と app/pnpm-lock.yaml のハッシュを書き、依存を変えて作り直し忘れると画面のテスト（`thirdPartyLicenses.test.ts`）が失敗する。何度作っても同じ中身になる
+  - テストで Node の機能を使うので、画面に `@types/node` を足した（開発用）

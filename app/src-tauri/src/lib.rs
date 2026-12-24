@@ -4,7 +4,8 @@
 mod engine;
 mod files;
 
-use std::sync::Arc;
+use std::path::Path;
+use std::sync::{Arc, Mutex};
 
 use engine::{Engine, EvalReply, FigureChange, FigureStore, FigureView, NumericView, VariableSlice};
 use modelab_lang::diagram::{Derivation, Place, SignalRef};
@@ -160,6 +161,27 @@ fn get_language() -> &'static str {
     }
 }
 
+/// 起動したときにコマンドラインで渡されたファイル（エクスプローラーで .mld をダブルクリックしたときなど）。画面が読み終わってから 1 回だけ渡す
+struct StartupFiles(Mutex<Vec<String>>);
+
+/// コマンドラインの引数のうち、開けるファイル（.mld と .m）の絶対パス。相対パスは cwd から
+fn file_args(args: &[String], cwd: &Path) -> Vec<String> {
+    args.iter()
+        .filter(|arg| !arg.starts_with('-'))
+        .map(|arg| cwd.join(arg))
+        .filter(|path| {
+            let ext = path.extension().and_then(|e| e.to_str()).map(str::to_ascii_lowercase);
+            path.is_file() && matches!(ext.as_deref(), Some("mld" | "m"))
+        })
+        .map(|path| path.display().to_string())
+        .collect()
+}
+
+#[tauri::command]
+fn take_startup_files(files: State<'_, StartupFiles>) -> Vec<String> {
+    std::mem::take(&mut *files.0.lock().unwrap_or_else(|e| e.into_inner()))
+}
+
 /// 画像のファイルを書く（図の PNG・SVG の保存）
 #[tauri::command]
 fn write_binary_file(path: String, bytes: Vec<u8>) -> Result<(), String> {
@@ -196,9 +218,23 @@ fn apply_figure_change(app: &AppHandle, store: &Arc<FigureStore>, change: Figure
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    tauri::Builder::default()
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let startup = file_args(&args, &std::env::current_dir().unwrap_or_default());
+    let builder = tauri::Builder::default();
+    // 2 つ目の起動は、開くファイルを起動しているアプリに渡して、そのウィンドウを前に出す（ほかのプラグインより先に入れる）
+    #[cfg(windows)]
+    let builder = builder.plugin(tauri_plugin_single_instance::init(|app, argv, cwd| {
+        let files = file_args(argv.get(1..).unwrap_or_default(), Path::new(&cwd));
+        if let Some(window) = app.get_webview_window("main") {
+            let _ = window.unminimize();
+            let _ = window.set_focus();
+        }
+        let _ = app.emit_to("main", "open-files", files);
+    }));
+    builder
         .plugin(tauri_plugin_dialog::init())
         .manage(Engine::spawn())
+        .manage(StartupFiles(Mutex::new(startup)))
         .on_window_event(|window, event| {
             // 図のウィンドウを手で閉じたら、インタプリタからも図を消す（次の plot は新しい図に描く）
             if let WindowEvent::Destroyed = event
@@ -218,6 +254,7 @@ pub fn run() {
             get_figure,
             set_language,
             get_language,
+            take_startup_files,
             write_binary_file,
             derive_diagram,
             diagram_numeric,
@@ -237,4 +274,24 @@ pub fn run() {
         ])
         .run(tauri::generate_context!())
         .expect("modelab を起動できません (cannot start modelab)");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::file_args;
+
+    #[test]
+    fn file_args_pick_diagrams_and_scripts() {
+        let dir = std::env::temp_dir().join(format!("modelab-args-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("sub")).unwrap();
+        for name in ["a.mld", "b.m", "c.txt", "sub/D.MLD"] {
+            std::fs::write(dir.join(name), "").unwrap();
+        }
+        let absolute = dir.join("b.m").display().to_string();
+        let args: Vec<String> = ["a.mld", &absolute, "c.txt", "missing.mld", "--flag", "sub/D.MLD"].iter().map(|s| s.to_string()).collect();
+        let files = file_args(&args, &dir);
+        let expected: Vec<String> = [dir.join("a.mld"), dir.join("b.m"), dir.join("sub/D.MLD")].iter().map(|p| p.display().to_string()).collect();
+        assert_eq!(files, expected);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
 }

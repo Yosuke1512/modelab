@@ -6,6 +6,28 @@ MATLAB 寄りの文法の数値計算言語と、制御系の解析の関数、�
 
 表示の言語は日本語と英語（画面の右上で切り替える）。画面の文字、言語のエラー・警告、`help` の説明が切り替わる。
 
+## インストール（Windows 10・11）
+
+1. [Releases](https://github.com/Yosuke1512/modelab/releases) から `modelab_<版>_x64-setup.exe` をダウンロードして実行する。
+   管理者権限は要らない（ユーザーごとに `%LOCALAPPDATA%\modelab` に入る）。インストーラーは、Windows の言語が日本語なら日本語で出る
+2. 署名をしていないので、初めて実行すると SmartScreen の「Windows によって PC が保護されました」が出る。「詳細情報」→「実行」で進める
+3. スタートメニューの modelab から起動する。`.mld`（ブロック線図）のファイルは、ダブルクリックで modelab で開く（起動しているときは、そのウィンドウで開く）
+4. 消すときは、Windows の「設定」→「アプリ」→「インストールされているアプリ」の modelab から
+
+画面は Microsoft Edge WebView2 で描く。Windows 11 と、更新している Windows 10 には入っている（なければ、インストーラーがダウンロードして入れる）。
+
+## ライセンス
+
+MIT と Apache-2.0 のデュアルライセンス（[LICENSE-MIT](LICENSE-MIT)、[LICENSE-APACHE](LICENSE-APACHE)）。どちらか好きな方の条件で使える。
+
+アプリに入っているライブラリのライセンスの一覧は [THIRD-PARTY-LICENSES.txt](THIRD-PARTY-LICENSES.txt)（インストールしたフォルダにも入る）。
+依存を変えたら作り直す（作り直し忘れは画面のテストで分かる）:
+
+```sh
+cargo install --locked cargo-about --features cli   # 初回だけ
+node scripts/third-party-licenses.mjs
+```
+
 ## 構成
 
 | 場所 | 内容 |
@@ -65,15 +87,22 @@ ln -s /usr/lib/llvm-18/bin/llvm-lib ~/.local/bin/llvm-lib
 ln -s /usr/lib/llvm-18/bin/llvm-ar ~/.local/bin/llvm-ar
 ln -s "$(find ~/.rustup/toolchains -path '*x86_64-unknown-linux-gnu/bin/rust-lld' | head -1)" ~/.local/bin/lld-link
 
-scripts/build-windows.sh   # C:\Users\<名前>\dev\modelab\modelab.exe ができる
+scripts/build-windows.sh               # C:\Users\<名前>\dev\modelab\modelab.exe ができる
+scripts/build-windows.sh --installer   # NSIS のインストーラー（modelab_<版>_x64-setup.exe）も作る
 ```
+
+インストーラーを作るには `makensis` が要る（`sudo apt install nsis`）。
 
 C ランタイムは実行ファイルに入れ込む（`.cargo/config.toml`。Visual C++ の再頒布パッケージが入っていない PC でも起動する）。
 署名はしていないので、初めて実行すると SmartScreen の警告が出る（「詳細情報」→「実行」）。
 
-**GitHub Actions で作る（インストーラーと、Windows でのテスト）。** `.github/workflows/windows.yml`。
+**GitHub Actions で作る（配るインストーラーと、Windows でのテスト）。** `.github/workflows/windows.yml`。
 `v` で始まるタグを push したときと、Actions の画面から手で動かしたときに、Windows のマシンでテストとビルドをして、
-実行ファイルと NSIS・MSI のインストーラーを Artifacts に置く。
+実行ファイルと NSIS のインストーラーを Artifacts に置く。タグのときは、インストーラーを付けたリリースの下書きも作る
+（GitHub の画面で中身を確かめてから公開する）。
+
+インストーラーの設定は `app/src-tauri/tauri.windows.conf.json`（NSIS・ユーザー単位・英語と日本語）と、
+`tauri.conf.json` の `bundle`（`.mld` の関連付けなど）。
 
 ## テスト
 
