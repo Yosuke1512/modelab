@@ -785,6 +785,7 @@ body {
 
 /* シミュレーションが終わったときの知らせ */
 .lc-simulated {
+  white-space: nowrap;
   padding: 3px 9px;
   border-radius: 999px;
   background: var(--lc-accent-soft);
@@ -1940,6 +1941,7 @@ body {
 }
 
 .lc-pane-body {
+  position: relative;
   display: flex;
   flex: 1;
   min-height: 0;
@@ -1973,6 +1975,15 @@ body {
   margin-left: auto;
 }
 
+/* パネルの切り替えは、狭くてツールバーを横に送るときも、右端に見せておく */
+.lc-toolbar-pin {
+  position: sticky;
+  right: -8px;
+  z-index: 1;
+  align-self: stretch;
+  background: var(--lc-surface);
+}
+
 /* 幅は仕切りで決める（style の width）。狭いペインでは、図の見える幅（320px か半分）を残す */
 .lc-inspector {
   display: flex;
@@ -1982,6 +1993,27 @@ body {
   max-width: max(50%, calc(100% - 320px));
   border-left: 1px solid var(--lc-border);
   background: var(--lc-surface);
+}
+
+/* 伝達関数と応答を隠している間の、選んだ要素の編集 */
+.lc-inspector--floating {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  z-index: 5;
+  width: 320px;
+  max-width: calc(100% - 24px);
+  max-height: calc(100% - 24px);
+  overflow-y: auto;
+  border: 1px solid var(--lc-border);
+  border-radius: 10px;
+  box-shadow: 0 4px 16px rgb(0 0 0 / 0.14);
+}
+
+.lc-panel-toggle[aria-pressed="true"] {
+  border-color: var(--lc-accent) !important;
+  background: var(--lc-accent-soft) !important;
+  color: var(--lc-accent) !important;
 }
 
 /* 選択した要素の編集は上に（長くなればそこだけスクロール） */

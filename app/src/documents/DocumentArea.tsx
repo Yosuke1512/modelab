@@ -164,8 +164,9 @@ export function DocumentArea({ docs, layout, dirty, onSelect, onClose, onFocusPa
   // ペインを 2 つに分けるボタン。タブが 2 つ以上あれば、今のタブを新しいペインに移す
   const splitButton = (pane: Pane, side: "right" | "down") => {
     const label = side === "right" ? tr("左右に分ける", "Split left and right") : tr("上下に分ける", "Split top and bottom");
+    const keys = side === "right" ? "Ctrl+Shift+L" : "Ctrl+Shift+J";
     return (
-      <button type="button" aria-label={label} title={label} onClick={() => onSplit(pane.id, side, pane.tabs.length > 1 ? pane.active : undefined)}>
+      <button type="button" aria-label={label} title={`${label} (${keys})`} onClick={() => onSplit(pane.id, side, pane.tabs.length > 1 ? pane.active : undefined)}>
         <SplitIcon axis={side === "right" ? "x" : "y"} />
       </button>
     );

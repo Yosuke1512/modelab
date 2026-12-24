@@ -17,6 +17,7 @@ import { useEffect, useId, useImperativeHandle, useMemo, useRef, useState, type 
 import { copyFragment, pasteFragment, pasteOffset } from "../core/model/clipboard";
 import { baseName as fileNameOf, createFile, dirName, fileModified, interrupt, joinPath, readTextFile, writeTextFile } from "../../backend";
 import { syncAllPorts, terminalsOf, type Terminals } from "../core/model/blockPorts";
+import { useSidePanel } from "./state/sidePanel";
 import { SimulationBanner } from "./SimulationBanner";
 import { addNode, isSameDiagram, removeElements, updateNode, updateWire } from "../core/model/edit";
 import { diagramFileNameInFolder, subsystemFileName, subsystemTemplate } from "../core/model/subsystem";
@@ -138,6 +139,7 @@ export function Editor({
   const [highlight, setHighlight] = useState<Highlight | null>(null);
   // サイドバーの下で見せるもの（伝達関数か応答）と、サイドバーの幅
   const [sideTab, setSideTab] = useState<SideTab>("derivation");
+  const [panelOpen, togglePanel] = useSidePanel();
   const [sideWidth, setSideWidth] = useState(SIDEBAR_WIDTH);
   const sideWidthAtDrag = useRef(SIDEBAR_WIDTH);
   const { flowProps, selection, select, measured, routes } = useFlowBinding(diagram, actions, highlight);
@@ -416,6 +418,11 @@ export function Editor({
         simulating={simulating}
         simulated={simulated?.diagram === diagram ? simulated : undefined}
         onExport={(format) => void exportImage(format)}
+        panelOpen={panelOpen}
+        onTogglePanel={() => {
+          setHighlight(null);
+          togglePanel();
+        }}
         ts={diagram.ts}
         onChangeTs={
           linked
@@ -482,24 +489,35 @@ export function Editor({
             </ReactFlow>
           </WireEditingContext>
         </div>
-        <Splitter
-          axis="x"
-          label={tr("サイドバーの幅", "Sidebar width")}
-          onStart={() => (sideWidthAtDrag.current = sideWidth)}
-          onDrag={(delta) => setSideWidth(Math.round(Math.min(SIDEBAR_LIMITS[1], Math.max(SIDEBAR_LIMITS[0], sideWidthAtDrag.current - delta))))}
-        />
-        <aside className="lc-inspector" style={{ width: sideWidth }} aria-label={tr("編集と伝達関数", "Properties and transfer function")}>
-          <div className="lc-inspector-props">{propertyPanel}</div>
-          <div className="lc-inspector-tabs" role="tablist" aria-label={tr("伝達関数と応答", "Transfer function and response")}>
-            <button type="button" role="tab" aria-selected={sideTab === "derivation"} onClick={() => setSideTab("derivation")}>
-              {tr("伝達関数", "Transfer function")}
-            </button>
-            <button type="button" role="tab" aria-selected={sideTab === "response"} onClick={() => setSideTab("response")}>
-              {tr("応答", "Response")}
-            </button>
-          </div>
-          <div className="lc-inspector-body">{sideTab === "derivation" ? derivationPanel : analysisPanel}</div>
-        </aside>
+        {panelOpen ? (
+          <>
+            <Splitter
+              axis="x"
+              label={tr("サイドバーの幅", "Sidebar width")}
+              onStart={() => (sideWidthAtDrag.current = sideWidth)}
+              onDrag={(delta) => setSideWidth(Math.round(Math.min(SIDEBAR_LIMITS[1], Math.max(SIDEBAR_LIMITS[0], sideWidthAtDrag.current - delta))))}
+            />
+            <aside className="lc-inspector" style={{ width: sideWidth }} aria-label={tr("編集と伝達関数", "Properties and transfer function")}>
+              <div className="lc-inspector-props">{propertyPanel}</div>
+              <div className="lc-inspector-tabs" role="tablist" aria-label={tr("伝達関数と応答", "Transfer function and response")}>
+                <button type="button" role="tab" aria-selected={sideTab === "derivation"} onClick={() => setSideTab("derivation")}>
+                  {tr("伝達関数", "Transfer function")}
+                </button>
+                <button type="button" role="tab" aria-selected={sideTab === "response"} onClick={() => setSideTab("response")}>
+                  {tr("応答", "Response")}
+                </button>
+              </div>
+              <div className="lc-inspector-body">{sideTab === "derivation" ? derivationPanel : analysisPanel}</div>
+            </aside>
+          </>
+        ) : (
+          // パネルを隠している間は、選んだ要素の編集だけを、図の上に重ねて出す（選ぶたびに図の幅が変わらないように）
+          selection.nodes.size + selection.wires.size > 0 && (
+            <aside className="lc-inspector lc-inspector--floating" aria-label={tr("編集", "Properties")}>
+              {propertyPanel}
+            </aside>
+          )
+        )}
       </div>
     </section>
   );

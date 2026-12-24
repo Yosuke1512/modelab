@@ -237,6 +237,15 @@ export const IconToWorkspace = () => (
   </Icon>
 );
 
+// 右側のパネル
+export const IconSidePanel = () => (
+  <Icon>
+    <rect x="3" y="4" width="18" height="16" rx="2" />
+    <path d="M14 4v16" />
+    <path d="M16.5 8.5h2M16.5 12h2" />
+  </Icon>
+);
+
 export const IconRun = () => (
   <Icon>
     <path d="M7 5v14l12-7z" fill="currentColor" />

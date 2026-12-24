@@ -3,7 +3,7 @@
 
 import { useEffect, useState, type ComponentType } from "react";
 import type { NodeKind } from "../../core/model/types";
-import { IconBlock, IconBranch, IconFromWorkspace, IconImage, IconInput, IconOutput, IconRedo, IconRun, IconToWorkspace, IconSave, IconSaveAs, IconSum, IconUndo } from "../icons";
+import { IconBlock, IconBranch, IconFromWorkspace, IconImage, IconInput, IconOutput, IconRedo, IconRun, IconSidePanel, IconToWorkspace, IconSave, IconSaveAs, IconSum, IconUndo } from "../icons";
 import { Menu } from "./Menu";
 import { tr, useLang } from "../../../i18n";
 
@@ -33,6 +33,9 @@ type Props = {
   simulating?: boolean;
   simulated?: { names: string[]; seconds: number };
   onExport: (format: "svg" | "png") => void;
+  // 伝達関数と応答のパネルを出しているかと、その切り替え
+  panelOpen: boolean;
+  onTogglePanel: () => void;
   // 図のサンプル時間（なければ連続時間の図）と、その変更
   ts?: number;
   onChangeTs?: (ts: number | undefined) => void;
@@ -92,7 +95,7 @@ function TimeDomain({ ts, onChange }: { ts?: number; onChange: (ts: number | und
   );
 }
 
-export function Toolbar({ canUndo, canRedo, linked = false, onUndo, onRedo, onAdd, onSave, onSaveAs, onSimulate, simulating, simulated, onExport, ts, onChangeTs }: Props) {
+export function Toolbar({ canUndo, canRedo, linked = false, onUndo, onRedo, onAdd, onSave, onSaveAs, onSimulate, simulating, simulated, onExport, panelOpen, onTogglePanel, ts, onChangeTs }: Props) {
   useLang();
   const linkedHint = tr("中身の図のタブでは使えません", "Not available in the tab of an inner diagram");
   return (
@@ -165,6 +168,19 @@ export function Toolbar({ canUndo, canRedo, linked = false, onUndo, onRedo, onAd
             { label: tr("PNG で書き出す", "Export as PNG"), icon: IconImage, onSelect: () => onExport("png") },
           ]}
         />
+      </div>
+
+      <div className="lc-toolbar-group lc-toolbar-pin">
+        <button
+          type="button"
+          className="lc-panel-toggle"
+          aria-pressed={panelOpen}
+          onClick={onTogglePanel}
+          title={panelOpen ? tr("伝達関数と応答のパネルを隠す", "Hide the transfer function and response panel") : tr("伝達関数と応答のパネルを出す", "Show the transfer function and response panel")}
+        >
+          <IconSidePanel />
+          {tr("伝達関数・応答", "Analysis")}
+        </button>
       </div>
     </div>
   );

@@ -33,9 +33,9 @@ import { useFigures } from "./figure/figures";
 import { FolderPanel } from "./folder/FolderPanel";
 import { isLang, tr, useLang } from "./i18n";
 import { changeLanguage, reloadSettings, settings, settingsState, startupCommands, useSettings } from "./settings";
-import { focusDocument, paneKey, tabKey } from "./layout/paneFocus";
+import { focusDocument, paneKey, splitKey, tabKey } from "./layout/paneFocus";
 import { movedPath } from "./documents/movedPath";
-import { CONSOLE, closeTab, emptyLayout, focusPane, moveTab, neighbor, nextTab, openTab, paneForFigure, removePane, setRatio, showTab, splitPane } from "./layout/panes";
+import { CONSOLE, closeTab, emptyLayout, focusPane, moveTab, neighbor, nextTab, openTab, paneForFigure, removePane, setRatio, showTab, splitFocused, splitPane } from "./layout/panes";
 import { Splitter, usePaneSizes } from "./layout/Splitter";
 import { MatrixEditor } from "./workspace/MatrixEditor";
 import { VariableBrowser } from "./workspace/VariableBrowser";
@@ -345,6 +345,16 @@ export function App() {
           setLayout((prev) => openTab(prev, tab));
           enterPane();
         }
+        return;
+      }
+      // Ctrl+Shift+H・J・K・L か Ctrl+Shift+矢印キーで、使っているペインを分ける（押し続けても 1 度だけ）
+      const splitSide = splitKey(event);
+      if (splitSide && !at?.closest("dialog, [role=dialog]")) {
+        event.preventDefault();
+        event.stopPropagation();
+        if (event.repeat) return;
+        setLayout((prev) => splitFocused(prev, splitSide));
+        enterPane();
         return;
       }
       const key = paneKey(event);

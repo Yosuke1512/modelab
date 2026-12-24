@@ -1,4 +1,4 @@
-// ペインの間を Ctrl+H・J・K・L か Ctrl+矢印キーで移る。ペインの中のタブは Ctrl+Tab と Ctrl+Shift+Tab で移る。
+// ペインの間を Ctrl+H・J・K・L か Ctrl+矢印キーで移り、Shift も押すとその向きに分ける。ペインの中のタブは Ctrl+Tab と Ctrl+Shift+Tab で移る。
 
 import type { Side } from "./panes";
 
@@ -6,12 +6,19 @@ const KEYS: Record<string, Side> = { h: "left", j: "down", k: "up", l: "right", 
 
 type Key = Pick<KeyboardEvent, "key" | "ctrlKey" | "metaKey" | "altKey" | "shiftKey" | "isComposing">;
 
+const sideOf = (event: Key): Side | undefined => {
+  if (!event.ctrlKey || event.metaKey || event.altKey || event.isComposing) return undefined;
+  const key = event.key.toLowerCase();
+  return Object.hasOwn(KEYS, key) ? KEYS[key] : undefined;
+};
+
+/** ペインを分けるキー（Ctrl+Shift+H・J・K・L か Ctrl+Shift+矢印キー）なら、新しいペインを作る向き */
+export const splitKey = (event: Key): Side | undefined => (event.shiftKey ? sideOf(event) : undefined);
+
 /** ペインを移るキーなら、その向き。arrow は矢印キーか（移る先がなければ、単語ごとの移動などのふつうの働きに任せる） */
 export function paneKey(event: Key): { side: Side; arrow: boolean } | undefined {
-  if (!event.ctrlKey || event.metaKey || event.altKey || event.shiftKey || event.isComposing) return undefined;
-  const key = event.key.toLowerCase();
-  const side = Object.hasOwn(KEYS, key) ? KEYS[key] : undefined;
-  return side && { side, arrow: key.startsWith("arrow") };
+  const side = event.shiftKey ? undefined : sideOf(event);
+  return side && { side, arrow: event.key.startsWith("Arrow") };
 }
 
 /** タブを移るキー（Ctrl+Tab で次、Ctrl+Shift+Tab で前）なら、その向き */

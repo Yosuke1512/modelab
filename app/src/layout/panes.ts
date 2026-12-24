@@ -103,6 +103,12 @@ export function moveTab(layout: Layout, tab: string, pane: number, index: number
   return focusPane(changePane(closeTab(layout, tab), pane, insert), pane);
 }
 
+/** 使っているペインを side の側に分ける。タブが 2 つ以上あれば、今のタブを新しいペインに移し、1 つなら空のペインを作る */
+export function splitFocused(layout: Layout, side: Side): Layout {
+  const pane = panesOf(layout.root).find((p) => p.id === layout.focus);
+  return pane ? splitPane(layout, pane.id, side, pane.tabs.length > 1 ? pane.active : undefined) : layout;
+}
+
 /** ペインを分け、side の側に新しいペインを作る。tab があれば、そこへ移す */
 export function splitPane(layout: Layout, pane: number, side: Side, tab?: string): Layout {
   const source = tab === undefined ? undefined : paneOf(layout, tab);
