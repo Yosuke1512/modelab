@@ -10,6 +10,7 @@ mod display;
 mod error;
 mod figure;
 mod freq;
+pub mod fsmove;
 pub mod help;
 mod index;
 mod interp;

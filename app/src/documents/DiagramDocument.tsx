@@ -8,6 +8,7 @@ import type { Diagram } from "../diagram/core/model/types";
 import { DEFAULT_FILE_NAME, readFile, type DiagramFile } from "../diagram/io/file";
 import { Editor } from "../diagram/ui/Editor";
 import { tr } from "../i18n";
+import type { MovedFile } from "./DocumentArea";
 
 export const EMPTY_DIAGRAM: Diagram = { version: 2, nodes: [], wires: [] };
 
@@ -45,12 +46,14 @@ type Props = {
   onSaved: () => void;
   // 図のファイルを文書のタブで開く（ブロックの中身の図）
   onOpenDiagram: (path: string) => void;
+  // ファイルを移したら、移した先
+  moved?: MovedFile;
   // 復旧用のファイルの鍵（文書の ID）と、異常終了から復旧した図（あれば、ファイルの図の代わりに出し、保存していない変更にする）
   recoveryKey: string;
   recovered?: string;
 };
 
-export function DiagramDocument({ source, cwd, active, visible, onDirtyChange, onFileChange, onParameters, workspaceVersion, onEval, onSimulate, onSaved, onOpenDiagram, recoveryKey, recovered }: Props) {
+export function DiagramDocument({ source, cwd, active, visible, onDirtyChange, onFileChange, onParameters, workspaceVersion, onEval, onSimulate, onSaved, onOpenDiagram, moved, recoveryKey, recovered }: Props) {
   const [loaded, setLoaded] = useState<Loaded | undefined>(() => (source ? undefined : withRecovered(EMPTY_DIAGRAM, { name: DEFAULT_FILE_NAME, dir: cwd }, recovered)));
 
   useEffect(() => {
@@ -79,6 +82,7 @@ export function DiagramDocument({ source, cwd, active, visible, onDirtyChange, o
           initialDiagram={loaded.diagram}
           initialSaved={loaded.saved}
           initialFile={loaded.file}
+          moved={moved}
           recoveryKey={recoveryKey}
           folder={cwd}
           active={active}

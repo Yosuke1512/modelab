@@ -246,3 +246,113 @@ fn path_completions() {
     assert!(interp.path_completions("nosuch/x", false).is_empty());
     std::fs::remove_dir_all(&base).unwrap();
 }
+
+// mv のテスト用のフォルダ。中身は「名前」（フォルダ）か「名前=中身」
+fn mv_dir(entries: &[&str]) -> (PathBuf, Interp) {
+    let dir = std::fs::canonicalize(temp_dir()).unwrap();
+    for entry in entries {
+        match entry.split_once('=') {
+            Some((name, text)) => std::fs::write(dir.join(name), text).unwrap(),
+            None => std::fs::create_dir_all(dir.join(entry)).unwrap(),
+        }
+    }
+    let interp = interp_in(&dir);
+    (dir, interp)
+}
+
+fn mv_error(interp: &mut Interp, src: &str) -> String {
+    interp.eval(src).error.unwrap_or_else(|| panic!("{src} がエラーにならない")).message.clone()
+}
+
+fn tree(dir: &std::path::Path) -> Vec<String> {
+    fn walk(dir: &std::path::Path, prefix: &str, out: &mut Vec<String>) {
+        for e in std::fs::read_dir(dir).unwrap().map(|e| e.unwrap()) {
+            let name = format!("{prefix}{}", e.file_name().to_string_lossy());
+            if e.file_type().unwrap().is_dir() {
+                out.push(format!("{name}/"));
+                walk(&e.path(), &format!("{name}/"), out);
+            } else {
+                out.push(format!("{name}={}", std::fs::read_to_string(e.path()).unwrap()));
+            }
+        }
+    }
+    let mut out = Vec::new();
+    walk(dir, "", &mut out);
+    out.sort();
+    out
+}
+
+#[test]
+fn mv_moves_and_renames() {
+    let (dir, mut i) = mv_dir(&["a.csv=1", "b.csv=2", "c d.txt=3", "sub", "x=9"]);
+    assert_eq!(run(&mut i, "mv a.csv z.csv"), "");
+    assert_eq!(run(&mut i, "mv -v *.csv \"c d.txt\" sub"), "'b.csv' -> 'sub/b.csv' に移しました\n'z.csv' -> 'sub/z.csv' に移しました\n'c d.txt' -> 'sub/c d.txt' に移しました\n");
+    assert_eq!(tree(&dir), ["sub/", "sub/b.csv=2", "sub/c d.txt=3", "sub/z.csv=1", "x=9"]);
+    // 上のフォルダへ。変数の名前、-t、上書き
+    run(&mut i, "cd sub; f = 'z.csv'; mv(f, '..'); mv -t .. b.csv; mv 'c d.txt' ../x");
+    assert_eq!(tree(&dir), ["b.csv=2", "sub/", "x=3", "z.csv=1"]);
+    // 現在のフォルダを移すと、付いていく。移したものは画面に知らせる
+    let outcome = i.eval("mv ../sub ../new; mv ../* .");
+    assert_eq!(i.cwd(), dir.join("new"));
+    assert_eq!(outcome.moved[0], (dir.join("sub"), dir.join("new")));
+    assert_eq!(outcome.moved.len(), 4);
+    assert!(outcome.error.unwrap().message.contains("その中の './new' には移せません"));
+    // * は式ではなくパターン
+    run(&mut i, "mv * ..");
+    assert_eq!(tree(&dir), ["b.csv=2", "new/", "x=3", "z.csv=1"]);
+}
+
+#[test]
+fn mv_overwrites_like_linux() {
+    let (dir, mut i) = mv_dir(&["a=1", "b=2"]);
+    assert!(run(&mut i, "mv -n a b").contains("移しませんでした"));
+    assert!(run(&mut i, "mv -i a b").contains("聞けません"));
+    assert_eq!(tree(&dir), ["a=1", "b=2"]);
+    // 最後の -f・-i・-n が効く
+    run(&mut i, "mv -nf a b");
+    assert_eq!(tree(&dir), ["b=1"]);
+    let (dir, mut i) = mv_dir(&["a=1", "b=2", "c=3"]);
+    run(&mut i, "mv -b a b; mv --backup=numbered c b");
+    assert_eq!(tree(&dir), ["b.~1~=1", "b=3", "b~=2"]);
+    // -u は、元が新しいときだけ
+    let (dir, mut i) = mv_dir(&["old=1", "new=2"]);
+    std::fs::File::options().write(true).open(dir.join("old")).unwrap().set_modified(std::time::UNIX_EPOCH).unwrap();
+    assert_eq!(run(&mut i, "mv -u old new"), "");
+    assert_eq!(tree(&dir), ["new=2", "old=1"]);
+    run(&mut i, "mv -u new old");
+    assert_eq!(tree(&dir), ["old=2"]);
+}
+
+#[test]
+fn mv_errors() {
+    let (dir, mut i) = mv_dir(&["d/a", "d/a/x=1", "a", "f=2", "p", "q", "p/s=3", "q/s=4"]);
+    let before = tree(&dir);
+    for (src, message) in [
+        ("mv", "移すファイル"),
+        ("mv f", "'f' の移す先"),
+        ("mv zz d", "'zz' を調べられません"),
+        ("mv *.none d", "'*.none' を調べられません"),
+        ("mv f f", "同じファイル"),
+        ("mv f .", "同じファイル"),
+        ("mv f no/", "フォルダではありません"),
+        ("mv f/ g", "フォルダではありません"),
+        ("mv f no/x", "そのような"),
+        ("mv f a no", "移す先 'no'"),
+        ("mv a d", "空ではありません"),
+        ("mv -T f a", "フォルダでない 'f'"),
+        ("mv -T a f", "フォルダ 'a'"),
+        ("mv d d/a", "その中の"),
+        ("mv . d", "使用中"),
+        ("mv -q f g", "'-q'"),
+        ("mv --foo f g", "'--foo'"),
+        ("mv -bn f g", "同時に"),
+        ("mv -T f a g", "余分な引数"),
+    ] {
+        let got = mv_error(&mut i, src);
+        assert!(got.contains(message), "{src}: {got}");
+        assert_eq!(tree(&dir), before, "{src}");
+    }
+    // 1 つが失敗しても、残りは移す。同じ名前のものを続けて移しても、上書きしない
+    assert!(mv_error(&mut i, "mv p/s zz q/s a").contains("移したばかりの 'a/s'"));
+    assert_eq!(tree(&dir), ["a/", "a/s=3", "d/", "d/a/", "d/a/x=1", "f=2", "p/", "q/", "q/s=4"]);
+}

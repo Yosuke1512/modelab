@@ -10,10 +10,12 @@ import { dropSide, paneOf, panesOf, place, type Layout, type Pane, type Rect, ty
 import { Splitter } from "../layout/Splitter";
 import { startTabDrag } from "./tabDrag";
 
+// ファイルを移した知らせ（図のエディタが、保存先を合わせる）
+export type MovedFile = { path: string };
 // 図の source は開いたファイル（新しい図ならなし）、path は今の保存先（.json から開いた図は、保存するまでなし）
 export type Doc =
   // recovered: 異常終了から復旧した中身（あれば、ファイルの中身の代わりに出す）
-  | { id: string; kind: "diagram"; title: string; source?: string; path?: string; recovered?: string }
+  | { id: string; kind: "diagram"; title: string; source?: string; path?: string; recovered?: string; moved?: MovedFile }
   | { id: string; kind: "script"; path: string; title: string; recovered?: string }
   | { id: string; kind: "matrix"; name: string; title: string }
   // plot などの図

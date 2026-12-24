@@ -20,6 +20,8 @@ export type EvalReply = {
   cwd: string;
   // open・edit で開くファイル
   open: string[];
+  // mv で移したファイルとフォルダ（元、先）
+  moved: [from: string, to: string][];
   // exit・quit で、アプリの終了を頼まれた（保存していない文書を確かめてから閉じる）
   exit: boolean;
 };
@@ -117,6 +119,8 @@ export const fileModified = (path: string) => invoke<number | null>("file_modifi
 export const createFile = (path: string) => invoke<void>("create_file", { path });
 export const createDir = (path: string) => invoke<void>("create_dir", { path });
 export const renamePath = (from: string, to: string) => invoke<void>("rename_path", { from, to });
+/** フォルダ dir の中に移し、移した先のパスを返す。同じ名前のファイルがあって overwrite でなければ、移さずに null */
+export const moveInto = (from: string, dir: string, overwrite: boolean) => invoke<string | null>("move_into", { from, dir, overwrite });
 export const trashPath = (path: string) => invoke<void>("trash_path", { path });
 /** 設定ファイル（ホームの .modelab）を読む。なければ、ひな形を作る */
 export const loadSettings = () => invoke<LoadedSettings>("load_settings");

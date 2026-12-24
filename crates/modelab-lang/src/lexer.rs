@@ -68,6 +68,9 @@ pub struct Token {
     pub span: Span,
 }
 
+// ファイルやフォルダを引数にとるコマンド。空白のある名前を、シェルと同じく " でも囲める
+const FILE_COMMANDS: &[&str] = &["cd", "ls", "dir", "mv", "open", "edit", "run", "addpath", "rmpath"];
+
 const KEYWORDS: &[&str] = &[
     "if", "elseif", "else", "for", "while", "switch", "case", "otherwise", "function", "return", "break", "continue",
     "try", "catch", "global", "persistent", "parfor", "spmd", "classdef",
@@ -303,7 +306,8 @@ impl Lexer<'_> {
         }
         // 二項演算子の後ろに空白があれば式（a + b、a == b）。ただし、演算子の後ろが文の終わりまで空白だけなら、
         // 式としては必ず誤りなので、コマンドの引数として読む（cd - は cd('-')）
-        let op = operator_len(&self.b[p..]);
+        // mv * フォルダ の * はファイル名のパターンなので、mv だけは式と読まない
+        let op = if word == "mv" { 0 } else { operator_len(&self.b[p..]) };
         if op > 0 && self.b.get(p + op).is_none_or(|&c| matches!(c, b' ' | b'\t' | b'\n' | b'\r')) {
             let mut q = p + op;
             while self.b.get(q).is_some_and(|&c| is_blank(c)) {
@@ -315,14 +319,15 @@ impl Lexer<'_> {
         }
         let word = word.to_string();
         self.pos = word_end;
-        self.push(Tok::Ident(word), start);
+        self.push(Tok::Ident(word.clone()), start);
         self.pos = p;
-        let args = self.command_args()?;
+        let args = self.command_args(FILE_COMMANDS.contains(&word.as_str()))?;
         self.push(Tok::CommandArgs(args), p);
         Ok(true)
     }
 
-    fn command_args(&mut self) -> Result<Vec<String>> {
+    // double_quotes: " でも囲めるか
+    fn command_args(&mut self, double_quotes: bool) -> Result<Vec<String>> {
         let mut args = Vec::new();
         let mut current: Option<String> = None;
         while !self.at_end() {
@@ -332,8 +337,8 @@ impl Lexer<'_> {
                     args.extend(current.take());
                     self.pos += 1;
                 }
-                b'\'' => {
-                    let text = self.quoted(b'\'')?;
+                quote if quote == b'\'' || (quote == b'"' && double_quotes) => {
+                    let text = self.quoted(quote)?;
                     current.get_or_insert_default().push_str(&text);
                 }
                 _ => {

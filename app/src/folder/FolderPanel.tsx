@@ -1,9 +1,11 @@
 // 現在のフォルダ。ファイルとフォルダを並べ、フォルダはダブルクリックで移動、スクリプトはエディタで開く。
 // MAT ファイルはダブルクリックで読み込む。右クリックで新規作成・名前の変更・ごみ箱へ、CSV を変数に読み込む。
+// ファイルとフォルダは、ドラッグで一覧のフォルダや、上のフォルダ（「..」、パスの途中のフォルダ、↑）に移せる。
 // コマンドを実行したときとウィンドウに戻ったときに読み直す。
 
 import { useCallback, useEffect, useState, type MouseEvent } from "react";
-import { createDir, createFile, dirName, joinPath, listDir, renamePath, samePath, trashPath, type DirEntry } from "../backend";
+import { baseName, createDir, createFile, dirName, joinPath, listDir, moveInto, renamePath, samePath, trashPath, type DirEntry } from "../backend";
+import { breadcrumbs, startFileDrag } from "./fileDrag";
 import { ContextMenu, type MenuItem, type MenuState } from "../common/ContextMenu";
 import { tr, useLang } from "../i18n";
 import { alertDialog, confirmDialog } from "../common/dialogs";
@@ -18,6 +20,8 @@ type Props = {
   onCreateDiagram: (path: string) => Promise<void>;
   // コンソールでコマンドを実行する（MAT の読み込みなど）
   onRun: (code: string) => void;
+  // ファイルかフォルダを移した・名前を変えた（開いている文書の保存先を合わせる）
+  onMoved: (from: string, to: string) => void;
   // 授業のサンプルを開く
   onOpenSamples: () => void;
 };
@@ -47,12 +51,14 @@ function kindOf(entry: DirEntry): string {
 
 const ICONS: Record<string, string> = { folder: "📁", script: "📄", data: "🗃", text: "🗒", diagram: "🔷", file: "・" };
 
-export function FolderPanel({ cwd, refreshToken, onChangeDir, onOpenFile, onCreateDiagram, onRun, onOpenSamples }: Props) {
+export function FolderPanel({ cwd, refreshToken, onChangeDir, onOpenFile, onCreateDiagram, onRun, onMoved, onOpenSamples }: Props) {
   useLang();
   const [entries, setEntries] = useState<DirEntry[]>([]);
   const [error, setError] = useState<string>();
   const [selected, setSelected] = useState<string>();
   const [menu, setMenu] = useState<MenuState>();
+  // ドラッグしているもの。dir は落とす先（落とせない所では undefined）
+  const [drag, setDrag] = useState<{ entry: DirEntry; x: number; y: number; dir?: string }>();
   const [reloadCount, setReloadCount] = useState(0);
   const reload = useCallback(() => setReloadCount((n) => n + 1), []);
 
@@ -119,11 +125,31 @@ export function FolderPanel({ cwd, refreshToken, onChangeDir, onOpenFile, onCrea
     if (!name || name === entry.name) return;
     try {
       await renamePath(entry.path, joinPath(cwd, name));
+      onMoved(entry.path, joinPath(cwd, name));
       reload();
     } catch (e) {
       report(e);
     }
   };
+
+  const moveTo = async (entry: DirEntry, dir: string) => {
+    try {
+      let moved = await moveInto(entry.path, dir, false);
+      if (moved === null) {
+        const question = tr(`移す先に「${entry.name}」がすでにあります。上書きしますか？`, `"${entry.name}" already exists in the destination. Overwrite it?`);
+        if (!(await confirmDialog(question))) return;
+        moved = await moveInto(entry.path, dir, true);
+      }
+      if (moved !== null) onMoved(entry.path, moved);
+      setSelected(undefined);
+    } catch (e) {
+      report(e);
+    }
+    reload();
+  };
+
+  // 落とす先になる要素に付ける
+  const dropTarget = (dir: string) => ({ "data-drop-dir": dir, "data-drop-over": drag?.dir === dir || undefined });
 
   const remove = async (entry: DirEntry) => {
     if (!(await confirmDialog(tr(`「${entry.name}」をごみ箱に入れますか？`, `Move "${entry.name}" to the trash?`)))) return;
@@ -178,26 +204,55 @@ export function FolderPanel({ cwd, refreshToken, onChangeDir, onOpenFile, onCrea
     <section className="ml-panel" onContextMenu={(e) => showMenu(e)}>
       <div className="ml-panel-header">
         <span>{tr("現在のフォルダ", "Current folder")}</span>
-        <button type="button" className="ml-header-button" onClick={() => onChangeDir(parent)} disabled={parent === cwd} title={tr("上のフォルダへ", "Up one folder")}>
+        <button type="button" className="ml-header-button" onClick={() => onChangeDir(parent)} disabled={parent === cwd} {...dropTarget(parent)} title={tr("上のフォルダへ", "Up one folder")}>
           ↑
         </button>
         <button type="button" className="ml-header-button" onClick={reload} title={tr("読み直す", "Refresh")}>
           ↻
         </button>
       </div>
-      <div className="ml-folder-path" title={cwd}>
-        {cwd}
-      </div>
+      <nav className="ml-folder-path" title={cwd} aria-label={tr("現在のフォルダの場所", "Location of the current folder")}>
+        {breadcrumbs(cwd).map((crumb, i, all) => (
+          <span key={crumb.path}>
+            {i > 0 && !/[\\/]$/.test(all[i - 1].label) && <span className="ml-crumb-separator">{cwd.includes("\\") ? "\\" : "/"}</span>}
+            <button type="button" className="ml-crumb" onClick={() => i < all.length - 1 && onChangeDir(crumb.path)} aria-current={i === all.length - 1 || undefined} {...dropTarget(crumb.path)}>
+              {crumb.label}
+            </button>
+          </span>
+        ))}
+      </nav>
       {error ? (
         <p className="ml-empty">{error}</p>
       ) : (
         <ul className="ml-files" role="listbox" aria-label={tr("ファイルとフォルダ", "Files and folders")}>
+          {parent !== cwd && (
+            <li
+              role="option"
+              aria-selected={false}
+              className="ml-file ml-file--folder"
+              onDoubleClick={() => onChangeDir(parent)}
+              title={tr(`上のフォルダ: ${parent}`, `Parent folder: ${parent}`)}
+              {...dropTarget(parent)}
+            >
+              <span className="ml-file-icon" aria-hidden="true">
+                {ICONS.folder}
+              </span>
+              <span className="ml-file-name">..</span>
+            </li>
+          )}
           {entries.map((entry) => (
             <li
               key={entry.path}
               role="option"
               aria-selected={selected === entry.path}
-              className={`ml-file ml-file--${kindOf(entry)}`}
+              className={`ml-file ml-file--${kindOf(entry)}${drag?.entry.path === entry.path ? " ml-file--dragging" : ""}`}
+              {...(entry.isDir ? dropTarget(entry.path) : {})}
+              onPointerDown={(e) =>
+                startFileDrag(e, entry.path, {
+                  onDrag: (state) => setDrag(state && { entry, ...state }),
+                  onDrop: (dir) => void moveTo(entry, dir),
+                })
+              }
               onClick={() => setSelected(entry.path)}
               onDoubleClick={() => open(entry)}
               onContextMenu={(e) => showMenu(e, entry)}
@@ -211,6 +266,12 @@ export function FolderPanel({ cwd, refreshToken, onChangeDir, onOpenFile, onCrea
           ))}
           {entries.length === 0 && <li className="ml-empty">{tr("（空のフォルダ）", "(empty folder)")}</li>}
         </ul>
+      )}
+      {drag && (
+        <div className="ml-drag-label" style={{ left: drag.x + 14, top: drag.y + 12 }}>
+          {ICONS[kindOf(drag.entry)]} {drag.entry.name}
+          {drag.dir !== undefined && <strong> → {baseName(drag.dir) || drag.dir}</strong>}
+        </div>
       )}
       {menu && <ContextMenu menu={menu} onClose={() => setMenu(undefined)} />}
     </section>

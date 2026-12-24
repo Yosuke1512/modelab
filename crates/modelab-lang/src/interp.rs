@@ -66,6 +66,8 @@ pub struct EvalOutcome {
     pub figures: Vec<FigureEvent>,
     // open・edit で開くよう頼まれたファイル（画面が文書のタブで開く）
     pub open: Vec<PathBuf>,
+    // mv で移したファイルとフォルダ（元、先）。画面が、開いている文書の保存先を合わせる
+    pub moved: Vec<(PathBuf, PathBuf)>,
     // exit・quit で、アプリの終了を頼まれた（画面が、保存していない文書を確かめてから閉じる）
     pub exit: bool,
 }
@@ -127,6 +129,7 @@ pub struct Interp {
     pub(crate) clear_console: bool,
     pub(crate) figure_events: Vec<FigureEvent>,
     pub(crate) open_requests: Vec<PathBuf>,
+    moved: Vec<(PathBuf, PathBuf)>,
     // 添字の中の end の値（入れ子の添字ごと）
     end_stack: Vec<usize>,
     pub(crate) cwd: PathBuf,
@@ -185,6 +188,7 @@ impl Interp {
             clear_console: false,
             figure_events: Vec::new(),
             open_requests: Vec::new(),
+            moved: Vec::new(),
             end_stack: Vec::new(),
             cwd: std::env::current_dir().unwrap_or_else(|_| PathBuf::from(".")),
             previous_cwd: None,
@@ -311,6 +315,17 @@ impl Interp {
         &self.cwd
     }
 
+    /// ファイルかフォルダを移した。現在のフォルダがその中なら、移った先に合わせる（Linux のシェルと同じ）
+    pub(crate) fn path_moved(&mut self, from: PathBuf, to: PathBuf) {
+        self.files.generation += 1;
+        for dir in [Some(&mut self.cwd), self.previous_cwd.as_mut()].into_iter().flatten() {
+            if let Ok(rest) = dir.strip_prefix(&from) {
+                *dir = if rest.as_os_str().is_empty() { to.clone() } else { to.join(rest) };
+            }
+        }
+        self.moved.push((from, to));
+    }
+
     pub fn set_cwd(&mut self, dir: impl Into<PathBuf>) -> Result<()> {
         let dir = dir.into();
         if !dir.is_dir() {
@@ -346,6 +361,7 @@ impl Interp {
             clear_console: std::mem::take(&mut self.clear_console),
             figures: figures.into_values().collect(),
             open: std::mem::take(&mut self.open_requests),
+            moved: std::mem::take(&mut self.moved),
             exit,
         }
     }

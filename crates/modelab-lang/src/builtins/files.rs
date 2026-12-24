@@ -41,7 +41,7 @@ fn home_dir() -> Option<PathBuf> {
 
 // 「..」と「.」を、文字の上で取り除いたパス。リンク（シンボリックリンク）はたどらない（Linux のシェルの cd と同じく、
 // リンクのフォルダに入って cd .. すると、リンクの親に戻る）。いちばん上のフォルダより上には行かない
-fn normalize(path: &Path) -> PathBuf {
+pub(super) fn normalize(path: &Path) -> PathBuf {
     let mut out = PathBuf::new();
     for component in path.components() {
         match component {

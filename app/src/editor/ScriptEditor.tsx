@@ -64,8 +64,8 @@ export function ScriptEditor({ ref, path, active, cwd, onDirtyChange, onRun, onS
   const [status, setStatus] = useState<string>();
   const [loadError, setLoadError] = useState<string>();
   // コールバックは最新のものを使う（エディタは 1 度だけ作るので）
-  const latest = useRef({ cwd, onRun, onSaved, onClose, onDirtyChange });
-  latest.current = { cwd, onRun, onSaved, onClose, onDirtyChange };
+  const latest = useRef({ path, cwd, onRun, onSaved, onClose, onDirtyChange });
+  latest.current = { path, cwd, onRun, onSaved, onClose, onDirtyChange };
 
   const isDirty = () => view.current !== null && view.current.state.doc.toString() !== saved.current;
 
@@ -73,13 +73,14 @@ export function ScriptEditor({ ref, path, active, cwd, onDirtyChange, onRun, onS
   const recovery = useRef(recoveryWriter(recoveryKey));
   const updateRecovery = () => {
     const v = view.current;
-    if (v && isDirty()) recovery.current.schedule(() => ({ kind: "script", path, title: baseName(path), text: v.state.doc.toString() }));
+    if (v && isDirty()) recovery.current.schedule(() => ({ kind: "script", path: latest.current.path, title: baseName(latest.current.path), text: v.state.doc.toString() }));
     else recovery.current.discard();
   };
 
   const save = async (): Promise<boolean> => {
     const v = view.current;
     if (!v) return false;
+    const { path } = latest.current;
     if (shiftJis.current && !(await confirmDialog(tr(`${baseName(path)} は Shift_JIS で書かれています。UTF-8 で保存しますか？`, `${baseName(path)} is written in Shift_JIS. Save it as UTF-8?`)))) return false;
     const text = v.state.doc.toString();
     try {
@@ -107,7 +108,7 @@ export function ScriptEditor({ ref, path, active, cwd, onDirtyChange, onRun, onS
 
   const runFile = async () => {
     if (!(await save()) || isSettings) return;
-    const command = runCommand(path, latest.current.cwd, samePath);
+    const command = runCommand(latest.current.path, latest.current.cwd, samePath);
     await latest.current.onRun(command, command);
   };
 
@@ -194,8 +195,8 @@ export function ScriptEditor({ ref, path, active, cwd, onDirtyChange, onRun, onS
       // 閉じた（保存していない変更は、閉じる前に確かめている）
       recovery.current.discard();
     };
-    // path が変わったら作り直す（コールバックは latest で最新を使う）
-  }, [path]);
+    // 1 度だけ作る。path が変わるのは、ファイルを移したときだけなので、中身はそのまま保つ（コールバックは latest で最新を使う）
+  }, []);
 
   // 外で書き換えられていないか、表示したときとウィンドウに戻ったときに確かめる
   useEffect(() => {

@@ -27,6 +27,8 @@ pub struct EvalReply {
     pub cwd: String,
     // open・edit で開くファイル
     pub open: Vec<String>,
+    // mv で移したファイルとフォルダ（元、先）
+    pub moved: Vec<(String, String)>,
     // exit・quit で、アプリの終了を頼まれた
     pub exit: bool,
 }
@@ -366,6 +368,7 @@ fn evaluate(interp: &mut Interp, code: &str) -> Evaluated {
                 variables: interp.variables(),
                 cwd: interp.cwd().display().to_string(),
                 open: Vec::new(),
+                moved: Vec::new(),
                 exit: false,
             };
             return Evaluated { reply, figures: Vec::new() };
@@ -387,6 +390,7 @@ fn evaluate(interp: &mut Interp, code: &str) -> Evaluated {
         variables: interp.variables(),
         cwd: interp.cwd().display().to_string(),
         open: outcome.open.iter().map(|p| p.display().to_string()).collect(),
+        moved: outcome.moved.iter().map(|(from, to)| (from.display().to_string(), to.display().to_string())).collect(),
         exit: outcome.exit,
     };
     Evaluated { reply, figures }

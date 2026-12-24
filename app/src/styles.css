@@ -182,17 +182,66 @@
 
 /* ==== 現在のフォルダ ==== */
 
+/* 今のフォルダまでの並び。押すとそのフォルダへ移り、ファイルを落とすとそこへ移す */
 .ml-folder-path {
   flex: none;
-  padding: 4px 12px;
-  overflow: hidden;
+  padding: 3px 9px;
   border-bottom: 1px solid var(--lc-border);
   color: var(--lc-muted);
-  direction: rtl;
   font-size: 11px;
-  text-align: left;
-  text-overflow: ellipsis;
+  overflow-wrap: anywhere;
+}
+
+.ml-crumb {
+  padding: 1px 3px;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.ml-crumb:hover {
+  background: var(--lc-surface-hover);
+  color: var(--lc-ink, inherit);
+}
+
+.ml-crumb[aria-current] {
+  font-weight: 600;
+  cursor: default;
+}
+
+.ml-crumb-separator {
+  opacity: 0.6;
+}
+
+/* ドラッグしているファイルを落とす先 */
+[data-drop-over] {
+  outline: 2px solid var(--lc-accent);
+  outline-offset: -2px;
+  background: var(--lc-accent-soft) !important;
+}
+
+.ml-file--dragging {
+  opacity: 0.45;
+}
+
+.ml-drag-label {
+  position: fixed;
+  z-index: 100;
+  padding: 4px 10px;
+  border: 1px solid var(--lc-border-strong);
+  border-radius: 6px;
+  background: var(--lc-surface);
+  box-shadow: 0 4px 12px rgb(0 0 0 / 0.18);
+  font-size: 12px;
   white-space: nowrap;
+  pointer-events: none;
+}
+
+.ml-drag-label strong {
+  color: var(--lc-accent);
 }
 
 .ml-files {

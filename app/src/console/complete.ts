@@ -75,7 +75,9 @@ export function completionContext(before: string): CompletionContext | undefined
   if (comment) return undefined;
   const command = /^\s*([A-Za-z]\w*)\s+(.*)$/s.exec(statement);
   // コマンド形式（名前・空白のあとが「=」「(」や「演算子と空白」でない）
-  const isCommand = command !== null && !KEYWORDS.has(command[1]) && !/^(=(?!=)|\()/.test(command[2]) && !/^[-+*/^<>=~&|.]+\s/.test(command[2]);
+  // mv の * は、演算子ではなくファイル名のパターン
+  const isOperator = command !== null && command[1] !== "mv" && /^[-+*/^<>=~&|.]+\s/.test(command[2]);
+  const isCommand = command !== null && !KEYWORDS.has(command[1]) && !/^(=(?!=)|\()/.test(command[2]) && !isOperator;
   const dirsOnly = isCommand && DIR_COMMANDS.has(command[1]);
   if (string !== undefined) return { kind: "path", token: string, dirsOnly };
   if (isCommand) {

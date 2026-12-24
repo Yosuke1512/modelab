@@ -28,6 +28,7 @@ describe("completionContext", () => {
   });
 
   it("文字列の中はパスを補う", () => {
+    expect(completionContext("mv * su")).toEqual({ kind: "path", token: "su", dirsOnly: false });
     expect(completionContext("load('da")).toEqual({ kind: "path", token: "da", dirsOnly: false });
     expect(completionContext("cd('~/Doc")).toEqual({ kind: "path", token: "~/Doc", dirsOnly: false });
     expect(completionContext('M = readmatrix("sub/me')).toEqual({ kind: "path", token: "sub/me", dirsOnly: false });

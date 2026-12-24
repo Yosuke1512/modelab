@@ -34,6 +34,7 @@ import { FolderPanel } from "./folder/FolderPanel";
 import { isLang, tr, useLang } from "./i18n";
 import { changeLanguage, reloadSettings, settings, settingsState, startupCommands, useSettings } from "./settings";
 import { focusDocument, paneKey, tabKey } from "./layout/paneFocus";
+import { movedPath } from "./documents/movedPath";
 import { CONSOLE, closeTab, emptyLayout, focusPane, moveTab, neighbor, nextTab, openTab, paneForFigure, removePane, setRatio, showTab, splitPane } from "./layout/panes";
 import { Splitter, usePaneSizes } from "./layout/Splitter";
 import { MatrixEditor } from "./workspace/MatrixEditor";
@@ -87,15 +88,28 @@ export function App() {
 
   // open・edit で頼まれたファイルを開く（openFile はこの後で作るので、ref で呼ぶ）
   const openFileRef = useRef<(path: string) => void>(() => {});
+  // ファイルやフォルダを移したら、開いている文書の保存先を合わせる（元の場所に保存し直さないように）
+  const followMoves = useCallback((moves: readonly (readonly [string, string])[]) => {
+    if (moves.length === 0) return;
+    setDocs((prev) =>
+      prev.map((doc) => {
+        const path = (doc.kind === "script" || doc.kind === "diagram") && doc.path ? movedPath(doc.path, moves) : undefined;
+        if (path === undefined) return doc;
+        if (doc.kind === "script") return { ...doc, path, title: baseName(path) };
+        return { ...doc, path, title: baseName(path), moved: { path } } as Doc;
+      }),
+    );
+  }, []);
   const onReply = useCallback((reply: EvalReply) => {
     raisedFigures.current.clear();
     setVariables(reply.variables);
     setCwd(reply.cwd);
     setVersion((v) => v + 1);
+    followMoves(reply.moved);
     for (const path of reply.open) openFileRef.current(path);
     // exit・quit: ウィンドウの × と同じく、保存していない文書があれば確かめてから閉じる（onCloseRequested）
     if (reply.exit) void getCurrentWindow().close();
-  }, []);
+  }, [followMoves]);
 
   const run = useCallback((code: string, echo?: string) => consoleRef.current?.run(code, echo) ?? Promise.resolve(undefined), []);
 
@@ -128,7 +142,10 @@ export function App() {
   }, []);
 
   const openScript = useCallback((path: string, line?: number) => {
-    const id = `script:${path}`;
+    // 同じファイルがもう開いていれば、そのタブ。ID は開いたときのパスで、ファイルを移しても変えないので、重ならないようにする
+    const open = docsRef.current.find((d) => d.kind === "script" && d.path === path);
+    let id = open?.id ?? `script:${path}`;
+    while (!open && docsRef.current.some((d) => d.id === id && d.kind === "script" && d.path !== path)) id += "'";
     setDocs((prev) => (prev.some((d) => d.id === id) ? prev : [...prev, { id, kind: "script", path, title: baseName(path) }]));
     setLayout((prev) => openTab(prev, id));
     if (line === undefined) return;
@@ -158,7 +175,7 @@ export function App() {
 
   // 図を開く。path がなければ新しい図。同じファイルの図がもう開いていれば、そのタブに移る
   const openDiagram = useCallback((path?: string) => {
-    const open = path && docsRef.current.find((d) => d.kind === "diagram" && (d.path === path || d.source === path));
+    const open = path && docsRef.current.find((d) => d.kind === "diagram" && (d.path === path || (d.path === undefined && d.source === path)));
     if (open) {
       setLayout((prev) => openTab(prev, open.id));
       return;
@@ -394,6 +411,7 @@ export function App() {
             onEval={runSilently}
             onSimulate={simulate}
             onSaved={() => setVersion((v) => v + 1)}
+            moved={doc.moved}
             onOpenDiagram={(path) => {
               setVersion((v) => v + 1);
               openDiagram(path);
@@ -471,6 +489,10 @@ export function App() {
               refreshToken={version}
               onChangeDir={(path) => void onChangeDir(path)}
               onOpenFile={(path) => openFile(path)}
+              onMoved={(from, to) => {
+                followMoves([[from, to]]);
+                setVersion((v) => v + 1);
+              }}
               onCreateDiagram={createDiagram}
               onRun={(code) => void run(code)}
               onOpenSamples={() => void openSamples()}

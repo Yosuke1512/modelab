@@ -295,6 +295,7 @@ pub fn run() {
             files::create_file,
             files::create_dir,
             files::rename_path,
+            files::move_into,
             files::trash_path,
             files::check_syntax,
         ])

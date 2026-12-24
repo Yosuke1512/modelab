@@ -178,7 +178,20 @@ See also: cd
 List the contents of the current folder
   ls
   dir
-See also: cd, pwd
+See also: cd, pwd, mv
+
+## mv
+Move or rename files and folders (same as the Linux mv)
+  mv source dest            renames; if dest is a folder, moves into it
+  mv source1 source2 ... folder   moves several at once
+  mv *.csv data             * ? [ ] select all matching files
+  mv "a b.csv" ..           quote names with spaces using " or '
+  mv(from, to)              when the names are in variables
+  An existing file with the same name is overwritten without asking
+  -n do not overwrite   -u overwrite only if the source is newer   -b keep a backup (name~) before overwriting   -f overwrite (default)
+  -v show what was moved   -t folder give the destination first   -T do not treat dest as a folder   -S change the backup suffix
+  -i does not overwrite but warns, because the console cannot ask
+See also: cd, ls
 
 ## addpath
 Add a folder to the search path for functions

@@ -15,7 +15,7 @@ import {
 } from "@xyflow/react";
 import { useEffect, useId, useImperativeHandle, useMemo, useRef, useState, type Ref } from "react";
 import { copyFragment, pasteFragment, pasteOffset } from "../core/model/clipboard";
-import { createFile, dirName, fileModified, interrupt, joinPath, readTextFile, writeTextFile } from "../../backend";
+import { baseName as fileNameOf, createFile, dirName, fileModified, interrupt, joinPath, readTextFile, writeTextFile } from "../../backend";
 import { syncAllPorts, terminalsOf, type Terminals } from "../core/model/blockPorts";
 import { SimulationBanner } from "./SimulationBanner";
 import { addNode, isSameDiagram, removeElements, updateNode, updateWire } from "../core/model/edit";
@@ -80,6 +80,8 @@ type Props = {
   onReplaced?: () => void;
   // 開いている・保存先のファイルが変わったときの知らせ
   onFileChange?: (file: DiagramFile) => void;
+  // ファイルを移したら、移した先（移すたびに新しいもの）
+  moved?: { path: string };
   // 保存した図と、未保存の変更の有無の知らせ
   onSaved?: (diagram: Diagram) => void;
   onDirtyChange?: (dirty: boolean) => void;
@@ -123,6 +125,7 @@ export function Editor({
   confirmReplace,
   onReplaced,
   onFileChange,
+  moved,
   onSaved,
   onDirtyChange,
   workspaceVersion,
@@ -146,6 +149,12 @@ export function Editor({
   const [selectMode, setSelectMode] = useState(false);
   // 「上書き保存」の保存先（開いたファイルや、名前を付けて保存で選んだファイル）
   const [file, setFile] = useState<DiagramFile>(initialFile);
+  // ファイルを移したら、保存先を合わせる（描画の間に合わせ、古い保存先を onFileChange で知らせない）
+  const [seenMove, setSeenMove] = useState(moved);
+  if (moved !== seenMove) {
+    setSeenMove(moved);
+    if (moved) setFile({ name: fileNameOf(moved.path), path: moved.path });
+  }
   useEffect(() => onFileChange?.(file), [file, onFileChange]);
   // 中身の図を探す場所（保存していない図は、現在のフォルダ）
   const place = { file: file.path, dir: file.path ? dirName(file.path) : (file.dir ?? folder ?? "") };

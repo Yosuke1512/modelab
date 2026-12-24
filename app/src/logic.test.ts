@@ -17,6 +17,7 @@ const reply = (streamed: number, output: OutputItem[] = []): EvalReply => ({
   variables: [],
   cwd: "/",
   open: [],
+  moved: [],
   exit: false,
 });
 

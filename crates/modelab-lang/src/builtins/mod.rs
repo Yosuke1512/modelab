@@ -12,6 +12,7 @@ mod help;
 pub(crate) mod io;
 mod linalg;
 mod matrix;
+mod mv;
 mod numeric;
 mod poly;
 mod reduce;
@@ -35,6 +36,7 @@ pub(crate) type Builtin = fn(&mut Interp, Vec<Value>, usize) -> Result<Vec<Value
 const TABLES: &[&[(&str, Builtin)]] = &[
     core::TABLE,
     files::TABLE,
+    mv::TABLE,
     matrix::TABLE,
     elementary::TABLE,
     reduce::TABLE,
