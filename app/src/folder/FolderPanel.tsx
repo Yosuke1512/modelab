@@ -17,6 +17,8 @@ type Props = {
   onCreateDiagram: (path: string) => Promise<void>;
   // コンソールでコマンドを実行する（MAT の読み込みなど）
   onRun: (code: string) => void;
+  // 授業のサンプルを開く
+  onOpenSamples: () => void;
 };
 
 // コマンドに書くファイルの指定。現在のフォルダのファイルなら名前だけ
@@ -44,7 +46,7 @@ function kindOf(entry: DirEntry): string {
 
 const ICONS: Record<string, string> = { folder: "📁", script: "📄", data: "🗃", text: "🗒", diagram: "🔷", file: "・" };
 
-export function FolderPanel({ cwd, refreshToken, onChangeDir, onOpenFile, onCreateDiagram, onRun }: Props) {
+export function FolderPanel({ cwd, refreshToken, onChangeDir, onOpenFile, onCreateDiagram, onRun, onOpenSamples }: Props) {
   useLang();
   const [entries, setEntries] = useState<DirEntry[]>([]);
   const [error, setError] = useState<string>();
@@ -149,6 +151,7 @@ export function FolderPanel({ cwd, refreshToken, onChangeDir, onOpenFile, onCrea
       { label: tr("新しい図", "New diagram"), onSelect: () => void newDiagram() },
       { label: tr("新しいフォルダ", "New folder"), onSelect: () => void newFolder() },
       { label: tr("読み直す", "Refresh"), onSelect: reload },
+      { label: tr("授業のサンプルを開く", "Open the lesson samples"), onSelect: onOpenSamples },
     ];
     const kind = entry && kindOf(entry);
     const items: MenuItem[] = entry

@@ -1,0 +1,41 @@
+{
+  "version": 2,
+  "nodes": [
+    { "id": "r", "kind": "input", "label": "R(s)", "position": { "x": 0, "y": 0 } },
+    {
+      "id": "s1",
+      "kind": "sum",
+      "inputs": [
+        { "side": "left", "sign": "+" },
+        { "side": "bottom", "sign": "-" }
+      ],
+      "outputSide": "right",
+      "position": { "x": 100, "y": 0 }
+    },
+    { "id": "c", "kind": "block", "symbol": "C", "expr": "Kp + Ki/s + Kd*s", "flipped": false, "position": { "x": 240, "y": 0 } },
+    { "id": "d", "kind": "input", "label": "D(s)", "position": { "x": 260, "y": -100 } },
+    {
+      "id": "s2",
+      "kind": "sum",
+      "inputs": [
+        { "side": "left", "sign": "+" },
+        { "side": "top", "sign": "+" }
+      ],
+      "outputSide": "right",
+      "position": { "x": 380, "y": 0 }
+    },
+    { "id": "p", "kind": "block", "symbol": "P", "flipped": false, "position": { "x": 500, "y": 0 } },
+    { "id": "b", "kind": "branch", "position": { "x": 620, "y": 0 } },
+    { "id": "y", "kind": "output", "label": "Y(s)", "position": { "x": 720, "y": 0 } }
+  ],
+  "wires": [
+    { "id": "w1", "from": { "nodeId": "r", "port": "out" }, "to": { "nodeId": "s1", "port": "in0" } },
+    { "id": "w2", "from": { "nodeId": "s1", "port": "out" }, "to": { "nodeId": "c", "port": "in" }, "label": "E(s)" },
+    { "id": "w3", "from": { "nodeId": "c", "port": "out" }, "to": { "nodeId": "s2", "port": "in0" }, "label": "U(s)" },
+    { "id": "w4", "from": { "nodeId": "d", "port": "out" }, "to": { "nodeId": "s2", "port": "in1" } },
+    { "id": "w5", "from": { "nodeId": "s2", "port": "out" }, "to": { "nodeId": "p", "port": "in" } },
+    { "id": "w6", "from": { "nodeId": "p", "port": "out" }, "to": { "nodeId": "b", "port": "in" } },
+    { "id": "w7", "from": { "nodeId": "b", "port": "out" }, "to": { "nodeId": "y", "port": "in" } },
+    { "id": "w8", "from": { "nodeId": "b", "port": "out" }, "to": { "nodeId": "s1", "port": "in1" } }
+  ]
+}

@@ -2,9 +2,11 @@
 
 MATLAB 寄りの文法の数値計算言語と、制御系の解析の関数、ブロック線図のエディタを 1 つにまとめた Windows デスクトップアプリ。
 
-> 開発中（フェーズ 4: 仕上げと配布の途中）。仕様は [docs/spec.md](docs/spec.md)、各フェーズの記録は [docs/phase0.md](docs/phase0.md)〜[docs/phase4.md](docs/phase4.md)。
+> フェーズ 4（仕上げと配布）まで終えたところ。仕様は [docs/spec.md](docs/spec.md)、各フェーズの記録は [docs/phase0.md](docs/phase0.md)〜[docs/phase4.md](docs/phase4.md)。
 
 表示の言語は日本語と英語（画面の右上で切り替える）。画面の文字、言語のエラー・警告、`help` の説明が切り替わる。
+
+使い方は [チュートリアル](docs/tutorial.md)。授業のサンプル（[samples/](samples/README.txt)）は、アプリの「授業のサンプルを開く」で開ける。
 
 ## インストール（Windows 10・11）
 
@@ -36,7 +38,8 @@ node scripts/third-party-licenses.mjs
 | `app/src-tauri/` | Tauri のアプリ本体。インタプリタのスレッドと、画面からのコマンドをつなぐ |
 | `app/src/` | 画面（React + TypeScript）。コンソール、スクリプトエディタ、現在のフォルダ、変数ブラウザと行列エディタ、図のウィンドウ |
 | `app/src/diagram/` | ブロック線図のエディタ（loop-canvas から写したもの） |
-| `examples/` | サンプルのスクリプトとデータ（`examples/phase1/`） |
+| `samples/` | 授業のサンプル（スクリプトと図）。インストーラーに入れる |
+| `examples/` | 開発の確かめ用のサンプル（フェーズごと） |
 | `validation/` | 参照値を作るスクリプト（MAT ファイルを SciPy で作る・読む） |
 | `docs/` | 仕様書と設計メモ |
 

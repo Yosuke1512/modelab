@@ -3,7 +3,7 @@
 
 import { emit, listen } from "@tauri-apps/api/event";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { baseName, createFile, dirName, evaluate, getCwd, setCwd as changeDir, setLanguage, takeStartupFiles, writeTextFile, type EvalReply, type VarInfo } from "./backend";
+import { baseName, createFile, dirName, evaluate, getCwd, openSamples as copySamples, setCwd as changeDir, setLanguage, takeStartupFiles, writeTextFile, type EvalReply, type VarInfo } from "./backend";
 import { Console, type ConsoleHandle } from "./console/Console";
 import { serializeDiagram } from "./diagram/core/model/serialize";
 import { DEFAULT_FILE_NAME, isDiagramPath } from "./diagram/io/file";
@@ -191,6 +191,15 @@ export function App() {
     }
   };
 
+  // 授業のサンプルを、ドキュメントの modelab/samples に写して（もうあるファイルは上書きしない）、そこを現在のフォルダにする
+  const openSamples = async () => {
+    try {
+      setCwd(await changeDir(await copySamples()));
+    } catch (error) {
+      window.alert(String(error));
+    }
+  };
+
   // 保存していない変更があれば、ウィンドウを閉じる前に確かめる
   useEffect(() => {
     const warn = (event: BeforeUnloadEvent) => {
@@ -269,12 +278,13 @@ export function App() {
             onOpenFile={(path) => openFile(path)}
             onCreateDiagram={createDiagram}
             onRun={(code) => void run(code)}
+            onOpenSamples={() => void openSamples()}
           />
         </aside>
         <Splitter axis="x" label={tr("現在のフォルダの幅", "Current folder width")} onStart={() => (dragStart.current = sizes)} onDrag={(d) => resize("folder", dragStart.current.folder + d)} />
         <main className="ml-center">
           <section className="ml-documents" aria-label={tr("文書", "Documents")}>
-            <DocumentArea docs={docs} activeId={activeId} dirty={dirty} onSelect={setActiveId} onClose={closeDoc} render={renderDoc} />
+            <DocumentArea docs={docs} activeId={activeId} dirty={dirty} onSelect={setActiveId} onClose={closeDoc} render={renderDoc} onOpenSamples={() => void openSamples()} />
           </section>
           <Splitter axis="y" label={tr("コンソールの高さ", "Console height")} onStart={() => (dragStart.current = sizes)} onDrag={(d) => resize("console", dragStart.current.console - d)} />
           <section className="ml-console-area" style={{ height: sizes.console }} aria-label={tr("コンソール", "Console")}>

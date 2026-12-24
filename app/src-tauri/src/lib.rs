@@ -182,6 +182,30 @@ fn take_startup_files(files: State<'_, StartupFiles>) -> Vec<String> {
     std::mem::take(&mut *files.0.lock().unwrap_or_else(|e| e.into_inner()))
 }
 
+/// 授業のサンプル（インストールしたフォルダの samples）を、ドキュメントの modelab/samples に写して、その場所を返す。
+/// もうあるファイルは上書きしない（書き換えたサンプルを消さない。元に戻したいときは、そのファイルを消してからもう一度開く）
+#[tauri::command]
+fn open_samples(app: AppHandle) -> Result<String, String> {
+    let source = app.path().resource_dir().map_err(|e| e.to_string())?.join("samples");
+    let documents = app.path().document_dir().or_else(|_| app.path().home_dir().map(|home| home.join("Documents"))).map_err(|e| e.to_string())?;
+    let dest = documents.join("modelab").join("samples");
+    copy_missing(&source, &dest).map_err(|e| tr!("サンプルを写せません（{}）: {e}", "Cannot copy the samples ({}): {e}", dest.display()))?;
+    Ok(dest.display().to_string())
+}
+
+// source のファイルのうち、dest にないものを写す
+fn copy_missing(source: &Path, dest: &Path) -> std::io::Result<()> {
+    std::fs::create_dir_all(dest)?;
+    for entry in std::fs::read_dir(source)? {
+        let entry = entry?;
+        let target = dest.join(entry.file_name());
+        if entry.file_type()?.is_file() && !target.exists() {
+            std::fs::copy(entry.path(), target)?;
+        }
+    }
+    Ok(())
+}
+
 /// 画像のファイルを書く（図の PNG・SVG の保存）
 #[tauri::command]
 fn write_binary_file(path: String, bytes: Vec<u8>) -> Result<(), String> {
@@ -255,6 +279,7 @@ pub fn run() {
             set_language,
             get_language,
             take_startup_files,
+            open_samples,
             write_binary_file,
             derive_diagram,
             diagram_numeric,
@@ -278,7 +303,23 @@ pub fn run() {
 
 #[cfg(test)]
 mod tests {
-    use super::file_args;
+    use super::{copy_missing, file_args};
+
+    #[test]
+    fn copy_missing_keeps_edited_files() {
+        let base = std::env::temp_dir().join(format!("modelab-samples-{}", std::process::id()));
+        let (source, dest) = (base.join("source"), base.join("dest"));
+        std::fs::create_dir_all(&source).unwrap();
+        std::fs::write(source.join("a.m"), "new").unwrap();
+        std::fs::write(source.join("b.mld"), "b").unwrap();
+        copy_missing(&source, &dest).unwrap();
+        assert_eq!(std::fs::read_to_string(dest.join("b.mld")).unwrap(), "b");
+        // 書き換えたファイルは、もう一度写しても残る
+        std::fs::write(dest.join("a.m"), "edited").unwrap();
+        copy_missing(&source, &dest).unwrap();
+        assert_eq!(std::fs::read_to_string(dest.join("a.m")).unwrap(), "edited");
+        std::fs::remove_dir_all(&base).unwrap();
+    }
 
     #[test]
     fn file_args_pick_diagrams_and_scripts() {

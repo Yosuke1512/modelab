@@ -17,12 +17,14 @@ type Props = {
   onSelect: (id: string) => void;
   onClose: (id: string) => void;
   render: (doc: Doc, active: boolean) => ReactNode;
+  // 授業のサンプルを開く（文書がないときの案内に出す）
+  onOpenSamples: () => void;
 };
 
 // タブの左の種類の印（図はファイルの拡張子 .mld、スクリプトは .m）
 const kindLabel = (kind: Doc["kind"]): string => ({ diagram: tr("図", "MLD"), script: "M", matrix: tr("変数", "Var") })[kind];
 
-export function DocumentArea({ docs, activeId, dirty, onSelect, onClose, render }: Props) {
+export function DocumentArea({ docs, activeId, dirty, onSelect, onClose, render, onOpenSamples }: Props) {
   useLang();
   return (
     <div className="ml-docs">
@@ -63,10 +65,15 @@ export function DocumentArea({ docs, activeId, dirty, onSelect, onClose, render 
       <div className="ml-doc-panes">
         {docs.length === 0 && (
           <div className="ml-doc-message">
-            {tr(
-              "現在のフォルダからスクリプト（.m）や図（.mld）を開くか、右クリックで新しく作ってください。",
-              "Open a script (.m) or a diagram (.mld) from the current folder, or right-click there to create one.",
-            )}
+            <p>
+              {tr(
+                "現在のフォルダからスクリプト（.m）や図（.mld）を開くか、右クリックで新しく作ってください。",
+                "Open a script (.m) or a diagram (.mld) from the current folder, or right-click there to create one.",
+              )}
+            </p>
+            <button type="button" className="ml-samples-button" onClick={onOpenSamples}>
+              {tr("授業のサンプルを開く", "Open the lesson samples")}
+            </button>
           </div>
         )}
         {docs.map((doc) => (

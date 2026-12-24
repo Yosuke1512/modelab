@@ -117,3 +117,36 @@ fn phase2_discrete_example() {
     assert_eq!(interp.figure(1).unwrap().axes[0].series.len(), 3);
     assert_eq!(interp.figure(2).unwrap().axes[0].series.len(), 3);
 }
+
+// samples/ の授業のサンプル（フェーズ 4 の段階 5）。すべてのスクリプトがエラーなく動き、説明に書いた値になるか
+#[test]
+fn lesson_samples() {
+    let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../samples");
+    let lessons: Vec<String> = {
+        let mut names: Vec<String> = std::fs::read_dir(&dir).unwrap().filter_map(|e| e.ok()?.file_name().into_string().ok()).filter(|n| n.starts_with("lesson") && n.ends_with(".m")).collect();
+        names.sort();
+        names
+    };
+    assert_eq!(lessons.len(), 9);
+    let mut outputs = std::collections::HashMap::new();
+    for name in &lessons {
+        let mut interp = Interp::new();
+        interp.set_cwd(dir.clone()).unwrap();
+        outputs.insert(name.trim_end_matches(".m").to_string(), run(&mut interp, name.trim_end_matches(".m")));
+    }
+    let has = |lesson: &str, text: &str| assert!(outputs[lesson].contains(text), "{lesson} に「{text}」がない:\n{}", outputs[lesson]);
+    has("lesson01_basics", "1 から 10 までの和は 55");
+    has("lesson02_transfer_functions", "Lm =\n\n    1\n  -----\n  s + 2");
+    has("lesson03_step_response", "t = T: 1.264（最終値の 63.2%）");
+    has("lesson03_step_response", "Overshoot: 16.3034");
+    has("lesson04_frequency_response", "ゲイン余裕 15.56 dB（1.414 rad/s）、位相余裕 53.4°（0.446 rad/s）");
+    has("lesson04_frequency_response", "K = 8: ゲイン余裕  -2.50 dB、位相余裕   -7.5°、閉ループは不安定");
+    has("lesson05_stability", "K =  6.1: 極の実部の最大  0.0045");
+    has("lesson06_steady_state_error", "e_ramp =\n\n     1\n");
+    has("lesson06_steady_state_error", "t = 40 s での偏差 r - y = 1.0001");
+    has("lesson07_block_diagrams", "'G/(1 + G*H)'");
+    has("lesson07_block_diagrams", "T_servo =\n\n        16\n  --------------\n  s^2 + 2 s + 16");
+    has("lesson08_pid", "定常値: P 0.500、PI 1.000、PID 1.000");
+    has("lesson08_pid", "外乱の定常の影響: P 0.500、PID 0.000");
+    has("lesson09_discrete", "Ts = 2.0 s: 閉ループは不安定");
+}

@@ -37,7 +37,8 @@
     "resources": {
       "../../LICENSE-MIT": "LICENSE-MIT",
       "../../LICENSE-APACHE": "LICENSE-APACHE",
-      "../../THIRD-PARTY-LICENSES.txt": "THIRD-PARTY-LICENSES.txt"
+      "../../THIRD-PARTY-LICENSES.txt": "THIRD-PARTY-LICENSES.txt",
+      "../../samples/*": "samples/"
     },
     "fileAssociations": [
       {

@@ -308,6 +308,26 @@
   line-height: 1.6;
 }
 
+.ml-doc-message p {
+  margin: 0 0 16px;
+}
+
+/* 文書がないときの案内の「授業のサンプルを開く」 */
+.ml-samples-button {
+  padding: 6px 16px;
+  border: 1px solid var(--lc-accent);
+  border-radius: 6px;
+  background: var(--lc-accent-soft);
+  color: var(--lc-accent);
+  font: inherit;
+  cursor: pointer;
+}
+
+.ml-samples-button:hover {
+  background: var(--lc-accent);
+  color: #fff;
+}
+
 .ml-doc-error {
   color: #b00020;
   white-space: pre-wrap;
