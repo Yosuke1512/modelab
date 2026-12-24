@@ -75,8 +75,6 @@ function TextField({
 
 // ブロックの式。入力中も、どう読んだかを数式でプレビューする。確定の仕方は TextField と同じ
 function ExprField({ node, actions }: { node: BlockNode; actions: DiagramActions }) {
-  // 中身の図に結び付いたブロックの式は、中身の図から作るので直接は編集しない
-  const linked = node.ref !== undefined;
   const saved = node.expr ?? "";
   const [draft, setDraft] = useState(saved);
   const cancelled = useRef(false);
@@ -84,10 +82,9 @@ function ExprField({ node, actions }: { node: BlockNode; actions: DiagramActions
   return (
     <>
       <label className="lc-field">
-        <span>{linked ? "式（中身の図から作られます）" : "式（任意）"}</span>
+        <span>式（任意）</span>
         <input
           value={draft}
-          readOnly={linked}
           placeholder="例: K/(s(s+1))"
           onChange={(event) => setDraft(event.currentTarget.value)}
           onBlur={() => {
@@ -212,7 +209,7 @@ function SumEditor({ node, actions }: { node: SumNode; actions: DiagramActions }
   );
 }
 
-// ブロックの中身を別の図（同じフォルダの JSON ファイル）で設計する
+// ブロックの中身を別の図（同じフォルダの .mld）で設計する
 function SubsystemField({
   node,
   actions,
@@ -229,7 +226,7 @@ function SubsystemField({
         <button type="button" onClick={() => onOpenSubsystem(node)}>
           中身を別の図で設計する
         </button>
-        <p className="lc-hint">ブロックのダブルクリックでも開けます。中身の図は、この図と同じフォルダに JSON で保存します</p>
+        <p className="lc-hint">ブロックのダブルクリックでも開けます。中身の図は、この図と同じフォルダに .mld で作ります</p>
       </div>
     );
   }
@@ -245,13 +242,13 @@ function SubsystemField({
         )}
         <button
           type="button"
-          title="式はそのまま残します"
+          title="中身の図のファイルは消しません。ブロックは式（あれば）か、記号と同じ名前の変数を使うようになります"
           onClick={() => actions.apply((d) => updateNode(d, node.id, "block", { ref: undefined }))}
         >
           結び付けを外す
         </button>
       </div>
-      <p className="lc-hint">{node.ref} を保存すると、その伝達関数がこのブロックの式になります</p>
+      <p className="lc-hint">{node.ref} の入力から出力への伝達関数を、このブロックの値にします（中身の図を保存すると反映します）</p>
     </div>
   );
 }
@@ -284,7 +281,8 @@ function NodeEditor({
             placeholder="例: G_1, K, \omega_n"
             onCommit={(symbol) => symbol && actions.apply((d) => updateNode(d, node.id, "block", { symbol }))}
           />
-          <ExprField key={`${node.id}:${node.expr ?? ""}:${node.ref ?? ""}`} node={node} actions={actions} />
+          {/* 中身の図があるブロックは、中身の図の伝達関数を使うので、式の欄は出さない */}
+          {!node.ref && <ExprField key={`${node.id}:${node.expr ?? ""}`} node={node} actions={actions} />}
           <SubsystemField node={node} actions={actions} onOpenSubsystem={onOpenSubsystem} />
           <label className="lc-check">
             <input

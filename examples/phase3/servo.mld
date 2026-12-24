@@ -1,0 +1,28 @@
+{
+  "version": 2,
+  "nodes": [
+    { "id": "r", "kind": "input", "label": "R(s)", "position": { "x": 0, "y": 0 } },
+    {
+      "id": "s",
+      "kind": "sum",
+      "inputs": [
+        { "side": "left", "sign": "+" },
+        { "side": "bottom", "sign": "-" }
+      ],
+      "outputSide": "right",
+      "position": { "x": 100, "y": 0 }
+    },
+    { "id": "c", "kind": "block", "symbol": "C", "expr": "Kp", "flipped": false, "position": { "x": 240, "y": 0 } },
+    { "id": "m", "kind": "block", "symbol": "M", "ref": "motor.mld", "flipped": false, "position": { "x": 400, "y": 0 } },
+    { "id": "b", "kind": "branch", "position": { "x": 520, "y": 0 } },
+    { "id": "y", "kind": "output", "label": "\\theta(s)", "position": { "x": 620, "y": 0 } }
+  ],
+  "wires": [
+    { "id": "w1", "from": { "nodeId": "r", "port": "out" }, "to": { "nodeId": "s", "port": "in0" } },
+    { "id": "w2", "from": { "nodeId": "s", "port": "out" }, "to": { "nodeId": "c", "port": "in" }, "label": "E(s)" },
+    { "id": "w3", "from": { "nodeId": "c", "port": "out" }, "to": { "nodeId": "m", "port": "in" }, "label": "V(s)" },
+    { "id": "w4", "from": { "nodeId": "m", "port": "out" }, "to": { "nodeId": "b", "port": "in" } },
+    { "id": "w5", "from": { "nodeId": "b", "port": "out" }, "to": { "nodeId": "y", "port": "in" } },
+    { "id": "w6", "from": { "nodeId": "b", "port": "out" }, "to": { "nodeId": "s", "port": "in1" } }
+  ]
+}

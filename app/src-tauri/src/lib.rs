@@ -7,7 +7,7 @@ mod files;
 use std::sync::Arc;
 
 use engine::{Engine, EvalReply, FigureChange, FigureStore, FigureView, NumericView, VariableSlice};
-use modelab_lang::diagram::{Derivation, SignalRef};
+use modelab_lang::diagram::{Derivation, Place, SignalRef};
 use modelab_lang::{Output, Tf, VarInfo, analysis};
 use serde::{Deserialize, Serialize};
 use tauri::ipc::Channel;
@@ -63,10 +63,15 @@ fn derive_diagram(diagram: String, input: String, target: SignalRef) -> Result<D
     Ok(modelab_lang::diagram::derive(&parsed, &input, &target))
 }
 
-/// 図の伝達関数の数値の形（ブロックの式をワークスペースで評価する）
+/// 図の伝達関数の数値の形（ブロックの式をワークスペースで評価する）。file は図のファイル（まだ保存していなければなし）、
+/// dir は中身の図を探すフォルダ（file がなければ使う）
 #[tauri::command]
-async fn diagram_numeric(diagram: String, input: String, target: SignalRef, engine: State<'_, Engine>) -> Result<NumericView, String> {
-    engine.diagram_numeric(diagram, input, target).await
+async fn diagram_numeric(diagram: String, input: String, target: SignalRef, file: Option<String>, dir: String, engine: State<'_, Engine>) -> Result<NumericView, String> {
+    let place = match file {
+        Some(file) => Place::of_file(std::path::Path::new(&file)),
+        None => Place::in_dir(std::path::Path::new(&dir)),
+    };
+    engine.diagram_numeric(diagram, input, target, place).await
 }
 
 /// 応答パネルに渡す伝達関数（数値の形の係数）

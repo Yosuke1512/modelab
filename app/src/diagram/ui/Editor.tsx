@@ -15,7 +15,9 @@ import {
 } from "@xyflow/react";
 import { useEffect, useId, useImperativeHandle, useMemo, useRef, useState, type Ref } from "react";
 import { copyFragment, pasteFragment, pasteOffset } from "../core/model/clipboard";
-import { addNode, isSameDiagram, removeElements, updateWire } from "../core/model/edit";
+import { createFile, dirName, fileModified, joinPath, writeTextFile } from "../../backend";
+import { addNode, isSameDiagram, removeElements, updateNode, updateWire } from "../core/model/edit";
+import { diagramFileNameInFolder, subsystemFileName, subsystemTemplate } from "../core/model/subsystem";
 import { createNode } from "../core/model/factory";
 import { parseDiagram, serializeDiagram } from "../core/model/serialize";
 import type { TfView } from "../core/derivation";
@@ -64,8 +66,8 @@ type Props = {
   active: boolean;
   // ブロックの中身の図（子の図）か
   linked?: boolean;
-  // ブロックの中身の図を開く（file はこの図の保存先）
-  onOpenSubsystem?: (block: BlockNode, file: DiagramFile) => void;
+  // 図のファイルを文書のタブで開く（ブロックの中身の図を開くのに使う）
+  onOpenDiagram?: (path: string) => void;
   // 親の図: 別のファイルを開く前の確認（false なら開かない）と、開いた後の知らせ
   confirmReplace?: () => boolean;
   onReplaced?: () => void;
@@ -105,7 +107,7 @@ export function Editor({
   folder,
   active,
   linked = false,
-  onOpenSubsystem,
+  onOpenDiagram,
   confirmReplace,
   onReplaced,
   onFileChange,
@@ -116,7 +118,6 @@ export function Editor({
 }: Props) {
   const { diagram, canUndo, canRedo, actions } = useDiagramHistory(initialDiagram);
   const [highlight, setHighlight] = useState<Highlight | null>(null);
-  const derivationState = useDerivation(diagram, workspaceVersion);
   // サイドバーの下で見せるもの（伝達関数か応答）と、サイドバーの幅
   const [sideTab, setSideTab] = useState<SideTab>("derivation");
   const [sideWidth, setSideWidth] = useState(SIDEBAR_WIDTH);
@@ -131,6 +132,9 @@ export function Editor({
   // 「上書き保存」の保存先（開いたファイルや、名前を付けて保存で選んだファイル）
   const [file, setFile] = useState<DiagramFile>(initialFile);
   useEffect(() => onFileChange?.(file), [file, onFileChange]);
+  // 中身の図を探す場所（保存していない図は、現在のフォルダ）
+  const place = { file: file.path, dir: file.path ? dirName(file.path) : (file.dir ?? folder ?? "") };
+  const derivationState = useDerivation(diagram, workspaceVersion, place);
   // 最後に開いた・保存した時点の図。編集は新しい図を作るので、要素が同じものかどうかで未保存の変更があるかがわかる
   // （元に戻すで保存した時点に戻れば、変更なしに戻る）
   const [savedDiagram, setSavedDiagram] = useState<Diagram>(initialSaved ?? diagram);
@@ -241,7 +245,39 @@ export function Editor({
     }
   };
 
-  const openSubsystem = (block: BlockNode) => onOpenSubsystem?.(block, file);
+  // ブロックの中身の図を開く。まだなければ、この図と同じフォルダに作って（入力 → 同じ記号・式のブロック → 出力）結び付ける
+  const openSubsystem = async (block: BlockNode) => {
+    if (!onOpenDiagram) return;
+    if (!file.path) {
+      showError("中身の図は、この図と同じフォルダに作ります。先にこの図を保存してください");
+      return;
+    }
+    const dir = dirName(file.path);
+    if (block.ref) {
+      onOpenDiagram(joinPath(dir, block.ref));
+      return;
+    }
+    const text = window.prompt(`ブロック ${block.symbol} の中身の図のファイル名（この図と同じフォルダ）`, subsystemFileName(block.symbol));
+    if (text === null) return;
+    const name = diagramFileNameInFolder(text);
+    if (!name) {
+      showError("同じフォルダのファイル名にしてください（/ や \\ を含まず、. で始まらない名前）");
+      return;
+    }
+    const path = joinPath(dir, name);
+    try {
+      if ((await fileModified(path)) !== null) {
+        if (!window.confirm(`${name} はもうあります。この図をブロック ${block.symbol} の中身にしますか？`)) return;
+      } else {
+        await createFile(path);
+        await writeTextFile(path, serializeDiagram(subsystemTemplate(block, diagram.ts)));
+      }
+      actions.apply((d) => updateNode(d, block.id, "block", { ref: name }));
+      onOpenDiagram(path);
+    } catch (error) {
+      showError(error);
+    }
+  };
 
   // 数値の形を、伝達関数の変数（初めの名前は T_RY のように、入力と出力のラベルから）にする
   const exportToWorkspace = async (tf: TfView) => {
@@ -260,7 +296,7 @@ export function Editor({
   };
 
   const propertyPanel = (
-    <PropertyPanel diagram={diagram} selection={selection} actions={actions} onOpenSubsystem={onOpenSubsystem && openSubsystem} />
+    <PropertyPanel diagram={diagram} selection={selection} actions={actions} onOpenSubsystem={onOpenDiagram && ((block) => void openSubsystem(block))} />
   );
   const derivationPanel = (
     <DerivationPanel
@@ -330,7 +366,7 @@ export function Editor({
               zoomOnDoubleClick={false}
               onNodeDoubleClick={(_, flowNode) => {
                 const node = diagram.nodes.find((n) => n.id === flowNode.id);
-                if (node?.kind === "block") openSubsystem(node);
+                if (node?.kind === "block") void openSubsystem(node);
               }}
               onPaneContextMenu={(event) => event.preventDefault()}
               onConnectStart={() => setConnecting(true)}

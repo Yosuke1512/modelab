@@ -38,8 +38,12 @@ export function structureKey(diagram: Diagram): string {
 
 const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
-// workspaceVersion: ワークスペースが変わるたびに増える（コンソールで Kp = 3 を実行したときなど。数値の形を求め直す）
-export function useDerivation(diagram: Diagram, workspaceVersion = 0) {
+// 図のファイルの場所（中身の図を探す。file がなければ dir を使う）
+export type DiagramPlace = { file?: string; dir: string };
+
+// workspaceVersion: ワークスペースや図のファイルが変わるたびに増える（コンソールで Kp = 3 を実行したとき、中身の図を保存したときなど。
+// 数値の形を求め直す）
+export function useDerivation(diagram: Diagram, workspaceVersion = 0, place: DiagramPlace = { dir: "" }) {
   const inputs = diagram.nodes.filter((node): node is InputNode => node.kind === "input");
   const targets = targetsOf(diagram);
   const [inputId, setInputId] = useState<string>();
@@ -64,11 +68,11 @@ export function useDerivation(diagram: Diagram, workspaceVersion = 0) {
     };
   }, [requestKey]);
 
-  const numericKey = requestKey && `${requestKey}\u0000${workspaceVersion}`;
+  const numericKey = requestKey && `${requestKey}\u0000${workspaceVersion}\u0000${place.file ?? ""}\u0000${place.dir}`;
   useEffect(() => {
     if (!numericKey || !input || !target) return;
     let cancelled = false;
-    diagramNumeric(serializeDiagram(diagram), input.id, target.ref).then(
+    diagramNumeric(serializeDiagram(diagram), input.id, target.ref, place.file ?? null, place.dir).then(
       (view) => !cancelled && setNumericResult({ key: numericKey, view }),
       (error: unknown) => !cancelled && setNumericResult({ key: numericKey, view: { tf: null, problems: [], error: messageOf(error), variables: [] } }),
     );

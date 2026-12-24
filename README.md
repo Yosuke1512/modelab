@@ -2,7 +2,7 @@
 
 MATLAB 寄りの文法の数値計算言語と、制御系の解析の関数、ブロック線図のエディタを 1 つにまとめた Windows デスクトップアプリ。
 
-> 開発中（フェーズ 2: 制御系を終えたところ）。仕様は [docs/spec.md](docs/spec.md)、各フェーズの記録は [docs/phase0.md](docs/phase0.md)・[docs/phase1.md](docs/phase1.md)・[docs/phase2.md](docs/phase2.md)。
+> 開発中（フェーズ 3: ブロック線図を終えたところ）。仕様は [docs/spec.md](docs/spec.md)、各フェーズの記録は [docs/phase0.md](docs/phase0.md)〜[docs/phase3.md](docs/phase3.md)。
 
 ## 構成
 

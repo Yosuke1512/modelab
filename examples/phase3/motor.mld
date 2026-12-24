@@ -1,0 +1,14 @@
+{
+  "version": 2,
+  "nodes": [
+    { "id": "u", "kind": "input", "label": "V(s)", "position": { "x": 0, "y": 0 } },
+    { "id": "g", "kind": "block", "symbol": "G_m", "expr": "Km/(Tm*s + 1)", "flipped": false, "position": { "x": 160, "y": 0 } },
+    { "id": "i", "kind": "block", "symbol": "I", "expr": "1/s", "flipped": false, "position": { "x": 320, "y": 0 } },
+    { "id": "y", "kind": "output", "label": "\\theta(s)", "position": { "x": 460, "y": 0 } }
+  ],
+  "wires": [
+    { "id": "w1", "from": { "nodeId": "u", "port": "out" }, "to": { "nodeId": "g", "port": "in" } },
+    { "id": "w2", "from": { "nodeId": "g", "port": "out" }, "to": { "nodeId": "i", "port": "in" }, "label": "\\omega(s)" },
+    { "id": "w3", "from": { "nodeId": "i", "port": "out" }, "to": { "nodeId": "y", "port": "in" } }
+  ]
+}

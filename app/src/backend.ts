@@ -93,7 +93,9 @@ export const checkSyntax = (text: string) => invoke<EvalError | null>("check_syn
 
 // ブロック線図（diagram は図の JSON）の、入力端子 input から target への伝達関数
 export const deriveDiagram = (diagram: string, input: string, target: SignalRef) => invoke<Derivation>("derive_diagram", { diagram, input, target });
-export const diagramNumeric = (diagram: string, input: string, target: SignalRef) => invoke<NumericView>("diagram_numeric", { diagram, input, target });
+// file は図のファイル（まだ保存していなければ null）、dir は中身の図を探すフォルダ（file がないときに使う）
+export const diagramNumeric = (diagram: string, input: string, target: SignalRef, file: string | null, dir: string) =>
+  invoke<NumericView>("diagram_numeric", { diagram, input, target, file, dir });
 
 // 応答パネルの計算（Rust の modelab_lang::analysis）。求められない点は null
 export type BodeData = { w: number[]; magnitudeDb: (number | null)[]; phaseDeg: (number | null)[] };

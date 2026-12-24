@@ -439,5 +439,5 @@ fn diagtf(interp: &mut Interp, args: Vec<Value>, _: usize) -> Result<Vec<Value>>
     if symbolic {
         return one(Array::text(&diagram::fraction_text(&derived.numerator, &derived.denominator)));
     }
-    one(diagram::numeric(interp, &diagram, &derived)?)
+    one(diagram::numeric(interp, &diagram, &derived, &diagram::Place::of_file(&path))?)
 }

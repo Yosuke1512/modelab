@@ -245,6 +245,11 @@ fn error(interp: &mut Interp, src: &str) -> String {
     interp.eval(src).error.unwrap_or_else(|| panic!("{src} はエラーにならない")).message.clone()
 }
 
+// インタプリタの現在のフォルダ
+fn interp_dir(interp: &Interp) -> PathBuf {
+    interp.cwd().to_path_buf()
+}
+
 // 図をファイルに書いたフォルダで、インタプリタを用意する
 fn with_diagram(name: &str, d: &Diagram) -> Interp {
     let dir = temp_dir();
@@ -325,7 +330,7 @@ fn numeric_problems_by_block() {
     d.nodes[2] = with_expr(block("g", "G"), "K/s");
     let mut interp = with_diagram("loop.mld", &d);
     let derived = diagram::derive(&d, "r", &to_output("y")).result.unwrap();
-    match diagram::numeric_checked(&mut interp, &d, &derived) {
+    match diagram::numeric_checked(&mut interp, &d, &derived, &diagram::Place::in_dir(&std::env::temp_dir())) {
         Err(diagram::NumericError::Blocks(problems)) => {
             let symbols: Vec<&str> = problems.iter().map(|p| p.symbol.as_str()).collect();
             assert_eq!(symbols, ["G", "H"]);
@@ -334,7 +339,7 @@ fn numeric_problems_by_block() {
         other => panic!("{other:?}"),
     }
     run(&mut interp, "K = 2; H = 1;");
-    let g = diagram::numeric_checked(&mut interp, &d, &derived).unwrap();
+    let g = diagram::numeric_checked(&mut interp, &d, &derived, &diagram::Place::in_dir(&std::env::temp_dir())).unwrap();
     assert_eq!(g.tex(), "\\frac{2}{s + 2}");
 }
 
@@ -347,18 +352,83 @@ fn response_panel_variables() {
     let mut interp = Interp::new();
     interp.set_cwd(&dir).unwrap();
     let names = |vars: Vec<diagram::DiagramVariable>| vars.into_iter().map(|v| (v.name, v.value)).collect::<Vec<_>>();
-    assert_eq!(names(diagram::variables(&mut interp, &d)), [("Kp".into(), None), ("Ki".into(), None), ("Kd".into(), None)]);
+    assert_eq!(names(diagram::variables(&mut interp, &d, &diagram::Place::in_dir(&dir))), [("Kp".into(), None), ("Ki".into(), None), ("Kd".into(), None)]);
     // 式のないブロック（P）は、変数がスカラーのときだけ。伝達関数やベクトルの変数は出さない
     run(&mut interp, "Kp = 2; Ki = [1 2]; P = 3;");
-    assert_eq!(names(diagram::variables(&mut interp, &d)), [("Kp".into(), Some(2.0)), ("Kd".into(), None), ("P".into(), Some(3.0))]);
+    assert_eq!(names(diagram::variables(&mut interp, &d, &diagram::Place::in_dir(&dir))), [("Kp".into(), Some(2.0)), ("Kd".into(), None), ("P".into(), Some(3.0))]);
     run(&mut interp, "P = tf(1, [1 1]);");
-    assert!(!diagram::variables(&mut interp, &d).iter().any(|v| v.name == "P"));
+    assert!(!diagram::variables(&mut interp, &d, &diagram::Place::in_dir(&dir)).iter().any(|v| v.name == "P"));
     // 関数（tf）と、離散時間の図の z は除く
     if let Node::Block { expr, .. } = &mut d.nodes[2] {
         *expr = Some("K*tf(1, [1 a]) + z".into());
     }
     d.ts = Some(0.1);
-    assert_eq!(names(diagram::variables(&mut interp, &d)), [("K".into(), None), ("a".into(), None)]);
+    assert_eq!(names(diagram::variables(&mut interp, &d, &diagram::Place::in_dir(&dir))), [("K".into(), None), ("a".into(), None)]);
+}
+
+// 中身の図（サブシステム）: 入力 → P → 出力
+fn subsystem_diagram(expr: &str) -> Diagram {
+    diagram_of(vec![input("u", "U(s)"), with_expr(block("p", "P"), expr), output("y", "Y(s)")], &["u>p", "p>y"])
+}
+
+fn with_ref(mut node: Node, file: &str) -> Node {
+    if let Node::Block { reference, .. } = &mut node {
+        *reference = Some(file.into());
+    }
+    node
+}
+
+#[test]
+fn subsystems() {
+    // 親の図の G は中身の図 plant.mld（K/(s+1)）。H = 1 の負帰還で T = K/(s + 1 + K)
+    let mut parent = sample();
+    parent.nodes[2] = with_expr(with_ref(block("g", "G"), "plant.mld"), "1");
+    parent.nodes[5] = with_expr(block("h", "H"), "1");
+    let mut interp = with_diagram("loop.mld", &parent);
+    let dir = interp_dir(&interp);
+    std::fs::write(dir.join("plant.mld"), serde_json::to_string(&subsystem_diagram("K/(s + 1)")).unwrap()).unwrap();
+    run(&mut interp, "K = 2;");
+    // 中身の図を優先する（G の式 "1" は使わない）。記号の形は G のまま
+    holds(&mut interp, "T = diagtf('loop.mld', 'R', 'Y'); isequal(T.num, 2) && max(abs(T.den - [1 3])) < 1e-12");
+    holds(&mut interp, "strcmp(diagtf('loop.mld', 'R', 'Y', 'symbolic'), 'G/(1 + G*H)')");
+    // 中身の図の変数も、応答パネルの入力欄に出す
+    let names: Vec<String> = diagram::variables(&mut interp, &parent, &diagram::Place::of_file(&dir.join("loop.mld"))).into_iter().map(|v| v.name).collect();
+    assert_eq!(names, ["K"]);
+    // 中身の図の問題は、親の図のブロックの問題として知らせる
+    run(&mut interp, "clear K");
+    assert!(error(&mut interp, "diagtf('loop.mld', 'R', 'Y')").contains("ブロック「G」: 中身の図 plant.mld のブロック「P」: 変数または関数「K」が定義されていません"));
+    std::fs::write(dir.join("plant.mld"), serde_json::to_string(&diagram_of(vec![input("u", "U"), input("v", "V"), output("y", "Y")], &[])).unwrap()).unwrap();
+    assert!(error(&mut interp, "diagtf('loop.mld', 'R', 'Y')").contains("入力端子と出力端子を 1 つずつ"));
+    std::fs::remove_file(dir.join("plant.mld")).unwrap();
+    assert!(error(&mut interp, "diagtf('loop.mld', 'R', 'Y')").contains("中身の図 plant.mld を読めません"));
+    // 連続・離散が違う中身の図
+    let mut discrete = subsystem_diagram("1");
+    discrete.ts = Some(0.1);
+    std::fs::write(dir.join("plant.mld"), serde_json::to_string(&discrete).unwrap()).unwrap();
+    assert!(error(&mut interp, "diagtf('loop.mld', 'R', 'Y')").contains("サンプル時間"));
+    // 中身の図の中身の図（入れ子）と、循環
+    let mut middle = subsystem_diagram("");
+    middle.nodes[1] = with_ref(block("p", "P"), "inner.mld");
+    std::fs::write(dir.join("plant.mld"), serde_json::to_string(&middle).unwrap()).unwrap();
+    std::fs::write(dir.join("inner.mld"), serde_json::to_string(&subsystem_diagram("3/(s + 2)")).unwrap()).unwrap();
+    holds(&mut interp, "T = diagtf('loop.mld', 'R', 'Y'); isequal(T.num, 3) && max(abs(T.den - [1 5])) < 1e-12");
+    let mut cyclic = subsystem_diagram("");
+    cyclic.nodes[1] = with_ref(block("p", "P"), "loop.mld");
+    std::fs::write(dir.join("inner.mld"), serde_json::to_string(&cyclic).unwrap()).unwrap();
+    assert!(error(&mut interp, "diagtf('loop.mld', 'R', 'Y')").contains("循環"));
+}
+
+#[test]
+fn servo_example() {
+    // T = Kp Km / (Tm s^2 + s + Kp Km) = 8/(0.5 s^2 + s + 8) → 分母の先頭を 1 にして 16/(s^2 + 2s + 16)
+    let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../examples/phase3");
+    let mut interp = Interp::new();
+    interp.set_cwd(&dir).unwrap();
+    let output = run(&mut interp, "servo");
+    assert!(output.contains("C*M/(1 + C*M)"), "{output}");
+    holds(&mut interp, "max(abs(T.num - 16)) < 1e-9 && max(abs(T.den - [1 2 16])) < 1e-9");
+    // 中身の図だけ: Km/(s(Tm s + 1)) = 2/(0.5 s^2 + s) → 4/(s^2 + 2s)
+    holds(&mut interp, "max(abs(M.num - 4)) < 1e-12 && max(abs(M.den - [1 2 0])) < 1e-12");
 }
 
 // 表示を目で確かめる: cargo test -p modelab-lang --test diagram show -- --ignored --nocapture

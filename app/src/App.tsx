@@ -180,6 +180,11 @@ export function App() {
             onParameters={offerParameters}
             workspaceVersion={version}
             onEval={runSilently}
+            onSaved={() => setVersion((v) => v + 1)}
+            onOpenDiagram={(path) => {
+              setVersion((v) => v + 1);
+              openDiagram(path);
+            }}
           />
         );
       case "script":

@@ -1,11 +1,14 @@
 // ブロック線図（仕様書 11 章）。図のファイルを読み、メイソンの公式で伝達関数を記号の形で導き（derive）、
 // ブロックの式を基本のワークスペースで評価して数値の形にする（numeric）。
+// 中身を別の図で設計したブロック（サブシステム。ref に同じフォルダの図のファイル名を持つ）は、その図の入力から出力への
+// 伝達関数を、そのつど同じワークスペースで評価して値にする（ブロックの式は使わない）。
 
 mod derive;
 mod model;
 mod poly;
 
 use std::collections::HashMap;
+use std::path::{Path, PathBuf};
 
 pub use derive::{Derivation, Derived, DerivedPath, DerivedTerm, Elements, Issue, NonTouching, SignalRef, derive};
 pub use model::{Diagram, Node, Point, PortRef, Side, Sign, SumInput, Wire, label_key, parse, variable_name};
@@ -19,10 +22,34 @@ use crate::interp::Interp;
 use crate::polynomial;
 use crate::value::Value;
 
+/// 図のファイルの場所（中身の図（ref）を探すフォルダと、循環を見つけるための自分のファイル。まだ保存していない図は file なし）
+#[derive(Debug, Clone, PartialEq)]
+pub struct Place {
+    pub dir: PathBuf,
+    pub file: Option<PathBuf>,
+}
+
+impl Place {
+    pub fn of_file(path: &Path) -> Self {
+        Self { dir: path.parent().map(Path::to_path_buf).unwrap_or_default(), file: Some(path.to_path_buf()) }
+    }
+
+    pub fn in_dir(dir: &Path) -> Self {
+        Self { dir: dir.to_path_buf(), file: None }
+    }
+}
+
+// 循環を見つけるための、図のファイルの正規化したパス
+fn key_of(path: &Path) -> PathBuf {
+    path.canonicalize().unwrap_or_else(|_| path.to_path_buf())
+}
+
 /// 図の中の、記号ごとのブロックの値の求め方
 enum Source<'a> {
     Expr(&'a str),
     Variable(String),
+    // 中身の図のファイル名
+    Subsystem(&'a str),
 }
 
 fn source_of<'a>(diagram: &'a Diagram, symbol: &str) -> std::result::Result<Source<'a>, String> {
@@ -34,6 +61,15 @@ fn source_of<'a>(diagram: &'a Diagram, symbol: &str) -> std::result::Result<Sour
             _ => None,
         })
         .collect();
+    // 中身の図があれば、式より優先する（loop-canvas の図は、中身の図の伝達関数を書き出した式も持っている）
+    let mut refs: Vec<&str> = blocks.iter().filter_map(|(_, r)| r.as_deref().map(str::trim).filter(|r| !r.is_empty())).collect();
+    refs.dedup();
+    if refs.len() > 1 {
+        return Err("同じ記号のブロックに、違う中身の図があります".into());
+    }
+    if let Some(file) = refs.first() {
+        return Ok(Source::Subsystem(file));
+    }
     let mut exprs: Vec<&str> = blocks.iter().filter_map(|(e, _)| e.as_deref().map(str::trim).filter(|e| !e.is_empty())).collect();
     exprs.dedup();
     if exprs.len() > 1 {
@@ -41,9 +77,6 @@ fn source_of<'a>(diagram: &'a Diagram, symbol: &str) -> std::result::Result<Sour
     }
     if let Some(expr) = exprs.first() {
         return Ok(Source::Expr(expr));
-    }
-    if blocks.iter().any(|(_, r)| r.is_some()) {
-        return Err("中身を別の図で設計したブロック（サブシステム）は、まだ使えません".into());
     }
     match variable_name(symbol) {
         Some(name) => Ok(Source::Variable(name)),
@@ -92,8 +125,61 @@ impl NumericError {
     }
 }
 
+// 中身の図の、入力端子から出力端子への伝達関数（数値の形）。visiting はたどってきた図（循環を見つける）
+fn subsystem(interp: &mut Interp, file: &str, ts: Option<f64>, place: &Place, visiting: &mut Vec<PathBuf>) -> std::result::Result<Tf, String> {
+    let path = place.dir.join(file);
+    let key = key_of(&path);
+    if visiting.contains(&key) {
+        return Err(format!("中身の図 {file} が、それを含む図を中身に持っています（循環）"));
+    }
+    let text = std::fs::read_to_string(&path).map_err(|e| format!("中身の図 {file} を読めません（{e}）"))?;
+    let child = parse(&text).map_err(|e| format!("中身の図 {file}: {}", e.message.trim_end_matches('。')))?;
+    if child.ts != ts {
+        return Err(format!("中身の図 {file} の連続時間・離散時間（サンプル時間）が、この図と違います"));
+    }
+    let ids = |input: bool| -> Vec<String> {
+        child
+            .nodes
+            .iter()
+            .filter(|n| if input { matches!(n, Node::Input { .. }) } else { matches!(n, Node::Output { .. }) })
+            .map(|n| n.id().to_string())
+            .collect()
+    };
+    let (inputs, outputs) = (ids(true), ids(false));
+    if inputs.len() != 1 || outputs.len() != 1 {
+        return Err(format!("中身の図 {file} には、入力端子と出力端子を 1 つずつ置いてください"));
+    }
+    let derivation = derive(&child, &inputs[0], &SignalRef::Output { node_id: outputs[0].clone() });
+    let Some(derived) = derivation.result else {
+        return Err(format!("中身の図 {file}: {}", derivation.error.unwrap_or_default()));
+    };
+    visiting.push(key);
+    let result = numeric_inner(interp, &child, &derived, &Place::of_file(&path), visiting);
+    visiting.pop();
+    result.map_err(|e| match e {
+        NumericError::Blocks(problems) => {
+            problems.iter().map(|p| format!("中身の図 {file} のブロック「{}」: {}", p.symbol, p.message)).collect::<Vec<_>>().join("、")
+        }
+        NumericError::Failed(message) => format!("中身の図 {file}: {}", message.trim_end_matches('。')),
+    })
+}
+
 /// 記号ごとのブロックの値。求められないブロックがあれば、そのすべて
-pub fn block_values(interp: &mut Interp, diagram: &Diagram, symbols: &[String]) -> std::result::Result<HashMap<String, Tf>, NumericError> {
+pub fn block_values(interp: &mut Interp, diagram: &Diagram, symbols: &[String], place: &Place) -> std::result::Result<HashMap<String, Tf>, NumericError> {
+    block_values_inner(interp, diagram, symbols, place, &mut start_visiting(place))
+}
+
+fn start_visiting(place: &Place) -> Vec<PathBuf> {
+    place.file.as_deref().map(key_of).into_iter().collect()
+}
+
+fn block_values_inner(
+    interp: &mut Interp,
+    diagram: &Diagram,
+    symbols: &[String],
+    place: &Place,
+    visiting: &mut Vec<PathBuf>,
+) -> std::result::Result<HashMap<String, Tf>, NumericError> {
     let ts = diagram.ts;
     let variable = if ts.is_some() { "z" } else { "s" };
     let laplace = Value::from(Tf::new(vec![1.0, 0.0], vec![1.0], ts).map_err(|e| NumericError::Failed(e.message.clone()))?);
@@ -107,6 +193,7 @@ pub fn block_values(interp: &mut Interp, diagram: &Diagram, symbols: &[String]) 
                 Some(v) => Ok(v.clone()),
                 None => Err(format!("{name} が定義されていません")),
             },
+            Ok(Source::Subsystem(file)) => subsystem(interp, file, ts, place, visiting).map(Value::from),
         };
         match value.and_then(|v| as_tf(v, ts)) {
             Ok(g) => {
@@ -143,15 +230,19 @@ fn expand(p: &Poly, values: &HashMap<String, Tf>, highest: &[(String, u32)]) -> 
 }
 
 /// 数値の形: 各ブロックの値を、記号の形（分子 / 分母）に代入して組み立て、minreal で約分する
-pub fn numeric(interp: &mut Interp, diagram: &Diagram, derived: &Derived) -> Result<Tf> {
-    match numeric_checked(interp, diagram, derived) {
+pub fn numeric(interp: &mut Interp, diagram: &Diagram, derived: &Derived, place: &Place) -> Result<Tf> {
+    match numeric_checked(interp, diagram, derived, place) {
         Ok(g) => Ok(g),
         Err(e) => bail!("{}", e.message()),
     }
 }
 
 /// numeric と同じ。求められなかった理由を、ブロックごとに返す
-pub fn numeric_checked(interp: &mut Interp, diagram: &Diagram, derived: &Derived) -> std::result::Result<Tf, NumericError> {
+pub fn numeric_checked(interp: &mut Interp, diagram: &Diagram, derived: &Derived, place: &Place) -> std::result::Result<Tf, NumericError> {
+    numeric_inner(interp, diagram, derived, place, &mut start_visiting(place))
+}
+
+fn numeric_inner(interp: &mut Interp, diagram: &Diagram, derived: &Derived, place: &Place, visiting: &mut Vec<PathBuf>) -> std::result::Result<Tf, NumericError> {
     // 記号ごとの、分子と分母に出てくる最大の指数
     let mut highest: Vec<(String, u32)> = Vec::new();
     for (s, e) in derived.numerator.0.iter().chain(&derived.denominator.0).flat_map(|t| &t.factors) {
@@ -161,7 +252,7 @@ pub fn numeric_checked(interp: &mut Interp, diagram: &Diagram, derived: &Derived
         }
     }
     let symbols: Vec<String> = highest.iter().map(|(s, _)| s.clone()).collect();
-    let values = block_values(interp, diagram, &symbols)?;
+    let values = block_values_inner(interp, diagram, &symbols, place, visiting)?;
     let num = expand(&derived.numerator, &values, &highest);
     let den = expand(&derived.denominator, &values, &highest);
     if polynomial::is_zero(&den) {
@@ -221,17 +312,36 @@ pub struct DiagramVariable {
     pub value: Option<f64>,
 }
 
-/// 図の変数のうち、実数のスカラーか、まだ決まっていないもの（式に出てくる順）。式のないブロックの変数は、スカラーのときだけ
-pub fn variables(interp: &mut Interp, diagram: &Diagram) -> Vec<DiagramVariable> {
+/// 図の変数のうち、実数のスカラーか、まだ決まっていないもの（式に出てくる順）。式のないブロックの変数は、スカラーのときだけ。
+/// 中身の図の変数も、その図のブロックの位置に並べる（読めない中身の図は飛ばす）
+pub fn variables(interp: &mut Interp, diagram: &Diagram, place: &Place) -> Vec<DiagramVariable> {
+    let mut out = Vec::new();
+    collect_variables(interp, diagram, place, &mut start_visiting(place), &mut out);
+    out
+}
+
+fn collect_variables(interp: &mut Interp, diagram: &Diagram, place: &Place, visiting: &mut Vec<PathBuf>, out: &mut Vec<DiagramVariable>) {
     let laplace = if diagram.ts.is_some() { "z" } else { "s" };
     let scalar = |interp: &Interp, name: &str| match interp.variable(name) {
         Some(Value::Array(a)) if a.is_scalar() && !a.is_complex() => Some(Some(a.data[0])),
         Some(_) => None,
         None => Some(None),
     };
-    let mut out: Vec<DiagramVariable> = Vec::new();
     for node in &diagram.nodes {
-        let Node::Block { symbol, expr, .. } = node else { continue };
+        let Node::Block { symbol, expr, reference, .. } = node else { continue };
+        if let Some(file) = reference.as_deref().map(str::trim).filter(|r| !r.is_empty()) {
+            let path = place.dir.join(file);
+            let key = key_of(&path);
+            if visiting.contains(&key) {
+                continue;
+            }
+            if let Some(child) = std::fs::read_to_string(&path).ok().and_then(|text| parse(&text).ok()) {
+                visiting.push(key);
+                collect_variables(interp, &child, &Place::of_file(&path), visiting, out);
+                visiting.pop();
+            }
+            continue;
+        }
         let names = match expr.as_deref().map(str::trim).filter(|e| !e.is_empty()) {
             Some(expr) => interp.expression_names(expr).into_iter().filter(|n| n != laplace).collect(),
             None => variable_name(symbol).filter(|name| matches!(scalar(interp, name), Some(Some(_)))).into_iter().collect::<Vec<_>>(),
@@ -245,5 +355,4 @@ pub fn variables(interp: &mut Interp, diagram: &Diagram) -> Vec<DiagramVariable>
             }
         }
     }
-    out
 }
