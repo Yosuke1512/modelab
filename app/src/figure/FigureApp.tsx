@@ -2,6 +2,7 @@
 // subplot の軸を格子に並べ、MATLAB と同じく OS の配色によらず白地に描く。
 // 操作: ドラッグで拡大、ダブルクリックか「全体表示」で戻す、ホイールで拡大・縮小、
 // 中ボタンか Shift を押しながらのドラッグで移動。カーソルの位置の値を下に出す。PNG・SVG で保存できる。
+// 同じ xlink の軸（ボード線図のゲインと位相）は横軸の拡大・移動を連動させ、特性値の点（ステップ応答）は「特性値」で出し入れする。
 
 import { listen } from "@tauri-apps/api/event";
 import { save } from "@tauri-apps/plugin-dialog";
@@ -9,6 +10,7 @@ import { useEffect, useRef, useState } from "react";
 import uPlot from "uplot";
 import { getFigure, writeBinaryFile, type Axes, type FigureView } from "../backend";
 import { svgToPng } from "../diagram/io/png";
+import { marksPlugin } from "./extras";
 import { plotConfig } from "./plotConfig";
 import { figureToSvg, formatTick, type AxesRange } from "./svgExport";
 
@@ -23,6 +25,10 @@ export function FigureApp({ id }: { id: number }) {
   const [message, setMessage] = useState<string>();
   // 軸ごとの uPlot（全体表示と、保存するときの今の範囲に使う）
   const charts = useRef(new Map<number, uPlot>());
+  // 特性値の点を出すか
+  const [showMarks, setShowMarks] = useState(false);
+  // 横軸を連動させている途中（ほかの軸に合わせた変更で、また合わせ直さないように）
+  const syncing = useRef(false);
 
   useEffect(() => {
     let disposed = false;
@@ -52,6 +58,19 @@ export function FigureApp({ id }: { id: number }) {
 
   const resetZoom = () => charts.current.forEach((u) => u.setData(u.data, true));
 
+  // 同じ xlink のほかの軸の横軸を、この範囲に合わせる
+  const syncX = (index: number, min: number, max: number) => {
+    const group = figure.axes[index]?.xlink;
+    if (group == null || syncing.current) return;
+    syncing.current = true;
+    figure.axes.forEach((other, j) => {
+      const u = charts.current.get(j);
+      if (j !== index && other.xlink === group && u && (u.scales.x.min !== min || u.scales.x.max !== max)) u.setScale("x", { min, max });
+    });
+    syncing.current = false;
+  };
+  const hasMarks = figure.axes.some((a) => a.marks.length > 0);
+
   const currentRanges = (): (AxesRange | undefined)[] =>
     figure.axes.map((_, i) => {
       const u = charts.current.get(i);
@@ -67,7 +86,7 @@ export function FigureApp({ id }: { id: number }) {
     const area = document.querySelector(".ml-figure-grid");
     const width = Math.round(area?.clientWidth ?? 800);
     const height = Math.round(area?.clientHeight ?? 600);
-    const image = figureToSvg(figure, currentRanges(), width, height);
+    const image = figureToSvg(figure, currentRanges(), width, height, showMarks);
     try {
       const bytes = format === "svg" ? new TextEncoder().encode(image.svg) : new Uint8Array(await (await svgToPng(image, 2)).arrayBuffer());
       await writeBinaryFile(path, bytes);
@@ -84,6 +103,11 @@ export function FigureApp({ id }: { id: number }) {
         <button type="button" onClick={resetZoom} title="拡大・移動を戻す（ダブルクリックでも戻る）">
           全体表示
         </button>
+        {hasMarks && (
+          <button type="button" aria-pressed={showMarks} onClick={() => setShowMarks((on) => !on)} title="ステップ応答の特性値（最大値・立ち上がり時間・整定時間・定常値）の点を出す">
+            特性値
+          </button>
+        )}
         <button type="button" onClick={() => void exportImage("png")}>
           PNG で保存
         </button>
@@ -101,8 +125,10 @@ export function FigureApp({ id }: { id: number }) {
             <Plot
               axes={axes}
               revision={figure.revision}
+              showMarks={showMarks}
               onChart={(u) => (u ? charts.current.set(i, u) : charts.current.delete(i))}
               onReadout={setReadout}
+              onXScale={(min, max) => syncX(i, min, max)}
             />
           </div>
         ))}
@@ -115,33 +141,53 @@ export function FigureApp({ id }: { id: number }) {
 type PlotProps = {
   axes: Axes;
   revision: number;
+  showMarks: boolean;
   onChart: (u: uPlot | undefined) => void;
   onReadout: (text: string | undefined) => void;
+  // 横軸の範囲が変わった（拡大・移動・全体表示）
+  onXScale: (min: number, max: number) => void;
 };
 
-function Plot({ axes, revision, onChart, onReadout }: PlotProps) {
+function Plot({ axes, revision, showMarks, onChart, onReadout, onXScale }: PlotProps) {
   const ref = useRef<HTMLDivElement>(null);
-  const latest = useRef({ onChart, onReadout });
-  latest.current = { onChart, onReadout };
+  const chartRef = useRef<uPlot>(undefined);
+  const latest = useRef({ onChart, onReadout, onXScale, showMarks });
+  latest.current = { onChart, onReadout, onXScale, showMarks };
 
   useEffect(() => {
     const element = ref.current;
     if (!element) return;
     const config = plotConfig(axes, element.clientWidth, element.clientHeight);
-    config.options.plugins = [interaction((text) => latest.current.onReadout(text))];
+    const link: uPlot.Plugin = {
+      hooks: {
+        setScale: (u, key) => {
+          const { min, max } = u.scales.x;
+          if (key === "x" && min != null && max != null) latest.current.onXScale(min, max);
+        },
+      },
+    };
+    config.options.plugins = [interaction((text) => latest.current.onReadout(text)), marksPlugin(axes, () => latest.current.showMarks), link];
     const chart = new uPlot(config.options, config.data, element);
+    chartRef.current = chart;
     latest.current.onChart(chart);
+    // axis equal の範囲は描く領域の大きさで決まるので、大きさが決まってから求め直す
+    if (axes.equal) chart.setData(chart.data, true);
     const observer = new ResizeObserver(() => {
       const resized = plotConfig(axes, element.clientWidth, element.clientHeight).options;
       chart.setSize({ width: resized.width, height: resized.height });
+      if (axes.equal) chart.setData(chart.data, true);
     });
     observer.observe(element);
     return () => {
       observer.disconnect();
       latest.current.onChart(undefined);
+      chartRef.current = undefined;
       chart.destroy();
     };
   }, [axes, revision]);
+
+  // 特性値の点の出し入れは、描き直すだけ
+  useEffect(() => chartRef.current?.redraw(false), [showMarks]);
 
   return <div className="ml-plot" ref={ref} />;
 }

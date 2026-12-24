@@ -6,7 +6,8 @@ use std::sync::Arc;
 use super::freq::{System, column, prepare_axes, single, systems};
 use super::{Builtin, is_text, none, text};
 use crate::error::{Result, bail};
-use crate::figure::{COLOR_ORDER, FigureEvent, LineStyle, Series, SeriesKind};
+use crate::display::fmt_g;
+use crate::figure::{COLOR_ORDER, FigureEvent, LineStyle, Mark, Series, SeriesKind};
 use crate::interp::Interp;
 use crate::time::{self, InfoOptions, Input, StepInfo};
 use crate::value::{Array, C64, Record, Value};
@@ -25,6 +26,45 @@ struct Curve {
     y: Vec<f64>,
     style: LineStyle,
     discrete: bool,
+    // 特性値の点（ステップ応答で、安定なときだけ）: (x, y, 説明)
+    marks: Vec<(f64, f64, String)>,
+}
+
+// 描いた線の上の、時刻 x での値（隣の点の間を直線でつなぐ）
+fn value_at(t: &[f64], y: &[f64], x: f64) -> f64 {
+    match t.iter().position(|&ti| ti >= x) {
+        Some(0) => y[0],
+        Some(i) => y[i - 1] + (y[i] - y[i - 1]) * (x - t[i - 1]) / (t[i] - t[i - 1]),
+        None => *y.last().unwrap_or(&f64::NAN),
+    }
+}
+
+// ステップ応答の特性値の点（最大値・立ち上がり（90% の点）・整定時間・定常値）。描いた範囲の外の点は出さない
+fn step_marks(g: &crate::control::Tf, t: &[f64], y: &[f64]) -> Result<Vec<(f64, f64, String)>> {
+    let info = time::step_info(g, InfoOptions::default())?;
+    let yfinal = g.dc_gain();
+    if !yfinal.is_finite() || yfinal == 0.0 || !info.peak.is_finite() {
+        return Ok(Vec::new());
+    }
+    let end = t.last().copied().unwrap_or(0.0);
+    let n = |x: f64| fmt_g(x, 4);
+    let mut marks = Vec::new();
+    if info.overshoot > 1e-6 && info.peak_time <= end {
+        let peak = value_at(t, y, info.peak_time).signum() * info.peak;
+        marks.push((info.peak_time, peak, format!("最大値 {}（t = {} s）、行き過ぎ量 {}%", n(peak), n(info.peak_time), n(info.overshoot))));
+    }
+    if info.rise_time.is_finite()
+        && let Some(i) = (1..y.len()).find(|&i| y[i] / yfinal >= 0.9)
+    {
+        let (a, b) = (y[i - 1] / yfinal, y[i] / yfinal);
+        let t90 = if b > a { t[i - 1] + (0.9 - a) / (b - a) * (t[i] - t[i - 1]) } else { t[i] };
+        marks.push((t90, 0.9 * yfinal, format!("立ち上がり時間 {} s（10% → 90%）", n(info.rise_time))));
+    }
+    if info.settling_time.is_finite() && info.settling_time <= end {
+        marks.push((info.settling_time, value_at(t, y, info.settling_time), format!("整定時間 {} s（±2%）", n(info.settling_time))));
+    }
+    marks.push((end, yfinal, format!("定常値 {}", n(yfinal))));
+    Ok(marks)
 }
 
 // 最後の数値の引数: スカラーなら終わりの時刻、ベクトルなら時刻の列
@@ -60,7 +100,8 @@ fn time_curves(name: &str, systems: &[System], extra: &Option<Vec<f64>>, input: 
                     (t, y)
                 }
             };
-            Ok(Curve { t, y, style: s.style.clone(), discrete: g.is_discrete() })
+            let marks = if input == Input::Step { step_marks(g, &t, &y)? } else { Vec::new() };
+            Ok(Curve { t, y, style: s.style.clone(), discrete: g.is_discrete(), marks })
         })
         .collect()
 }
@@ -82,6 +123,8 @@ fn draw_time(interp: &mut Interp, curves: Vec<Curve>, title: &str, guide_line: O
     }
     for c in curves {
         let kind = if c.discrete { SeriesKind::Stairs } else { SeriesKind::Line };
+        let series = axes.series.len();
+        axes.marks.extend(c.marks.into_iter().map(|(x, y, label)| Mark { x, y, label, series }));
         axes.series.push(Series { x: c.t, y: c.y, style: c.style, kind, label: None });
     }
     if let Some((x, y)) = guide_line {
@@ -162,7 +205,7 @@ fn lsim(interp: &mut Interp, args: Vec<Value>, nargout: usize) -> Result<Vec<Val
                     time::discrete_input(&s.tf, &u)?
                 }
             };
-            Ok(Curve { t: t.clone(), y, style: s.style.clone(), discrete: s.tf.is_discrete() })
+            Ok(Curve { t: t.clone(), y, style: s.style.clone(), discrete: s.tf.is_discrete(), marks: Vec::new() })
         })
         .collect::<Result<_>>()?;
     if nargout > 0 {
@@ -258,6 +301,7 @@ fn pzmap(interp: &mut Interp, args: Vec<Value>, nargout: usize) -> Result<Vec<Va
         axes.xlabel = "実軸".into();
         axes.ylabel = "虚軸".into();
         axes.grid = true;
+        axes.equal = true;
     }
     let mut points: Vec<C64> = vec![C64::new(0.0, 0.0)];
     let first = axes.series.len();

@@ -46,6 +46,23 @@ pub struct Axes {
     // 表示の範囲（None なら自動）
     pub xlim: Option<[f64; 2]>,
     pub ylim: Option<[f64; 2]>,
+    // 同じ番号の軸は、横軸の拡大・移動を連動させる（ボード線図のゲインと位相）
+    pub xlink: Option<u32>,
+    // 縦軸の目盛りを角度向き（15・30・45・90・180° の倍数）にする（ボード線図の位相）
+    pub ytick_degrees: bool,
+    // 縦と横の 1 目盛りの長さをそろえる（axis equal。ナイキスト線図、極と零点）
+    pub equal: bool,
+    // 特性値の点（ステップ応答の最大値・立ち上がり・整定・定常値）。図のウィンドウの「特性値」で出し入れする
+    pub marks: Vec<Mark>,
+}
+
+/// 特性値の点。series は色をそろえる線の番号（axes.series の添字）
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Mark {
+    pub x: f64,
+    pub y: f64,
+    pub label: String,
+    pub series: usize,
 }
 
 impl Axes {
@@ -63,6 +80,10 @@ impl Axes {
             legend: false,
             xlim: None,
             ylim: None,
+            xlink: None,
+            ytick_degrees: false,
+            equal: false,
+            marks: Vec::new(),
         }
     }
 

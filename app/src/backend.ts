@@ -43,7 +43,17 @@ export type Axes = {
   legend: boolean;
   xlim: [number, number] | null;
   ylim: [number, number] | null;
+  // 同じ番号の軸は、横軸の拡大・移動を連動させる（ボード線図のゲインと位相）
+  xlink: number | null;
+  // 縦軸の目盛りを角度向き（15・30・45・90・180° の倍数）にする
+  ytickDegrees: boolean;
+  // 縦と横の 1 目盛りの長さをそろえる（axis equal）
+  equal: boolean;
+  // 特性値の点（ステップ応答）。series は色をそろえる線の番号
+  marks: Mark[];
 };
+
+export type Mark = { x: number; y: number; label: string; series: number };
 export type Figure = { id: number; rows: number; cols: number; axes: Axes[]; current: number };
 // revision は更新のたびに増える
 export type FigureView = Figure & { revision: number };

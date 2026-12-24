@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { Axes, Figure, Series } from "../backend";
 import { COLOR_ORDER, colorOf, plotConfig, stemPaths, strictlyIncreasing } from "./plotConfig";
 import { markerShape, markerSvg } from "./markers";
+import { degreeTicks, equalRanges } from "./extras";
 import { figureToSvg, formatTick, linearTicks } from "./svgExport";
 
 const style = { color: null, line: "-", marker: null };
@@ -20,6 +21,10 @@ const axes = (series: Series[], extra: Partial<Axes> = {}): Axes => ({
   legend: false,
   xlim: null,
   ylim: null,
+  xlink: null,
+  ytickDegrees: false,
+  equal: false,
+  marks: [],
   ...extra,
 });
 
@@ -129,5 +134,34 @@ describe("印の形", () => {
     expect(markerSvg(markerShape("."), 10, 20, 4, "#f00")).toBe('<circle cx="10" cy="20" r="1.8" fill="#f00"/>');
     expect(markerSvg(markerShape("+"), 10, 20, 4, "#f00")).toBe('<path d="M6,20L14,20M10,16L10,24" fill="none" stroke="#f00" stroke-width="1.5"/>');
     expect(markerSvg(markerShape("s"), 0, 0, 1, "#000")).toContain('points="-0.8,-0.8 0.8,-0.8 0.8,0.8 -0.8,0.8"');
+  });
+});
+
+describe("角度の目盛り・縦横の比・特性値の点", () => {
+  it("角度の目盛りは 15・30・45・90・180° の倍数で、間が 5 つまで", () => {
+    expect(degreeTicks(-180, 0)).toEqual([-180, -135, -90, -45, 0]);
+    expect(degreeTicks(-100, -10)).toEqual([-90, -60, -30]);
+    expect(degreeTicks(-40, 0)).toEqual([-30, -15, 0]);
+    expect(degreeTicks(-400, 10)).toEqual([-360, -270, -180, -90, 0]);
+  });
+
+  it("縦と横の 1 目盛りの長さをそろえる（範囲をすべて入れ、足りない方を広げる）", () => {
+    expect(equalRanges([0, 10], [0, 1], 200, 100)).toEqual({ x: [0, 10], y: [-2, 3] });
+    expect(equalRanges([-1, 1], [-4, 4], 100, 100)).toEqual({ x: [-4, 4], y: [-4, 4] });
+    expect(equalRanges([0, 1], [0, 1], 0, 100)).toEqual({ x: [0, 1], y: [0, 1] });
+  });
+
+  it("SVG: 位相の目盛りと、特性値の点（出すときだけ）", () => {
+    const figure: Figure = {
+      id: 1,
+      rows: 1,
+      cols: 1,
+      current: 0,
+      axes: [axes([line([0, 1, 2], [-170, -100, -10])], { ytickDegrees: true, marks: [{ x: 1, y: -100, label: "最大値 1", series: 0 }] })],
+    };
+    const plain = figureToSvg(figure, [{ x: [0, 2], y: [-180, 0] }], 400, 300).svg;
+    expect(plain).toContain(">-135<");
+    expect(plain).not.toContain("最大値 1");
+    expect(figureToSvg(figure, [{ x: [0, 2], y: [-180, 0] }], 400, 300, true).svg).toContain("最大値 1");
   });
 });

@@ -233,6 +233,8 @@ fn frequency_plots() {
     assert_eq!((mag.title.as_str(), mag.ylabel.as_str(), phase.xlabel.as_str()), ("ボード線図", "ゲイン (dB)", "周波数 (rad/s)"));
     assert_eq!((mag.series.len(), phase.series.len()), (2, 2));
     assert_eq!(mag.series[1].style.color.as_deref(), Some("r"));
+    // ゲインと位相は横軸の拡大を連動させ、位相の目盛りは角度向き
+    assert_eq!((mag.xlink, phase.xlink, mag.ytick_degrees, phase.ytick_degrees), (Some(1), Some(1), false, true));
     // hold on で線を足す
     interp.eval("hold on; bode(tf(1, [1 3]))");
     assert_eq!(interp.figure(1).unwrap().axes[0].series.len(), 3);
@@ -241,6 +243,7 @@ fn frequency_plots() {
     let axes = &interp.figure(2).unwrap().axes[0];
     assert_eq!((axes.title.as_str(), axes.series.len()), ("ナイキスト線図", 2));
     assert!(axes.series[0].x.iter().any(|x| x.is_nan()));
+    assert!(axes.equal);
     let [x0, x1] = axes.xlim.unwrap();
     assert!(x0 < -1.0 && x1 > 0.0 && x1 < 2.0, "{x0} {x1}");
     // margin: タイトルに余裕、目安の線
@@ -331,6 +334,12 @@ fn time_plots() {
     let axes = &interp.figure(1).unwrap().axes[0];
     assert_eq!((axes.title.as_str(), axes.xlabel.as_str(), axes.ylabel.as_str()), ("ステップ応答", "時間 (s)", "振幅"));
     assert_eq!(axes.series.len(), 1);
+    // 特性値の点: 2/(s^2+2s+3) は行き過ぎがあるので、最大値・立ち上がり・整定時間・定常値の 4 つ
+    let labels: Vec<&str> = axes.marks.iter().map(|m| m.label.as_str()).collect();
+    assert_eq!(labels.len(), 4, "{labels:?}");
+    assert!(labels[0].starts_with("最大値 0.739") && labels[0].contains("行き過ぎ量 10.85%"), "{labels:?}");
+    assert!(labels[1].starts_with("立ち上がり時間 1.04 s") && labels[2].starts_with("整定時間 3.404 s") && labels[3] == "定常値 0.6667", "{labels:?}");
+    assert!((axes.marks[1].y - 0.6).abs() < 1e-12 && axes.marks.iter().all(|m| m.series == 0));
     // 離散時間は階段で
     interp.eval("figure(3); step(tf(1, [1 1]), tf(0.5, [1 -0.5], 0.5), 'r')");
     let axes = &interp.figure(3).unwrap().axes[0];
@@ -346,6 +355,7 @@ fn time_plots() {
     assert_eq!((axes.series[0].style.marker.as_deref(), axes.series[1].style.marker.as_deref()), (Some("x"), Some("o")));
     assert_eq!(axes.series[0].style.color, axes.series[1].style.color);
     assert_eq!(interp.figure(7).unwrap().axes[0].series.len(), 3);
+    assert!(interp.figure(7).unwrap().axes[0].equal);
     holds("[p, z] = pzmap(tf([1 2], [1 2 5])); max(abs(sort(imag(p)) - [-2; 2])) < 1e-12 && abs(z + 2) < 1e-12");
     // subplot の中に描ける。ボード線図の図の上に描くときは図全体を描き直す
     interp.eval("figure(8); subplot(2, 1, 1); step(tf(1, [1 1])); subplot(2, 1, 2); impulse(tf(1, [1 1]))");

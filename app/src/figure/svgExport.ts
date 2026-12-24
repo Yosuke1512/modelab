@@ -4,7 +4,8 @@
 import type { Axes, Figure } from "../backend";
 import { decadeExponents, formatDecade } from "../diagram/ui/charts/scale";
 import { MARKER_RADIUS, markerShape, markerSvg } from "./markers";
-import { colorOf, DASHES, seriesLabel } from "./plotConfig";
+import { degreeTicks, equalRanges, marksSvg } from "./extras";
+import { colorOf, DASHES, dataRange, seriesLabel } from "./plotConfig";
 
 export type AxesRange = { x: [number, number]; y: [number, number] };
 
@@ -33,23 +34,7 @@ export function formatTick(v: number): string {
   return String(Number(v.toPrecision(4)));
 }
 
-// データの範囲（拡大の情報がないときに使う）
-function dataRange(axes: Axes, y: boolean): [number, number] {
-  const log = (y ? axes.yscale : axes.xscale) === "log";
-  const limit = y ? axes.ylim : axes.xlim;
-  if (limit) return limit;
-  const values = axes.series.flatMap((s) => (y ? s.y : s.x)).filter((v): v is number => v !== null && Number.isFinite(v) && (!log || v > 0));
-  if (values.length === 0) return log ? [1, 10] : [0, 1];
-  let lo = Math.min(...values);
-  let hi = Math.max(...values);
-  if (lo === hi) {
-    lo = log ? lo / 10 : lo - 1;
-    hi = log ? hi * 10 : hi + 1;
-  }
-  return [lo, hi];
-}
-
-function renderAxes(axes: Axes, range: AxesRange, left: number, top: number, width: number, height: number, clipId: string): string {
+function renderAxes(axes: Axes, given: AxesRange, left: number, top: number, width: number, height: number, clipId: string, showMarks: boolean): string {
   const margin = { left: 64, right: 16, top: axes.title ? 30 : 12, bottom: axes.xlabel ? 46 : 30 };
   const x0 = left + margin.left;
   const y0 = top + margin.top;
@@ -57,6 +42,8 @@ function renderAxes(axes: Axes, range: AxesRange, left: number, top: number, wid
   const h = Math.max(10, height - margin.top - margin.bottom);
   const logX = axes.xscale === "log";
   const logY = axes.yscale === "log";
+  // axis equal: 画面と縦横の比が違うので、SVG の領域に合わせて範囲を広げ直す
+  const range = axes.equal && !logX && !logY ? equalRanges(given.x, given.y, w, h) : given;
   const tx = (v: number) => (logX ? Math.log10(v) : v);
   const ty = (v: number) => (logY ? Math.log10(v) : v);
   const [xmin, xmax] = range.x.map(tx) as [number, number];
@@ -67,7 +54,11 @@ function renderAxes(axes: Axes, range: AxesRange, left: number, top: number, wid
 
   // 目盛り（対数の軸は 10 のべき乗）
   const xTicks = logX ? decadeExponents(range.x[0], range.x[1]).map((k) => 10 ** k) : linearTicks(range.x[0], range.x[1]);
-  const yTicks = logY ? decadeExponents(range.y[0], range.y[1]).map((k) => 10 ** k) : linearTicks(range.y[0], range.y[1]);
+  const yTicks = logY
+    ? decadeExponents(range.y[0], range.y[1]).map((k) => 10 ** k)
+    : axes.ytickDegrees
+      ? degreeTicks(range.y[0], range.y[1])
+      : linearTicks(range.y[0], range.y[1]);
   const xLabel = (v: number) => (logX ? formatDecade(Math.round(Math.log10(v))) : formatTick(v));
   const yLabel = (v: number) => (logY ? formatDecade(Math.round(Math.log10(v))) : formatTick(v));
   if (axes.grid) {
@@ -126,6 +117,7 @@ function renderAxes(axes: Axes, range: AxesRange, left: number, top: number, wid
       }
     }
   });
+  if (showMarks) out.push(...marksSvg(axes, px, py, [x0, y0, w, h]));
   out.push(`</g>`);
 
   // 枠と文字
@@ -150,15 +142,15 @@ function renderAxes(axes: Axes, range: AxesRange, left: number, top: number, wid
   return out.join("\n");
 }
 
-/** 図全体の SVG。ranges は軸ごとの今の範囲（なければデータの範囲） */
-export function figureToSvg(figure: Figure, ranges: (AxesRange | undefined)[], width = 800, height = 600) {
+/** 図全体の SVG。ranges は軸ごとの今の範囲（なければデータの範囲）。showMarks は特性値の点を描くか */
+export function figureToSvg(figure: Figure, ranges: (AxesRange | undefined)[], width = 800, height = 600, showMarks = false) {
   const cellW = width / figure.cols;
   const cellH = height / figure.rows;
   const parts = figure.axes.map((axes, i) => {
     const row = Math.floor((axes.position - 1) / figure.cols);
     const col = (axes.position - 1) % figure.cols;
     const range = ranges[i] ?? { x: dataRange(axes, false), y: dataRange(axes, true) };
-    return renderAxes(axes, range, col * cellW, row * cellH, cellW, cellH, `clip-${figure.id}-${i}`);
+    return renderAxes(axes, range, col * cellW, row * cellH, cellW, cellH, `clip-${figure.id}-${i}`, showMarks);
   });
   const svg = [
     `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" font-family="${FONT}" font-size="12" fill="#111">`,

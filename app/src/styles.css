@@ -743,6 +743,13 @@
   background: #f1f3f6;
 }
 
+/* 押している切り替え（特性値） */
+.ml-figure-toolbar button[aria-pressed="true"] {
+  border-color: #2563eb;
+  background: #e9f0ff;
+  color: #1d4ed8;
+}
+
 .ml-figure-grid {
   display: grid;
   flex: 1;

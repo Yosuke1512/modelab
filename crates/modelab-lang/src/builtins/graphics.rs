@@ -277,9 +277,18 @@ fn axis(interp: &mut Interp, args: Vec<Value>, _: usize) -> Result<Vec<Value>> {
     }
     for option in texts("axis", &args)? {
         match option.to_lowercase().as_str() {
-            "auto" | "normal" => with_axes(interp, |axes| {
+            "auto" => with_axes(interp, |axes| {
                 axes.xlim = None;
                 axes.ylim = None;
+                Ok(())
+            })?,
+            // 縦と横の 1 目盛りの長さをそろえる・やめる
+            "equal" => with_axes(interp, |axes| {
+                axes.equal = true;
+                Ok(())
+            })?,
+            "normal" => with_axes(interp, |axes| {
+                axes.equal = false;
                 Ok(())
             })?,
             "tight" => with_axes(interp, |axes| {
@@ -287,8 +296,8 @@ fn axis(interp: &mut Interp, args: Vec<Value>, _: usize) -> Result<Vec<Value>> {
                 axes.ylim = data_range(axes, true);
                 Ok(())
             })?,
-            "on" | "square" | "equal" | "image" | "off" => interp.warn(format!("axis {option} はまだ使えません。")),
-            other => bail!("axis の「{other}」は使えません（[xmin xmax ymin ymax]、auto、tight）。"),
+            "on" | "square" | "image" | "off" => interp.warn(format!("axis {option} はまだ使えません。")),
+            other => bail!("axis の「{other}」は使えません（[xmin xmax ymin ymax]、auto、tight、equal、normal）。"),
         }
     }
     none()

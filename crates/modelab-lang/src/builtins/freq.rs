@@ -186,6 +186,9 @@ fn draw_bode(interp: &mut Interp, curves: Vec<BodeCurve>, title: String, marks: 
         if !keep {
             axes.xscale = Scale::Log;
             axes.grid = true;
+            // ゲインと位相の横軸の拡大・移動を連動させる。位相の目盛りは 45° などの倍数
+            axes.xlink = Some(1);
+            axes.ytick_degrees = position == 2;
             if position == 1 {
                 axes.title = title.clone();
                 axes.ylabel = MAGNITUDE_LABEL.into();
@@ -262,6 +265,7 @@ fn nyquist(interp: &mut Interp, args: Vec<Value>, nargout: usize) -> Result<Vec<
         axes.xlabel = "実軸".into();
         axes.ylabel = "虚軸".into();
         axes.grid = true;
+        axes.equal = true;
     }
     for ((_, values), s) in curves.iter().zip(&systems) {
         // ω < 0（共役）を ω が −∞ から 0 へ、切れ目（NaN）を挟んで ω > 0 を 0 から ∞ へ

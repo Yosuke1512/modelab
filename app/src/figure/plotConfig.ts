@@ -5,6 +5,7 @@
 
 import uPlot from "uplot";
 import type { Axes, LineStyle } from "../backend";
+import { degreeTicks, equalRanges } from "./extras";
 import { MARKER_RADIUS, markerPaths, markerShape } from "./markers";
 
 // MATLAB の既定の色の順番
@@ -73,6 +74,22 @@ export const stemPaths: uPlot.Series.PathBuilder = (u, seriesIdx, idx0, idx1) =>
   return { stroke, fill: null, clip: null, band: null, gaps: null, flags: 0 } as unknown as uPlot.Series.Paths;
 };
 
+// データの範囲（拡大の情報がないときに使う）
+export function dataRange(axes: Axes, y: boolean): [number, number] {
+  const log = (y ? axes.yscale : axes.xscale) === "log";
+  const limit = y ? axes.ylim : axes.xlim;
+  if (limit) return limit;
+  const values = axes.series.flatMap((s) => (y ? s.y : s.x)).filter((v): v is number => v !== null && Number.isFinite(v) && (!log || v > 0));
+  if (values.length === 0) return log ? [1, 10] : [0, 1];
+  let lo = Math.min(...values);
+  let hi = Math.max(...values);
+  if (lo === hi) {
+    lo = log ? lo / 10 : lo - 1;
+    hi = log ? hi * 10 : hi + 1;
+  }
+  return [lo, hi];
+}
+
 export type PlotConfig = { options: uPlot.Options; data: uPlot.AlignedData; mode: 1 | 2 };
 
 export function plotConfig(axes: Axes, width: number, height: number): PlotConfig {
@@ -119,6 +136,14 @@ export function plotConfig(axes: Axes, width: number, height: number): PlotConfi
     ...(log ? { distr: 3, log: 10 } : {}),
     ...(range ? { range: [range[0], range[1]] as uPlot.Range.MinMax } : {}),
   });
+  const scales: uPlot.Scales = { x: scale(logX, axes.xlim), y: scale(logY, axes.ylim) };
+  // axis equal: 描く領域の大きさ（u.bbox）に合わせて、縦と横の 1 目盛りの長さをそろえた範囲にする
+  if (axes.equal && !logX && !logY) {
+    const base = { x: dataRange(axes, false), y: dataRange(axes, true) };
+    const fit = (u: uPlot) => equalRanges(base.x, base.y, u.bbox.width, u.bbox.height);
+    scales.x = { time: false, auto: true, range: (u) => fit(u).x };
+    scales.y = { time: false, auto: true, range: (u) => fit(u).y };
+  }
   const grid = { show: axes.grid, stroke: "#e5e5e5", width: 1 };
 
   const options: uPlot.Options = {
@@ -126,11 +151,18 @@ export function plotConfig(axes: Axes, width: number, height: number): PlotConfi
     width,
     height: plotHeight,
     title: axes.title || undefined,
-    scales: { x: scale(logX, axes.xlim), y: scale(logY, axes.ylim) },
+    scales,
     series: [mode === 2 ? null : { label: "x" }, ...uSeries] as uPlot.Series[],
     axes: [
       { label: axes.xlabel || undefined, stroke: "#333", grid, ticks: { stroke: "#999", width: 1 } },
-      { label: axes.ylabel || undefined, stroke: "#333", grid, ticks: { stroke: "#999", width: 1 } },
+      {
+        label: axes.ylabel || undefined,
+        stroke: "#333",
+        grid,
+        ticks: { stroke: "#999", width: 1 },
+        // 角度向きの目盛り（ボード線図の位相）
+        ...(axes.ytickDegrees && !logY ? { splits: (_u: uPlot, _i: number, min: number, max: number) => degreeTicks(min, max) } : {}),
+      },
     ],
     legend: { show: showLegend, live: mode === 1 },
     cursor: { drag: { x: true, y: true, uni: 20 } },

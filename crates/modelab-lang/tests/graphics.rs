@@ -64,3 +64,13 @@ fn drawnow_sends_figures_during_execution() {
     assert_eq!(last.current_axes().series[0].y, [1.0, 2.0, 3.0]);
     assert_eq!(outcome.figures.len(), 1);
 }
+
+#[test]
+fn axis_equal() {
+    let mut interp = Interp::new();
+    let outcome = interp.eval("plot(cos(0:0.1:7), sin(0:0.1:7)); axis equal");
+    assert!(outcome.error.is_none(), "{:?}", outcome.error);
+    assert!(interp.figure(1).unwrap().current_axes().equal);
+    interp.eval("axis normal");
+    assert!(!interp.figure(1).unwrap().current_axes().equal);
+}
