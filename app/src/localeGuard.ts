@@ -14,7 +14,10 @@ export function isValidLocale(tag: string): boolean {
   }
 }
 
-if (typeof navigator !== "undefined" && !isValidLocale(navigator.language)) {
+/** 不正な言語タグを差し替えたか（OS の言語が分からない。表示の言語の既定を決めるのに使う） */
+export const localeSubstituted = typeof navigator !== "undefined" && !isValidLocale(navigator.language);
+
+if (localeSubstituted) {
   const languages = navigator.languages.filter(isValidLocale);
   Object.defineProperty(navigator, "language", { configurable: true, get: () => languages[0] ?? FALLBACK });
   Object.defineProperty(navigator, "languages", { configurable: true, get: () => (languages.length > 0 ? languages : [FALLBACK]) });

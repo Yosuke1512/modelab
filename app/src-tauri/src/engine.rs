@@ -8,7 +8,8 @@ use std::sync::{Arc, Mutex, mpsc};
 use std::thread;
 
 use modelab_lang::diagram::{self, BlockProblem, DiagramVariable, NumericError, Place, SignalRef};
-use modelab_lang::{Class, Error, Figure, FigureEvent, FigureSink, FigureUpdate, Interp, Output, OutputSink, Value, VarInfo, fmt_g, value_preview, value_text};
+use modelab_lang::lang::pick;
+use modelab_lang::{Class, Error, Figure, FigureEvent, FigureSink, FigureUpdate, Interp, Output, OutputSink, Value, VarInfo, fmt_g, tr, value_preview, value_text};
 use serde::Serialize;
 use tokio::sync::oneshot;
 
@@ -140,7 +141,9 @@ pub struct Engine {
     figures: Arc<FigureStore>,
 }
 
-const STOPPED: &str = "インタプリタのスレッドが止まっています。アプリを起動し直してください。";
+fn stopped() -> String {
+    pick("インタプリタのスレッドが止まっています。アプリを起動し直してください。", "The interpreter thread has stopped. Please restart the app.").to_string()
+}
 
 impl Engine {
     pub fn spawn() -> Self {
@@ -158,14 +161,14 @@ impl Engine {
                     run_job(&mut interp, job);
                 }
             })
-            .expect("インタプリタのスレッドを起動できません");
+            .expect("インタプリタのスレッドを起動できません (cannot start the interpreter thread)");
         Self { jobs, interrupt, figures: Arc::default() }
     }
 
     async fn request<T>(&self, job: impl FnOnce(oneshot::Sender<T>) -> Job) -> Result<T, String> {
         let (reply, result) = oneshot::channel();
-        self.jobs.send(job(reply)).map_err(|_| STOPPED.to_string())?;
-        result.await.map_err(|_| STOPPED.to_string())
+        self.jobs.send(job(reply)).map_err(|_| stopped())?;
+        result.await.map_err(|_| stopped())
     }
 
     /// on_output は、実行中にたまった出力を受け取る（かたまりの番号つき）。
@@ -326,7 +329,7 @@ fn evaluate(interp: &mut Interp, code: &str) -> Evaluated {
                 .map(|s| s.to_string())
                 .or_else(|| panic.downcast_ref::<String>().cloned())
                 .unwrap_or_default();
-            let error = Error::new(format!("内部エラーが起きました（{detail}）。ワークスペースは保たれています。"));
+            let error = Error::new(tr!("内部エラーが起きました（{detail}）。ワークスペースは保たれています。", "An internal error occurred ({detail}). The workspace has been kept."));
             let reply = EvalReply {
                 output: Vec::new(),
                 streamed: 0,

@@ -5,6 +5,7 @@
 import { useCallback, useEffect, useState, type MouseEvent } from "react";
 import { createDir, createFile, dirName, joinPath, listDir, renamePath, samePath, trashPath, type DirEntry } from "../backend";
 import { ContextMenu, type MenuItem, type MenuState } from "../common/ContextMenu";
+import { tr, useLang } from "../i18n";
 
 type Props = {
   cwd: string;
@@ -44,6 +45,7 @@ function kindOf(entry: DirEntry): string {
 const ICONS: Record<string, string> = { folder: "📁", script: "📄", data: "🗃", text: "🗒", diagram: "🔷", file: "・" };
 
 export function FolderPanel({ cwd, refreshToken, onChangeDir, onOpenFile, onCreateDiagram, onRun }: Props) {
+  useLang();
   const [entries, setEntries] = useState<DirEntry[]>([]);
   const [error, setError] = useState<string>();
   const [selected, setSelected] = useState<string>();
@@ -74,7 +76,7 @@ export function FolderPanel({ cwd, refreshToken, onChangeDir, onOpenFile, onCrea
   const report = (e: unknown) => window.alert(String(e));
 
   const newFile = async () => {
-    const name = window.prompt("新しいスクリプトの名前", "untitled.m");
+    const name = window.prompt(tr("新しいスクリプトの名前", "Name of the new script"), "untitled.m");
     if (!name) return;
     const file = name.includes(".") ? name : `${name}.m`;
     try {
@@ -87,7 +89,7 @@ export function FolderPanel({ cwd, refreshToken, onChangeDir, onOpenFile, onCrea
   };
 
   const newDiagram = async () => {
-    const name = window.prompt("新しい図の名前", "untitled.mld");
+    const name = window.prompt(tr("新しい図の名前", "Name of the new diagram"), "untitled.mld");
     if (!name) return;
     const file = /\.mld$/i.test(name) ? name : `${name}.mld`;
     try {
@@ -99,7 +101,7 @@ export function FolderPanel({ cwd, refreshToken, onChangeDir, onOpenFile, onCrea
   };
 
   const newFolder = async () => {
-    const name = window.prompt("新しいフォルダの名前", "新しいフォルダ");
+    const name = window.prompt(tr("新しいフォルダの名前", "Name of the new folder"), tr("新しいフォルダ", "New folder"));
     if (!name) return;
     try {
       await createDir(joinPath(cwd, name));
@@ -110,7 +112,7 @@ export function FolderPanel({ cwd, refreshToken, onChangeDir, onOpenFile, onCrea
   };
 
   const rename = async (entry: DirEntry) => {
-    const name = window.prompt("新しい名前", entry.name);
+    const name = window.prompt(tr("新しい名前", "New name"), entry.name);
     if (!name || name === entry.name) return;
     try {
       await renamePath(entry.path, joinPath(cwd, name));
@@ -121,7 +123,7 @@ export function FolderPanel({ cwd, refreshToken, onChangeDir, onOpenFile, onCrea
   };
 
   const remove = async (entry: DirEntry) => {
-    if (!window.confirm(`「${entry.name}」をごみ箱に入れますか？`)) return;
+    if (!window.confirm(tr(`「${entry.name}」をごみ箱に入れますか？`, `Move "${entry.name}" to the trash?`))) return;
     try {
       await trashPath(entry.path);
       reload();
@@ -143,20 +145,20 @@ export function FolderPanel({ cwd, refreshToken, onChangeDir, onOpenFile, onCrea
     event.preventDefault();
     event.stopPropagation();
     const common: MenuItem[] = [
-      { label: "新しいスクリプト", onSelect: () => void newFile() },
-      { label: "新しい図", onSelect: () => void newDiagram() },
-      { label: "新しいフォルダ", onSelect: () => void newFolder() },
-      { label: "読み直す", onSelect: reload },
+      { label: tr("新しいスクリプト", "New script"), onSelect: () => void newFile() },
+      { label: tr("新しい図", "New diagram"), onSelect: () => void newDiagram() },
+      { label: tr("新しいフォルダ", "New folder"), onSelect: () => void newFolder() },
+      { label: tr("読み直す", "Refresh"), onSelect: reload },
     ];
     const kind = entry && kindOf(entry);
     const items: MenuItem[] = entry
       ? [
           kind === "data"
-            ? { label: "読み込む（load）", onSelect: () => load(entry) }
-            : { label: entry.isDir ? "開く（このフォルダへ移動）" : "開く", onSelect: () => open(entry), disabled: !entry.isDir && !["script", "text", "diagram"].includes(kind ?? "") },
-          ...(kind === "text" ? [{ label: "変数に読み込む（readmatrix）", onSelect: () => readTable(entry) }] : []),
-          { label: "名前の変更", onSelect: () => void rename(entry) },
-          { label: "ごみ箱に入れる", onSelect: () => void remove(entry), danger: true },
+            ? { label: tr("読み込む（load）", "Load (load)"), onSelect: () => load(entry) }
+            : { label: entry.isDir ? tr("開く（このフォルダへ移動）", "Open (go to this folder)") : tr("開く", "Open"), onSelect: () => open(entry), disabled: !entry.isDir && !["script", "text", "diagram"].includes(kind ?? "") },
+          ...(kind === "text" ? [{ label: tr("変数に読み込む（readmatrix）", "Read into a variable (readmatrix)"), onSelect: () => readTable(entry) }] : []),
+          { label: tr("名前の変更", "Rename"), onSelect: () => void rename(entry) },
+          { label: tr("ごみ箱に入れる", "Move to trash"), onSelect: () => void remove(entry), danger: true },
           "separator",
           ...common,
         ]
@@ -170,11 +172,11 @@ export function FolderPanel({ cwd, refreshToken, onChangeDir, onOpenFile, onCrea
   return (
     <section className="ml-panel" onContextMenu={(e) => showMenu(e)}>
       <div className="ml-panel-header">
-        <span>現在のフォルダ</span>
-        <button type="button" className="ml-header-button" onClick={() => onChangeDir(parent)} disabled={parent === cwd} title="上のフォルダへ">
+        <span>{tr("現在のフォルダ", "Current folder")}</span>
+        <button type="button" className="ml-header-button" onClick={() => onChangeDir(parent)} disabled={parent === cwd} title={tr("上のフォルダへ", "Up one folder")}>
           ↑
         </button>
-        <button type="button" className="ml-header-button" onClick={reload} title="読み直す">
+        <button type="button" className="ml-header-button" onClick={reload} title={tr("読み直す", "Refresh")}>
           ↻
         </button>
       </div>
@@ -184,7 +186,7 @@ export function FolderPanel({ cwd, refreshToken, onChangeDir, onOpenFile, onCrea
       {error ? (
         <p className="ml-empty">{error}</p>
       ) : (
-        <ul className="ml-files" role="listbox" aria-label="ファイルとフォルダ">
+        <ul className="ml-files" role="listbox" aria-label={tr("ファイルとフォルダ", "Files and folders")}>
           {entries.map((entry) => (
             <li
               key={entry.path}
@@ -202,7 +204,7 @@ export function FolderPanel({ cwd, refreshToken, onChangeDir, onOpenFile, onCrea
               <span className="ml-file-name">{entry.name}</span>
             </li>
           ))}
-          {entries.length === 0 && <li className="ml-empty">（空のフォルダ）</li>}
+          {entries.length === 0 && <li className="ml-empty">{tr("（空のフォルダ）", "(empty folder)")}</li>}
         </ul>
       )}
       {menu && <ContextMenu menu={menu} onClose={() => setMenu(undefined)} />}

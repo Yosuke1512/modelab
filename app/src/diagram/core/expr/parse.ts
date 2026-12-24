@@ -8,6 +8,7 @@
 //   atom    := number | identifier | "(" sum ")" | "{" sum "}" | \frac{sum}{sum}
 // 変数は 1 文字か TeX のコマンド（\omega など）で、添字を 1 つ付けられる（T_1, K_p, \omega_n, T_{12}）。
 // 複数文字の変数は使えない（"Ts" は T と s の積）。
+import { tr } from "../../../i18n";
 
 export type Expr =
   | { type: "num"; value: string }
@@ -74,7 +75,7 @@ function tokenize(text: string): Token[] {
       i++;
       continue;
     }
-    throw new ExprError(`使えない文字「${c}」があります`, i);
+    throw new ExprError(tr(`使えない文字「${c}」があります`, `Invalid character "${c}"`), i);
   }
   tokens.push({ kind: "end", index: text.length });
   return tokens;
@@ -90,7 +91,7 @@ export function parseExpr(text: string): Expr {
   const isOp = (t: Token, ...ops: string[]) => t.kind === "op" && ops.includes(t.text);
   const expect = (op: string, what: string) => {
     const t = peek();
-    if (!isOp(t, op)) throw new ExprError(`${what}がありません`, t.index);
+    if (!isOp(t, op)) throw new ExprError(tr(`${what}がありません`, `Missing ${what}`), t.index);
     pos++;
   };
   // 暗黙の掛け算になる（次の因子が始まる）トークンか
@@ -150,29 +151,29 @@ export function parseExpr(text: string): Expr {
     if (t.kind === "ident") return { type: "sym", name: t.name };
     if (isOp(t, "(")) {
       const inner = sum();
-      expect(")", "閉じ括弧「)」");
+      expect(")", tr("閉じ括弧「)」", 'closing ")"'));
       return inner;
     }
     if (isOp(t, "{")) {
       const inner = sum();
-      expect("}", "閉じ括弧「}」");
+      expect("}", tr("閉じ括弧「}」", 'closing "}"'));
       return inner;
     }
     if (isOp(t, "frac")) {
-      expect("{", "\\frac の分子の「{」");
+      expect("{", tr("\\frac の分子の「{」", '"{" of the \\frac numerator'));
       const num = sum();
-      expect("}", "\\frac の分子の「}」");
-      expect("{", "\\frac の分母の「{」");
+      expect("}", tr("\\frac の分子の「}」", '"}" of the \\frac numerator'));
+      expect("{", tr("\\frac の分母の「{」", '"{" of the \\frac denominator'));
       const den = sum();
-      expect("}", "\\frac の分母の「}」");
+      expect("}", tr("\\frac の分母の「}」", '"}" of the \\frac denominator'));
       return { type: "div", num, den };
     }
-    throw new ExprError(t.kind === "end" ? "式が途中で終わっています" : "ここに式が必要です", t.index);
+    throw new ExprError(t.kind === "end" ? tr("式が途中で終わっています", "The expression ends too early") : tr("ここに式が必要です", "An expression is needed here"), t.index);
   }
 
   const expr = sum();
   const rest = peek();
-  if (rest.kind !== "end") throw new ExprError("余分な文字があります", rest.index);
+  if (rest.kind !== "end") throw new ExprError(tr("余分な文字があります", "Unexpected extra characters"), rest.index);
   return expr;
 }
 

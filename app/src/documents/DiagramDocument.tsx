@@ -7,6 +7,7 @@ import { parseDiagram } from "../diagram/core/model/serialize";
 import type { Diagram } from "../diagram/core/model/types";
 import { DEFAULT_FILE_NAME, readFile, type DiagramFile } from "../diagram/io/file";
 import { Editor } from "../diagram/ui/Editor";
+import { tr } from "../i18n";
 
 export const EMPTY_DIAGRAM: Diagram = { version: 2, nodes: [], wires: [] };
 
@@ -53,7 +54,7 @@ export function DiagramDocument({ source, cwd, active, onDirtyChange, onFileChan
     // 開いたファイルは変わらない（別のファイルは別の文書として開く）
   }, [source]);
 
-  if (!loaded) return <div className="ml-doc-message">読み込んでいます…</div>;
+  if (!loaded) return <div className="ml-doc-message">{tr("読み込んでいます…", "Loading…")}</div>;
   if ("error" in loaded) return <div className="ml-doc-message ml-doc-error">{loaded.error}</div>;
   return (
     <div className="lc-panes">

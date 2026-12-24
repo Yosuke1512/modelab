@@ -5,6 +5,7 @@
 import { useImperativeHandle, useLayoutEffect, useRef, useState, type KeyboardEvent, type Ref } from "react";
 import { complete, evaluate, interrupt, type ErrorLocation, type EvalError, type EvalReply, type OutputItem } from "../backend";
 import { StreamAssembler } from "./stream";
+import { tr, useLang } from "../i18n";
 
 type Entry =
   | { id: number; kind: "input" | "text" | "warning" | "hint"; text: string }
@@ -49,19 +50,20 @@ function saveHistory(history: string[]) {
 
 // 「inner.m 3 行目（関数 inner）」の形。コンソールの入力なら、複数行のときだけ行を書く
 function describeLocation(location: ErrorLocation, multiline: boolean): string | undefined {
-  const where = location.file ? `${location.file.split(/[\\/]/).pop()} ${location.line} 行目` : multiline ? `入力の ${location.line} 行目` : undefined;
+  const file = location.file?.split(/[\\/]/).pop();
+  const where = file ? tr(`${file} ${location.line} 行目`, `${file} line ${location.line}`) : multiline ? tr(`入力の ${location.line} 行目`, `input line ${location.line}`) : undefined;
   if (!where) return undefined;
-  return location.function ? `${where}（関数 ${location.function}）` : where;
+  return location.function ? tr(`${where}（関数 ${location.function}）`, `${where} (function ${location.function})`) : where;
 }
 
 export function errorText(error: EvalError, code: string): string {
-  const lines = [`エラー: ${error.message}`];
+  const lines = [`${tr("エラー", "Error")}: ${error.message}`];
   const multiline = code.includes("\n");
   const where = error.location && describeLocation(error.location, multiline);
-  if (where) lines.push(`  場所: ${where}`);
+  if (where) lines.push(`  ${tr("場所", "At")}: ${where}`);
   for (const caller of error.stack) {
     const at = describeLocation(caller, multiline);
-    if (at) lines.push(`  呼び出し元: ${at}`);
+    if (at) lines.push(`  ${tr("呼び出し元", "Called from")}: ${at}`);
   }
   return lines.join("\n") + "\n";
 }
@@ -75,6 +77,7 @@ function commonPrefix(words: string[]): string {
 }
 
 export function Console({ ref, onReply, onOpenLocation }: Props) {
+  useLang();
   const [entries, setEntries] = useState<Entry[]>([]);
   const [input, setInput] = useState("");
   const [busy, setBusy] = useState(false);
@@ -147,7 +150,7 @@ export function Console({ ref, onReply, onOpenLocation }: Props) {
       onReply(finished);
       return finished;
     } catch (error) {
-      append([{ id: newId(), kind: "text", text: `内部エラー: ${String(error)}\n` }]);
+      append([{ id: newId(), kind: "text", text: `${tr("内部エラー", "Internal error")}: ${String(error)}\n` }]);
       return undefined;
     } finally {
       setBusy(false);
@@ -209,7 +212,7 @@ export function Console({ ref, onReply, onOpenLocation }: Props) {
     }
     if (candidates.length > 1) {
       const shown = candidates.slice(0, MAX_CANDIDATES).join("  ");
-      const more = candidates.length > MAX_CANDIDATES ? `  …（ほか ${candidates.length - MAX_CANDIDATES} 個）` : "";
+      const more = candidates.length > MAX_CANDIDATES ? tr(`  …（ほか ${candidates.length - MAX_CANDIDATES} 個）`, `  … (${candidates.length - MAX_CANDIDATES} more)`) : "";
       append([{ id: newId(), kind: "hint", text: `${shown}${more}\n` }]);
     }
   };
@@ -261,7 +264,7 @@ export function Console({ ref, onReply, onOpenLocation }: Props) {
         <span className="ml-error-location">
           {`  ${label}: `}
           {file ? (
-            <button type="button" className="ml-link" onClick={() => onOpenLocation(file, location.line)} title="エディタでこの行を開く">
+            <button type="button" className="ml-link" onClick={() => onOpenLocation(file, location.line)} title={tr("エディタでこの行を開く", "Open this line in the editor")}>
               {text}
             </button>
           ) : (
@@ -273,10 +276,10 @@ export function Console({ ref, onReply, onOpenLocation }: Props) {
     };
     return (
       <>
-        {`エラー: ${error.message}\n`}
-        {error.location && link(error.location, "場所")}
+        {`${tr("エラー", "Error")}: ${error.message}\n`}
+        {error.location && link(error.location, tr("場所", "At"))}
         {error.stack.map((caller, i) => (
-          <span key={i}>{link(caller, "呼び出し元")}</span>
+          <span key={i}>{link(caller, tr("呼び出し元", "Called from"))}</span>
         ))}
       </>
     );
@@ -285,12 +288,12 @@ export function Console({ ref, onReply, onOpenLocation }: Props) {
   return (
     <div className="ml-console">
       <div className="ml-panel-header">
-        <span>コンソール</span>
+        <span>{tr("コンソール", "Console")}</span>
         {busy && (
           <>
-            <span className="ml-busy">実行中…</span>
-            <button type="button" className="ml-stop" onClick={() => void interrupt()} title="実行中の処理を止める（Ctrl+C）">
-              停止
+            <span className="ml-busy">{tr("実行中…", "Running…")}</span>
+            <button type="button" className="ml-stop" onClick={() => void interrupt()} title={tr("実行中の処理を止める（Ctrl+C）", "Stop the running code (Ctrl+C)")}>
+              {tr("停止", "Stop")}
             </button>
           </>
         )}
@@ -311,7 +314,7 @@ export function Console({ ref, onReply, onOpenLocation }: Props) {
             readOnly={busy}
             spellCheck={false}
             autoFocus
-            aria-label="コマンド"
+            aria-label={tr("コマンド", "Command")}
             onChange={(event) => {
               browsing.current = null;
               setInput(event.target.value);

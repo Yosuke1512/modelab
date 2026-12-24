@@ -1,8 +1,9 @@
 // メインウィンドウ。左に現在のフォルダ、中央の上に文書（ブロック線図・スクリプト・行列エディタ）のタブ、
 // 中央の下にコンソール、右に変数ブラウザを並べる（MATLAB のデスクトップと同じ並び）。ペインの境はドラッグで動かせる。
 
+import { emit } from "@tauri-apps/api/event";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { baseName, createFile, evaluate, getCwd, setCwd as changeDir, writeTextFile, type EvalReply, type VarInfo } from "./backend";
+import { baseName, createFile, evaluate, getCwd, setCwd as changeDir, setLanguage, writeTextFile, type EvalReply, type VarInfo } from "./backend";
 import { Console, type ConsoleHandle } from "./console/Console";
 import { serializeDiagram } from "./diagram/core/model/serialize";
 import { DEFAULT_FILE_NAME, isDiagramPath } from "./diagram/io/file";
@@ -11,6 +12,7 @@ import { DiagramDocument, EMPTY_DIAGRAM } from "./documents/DiagramDocument";
 import { DocumentArea, type Doc } from "./documents/DocumentArea";
 import { ScriptEditor, type ScriptEditorHandle } from "./editor/ScriptEditor";
 import { FolderPanel } from "./folder/FolderPanel";
+import { isLang, setLang, tr, useLang, type Lang } from "./i18n";
 import { Splitter, usePaneSizes } from "./layout/Splitter";
 import { MatrixEditor } from "./workspace/MatrixEditor";
 import { VariableBrowser } from "./workspace/VariableBrowser";
@@ -41,6 +43,16 @@ export function App() {
   useEffect(() => {
     void getCwd().then(setCwd);
   }, []);
+
+  // 表示の言語を切り替える。Rust の側（エラー・警告・help）に伝えてから画面を描き直し、図のウィンドウにも伝える
+  // （起動したときは main.tsx で伝える）
+  const lang = useLang();
+  const changeLang = (next: Lang) => {
+    void setLanguage(next).finally(() => {
+      setLang(next);
+      void emit("language-changed", next);
+    });
+  };
 
   // open・edit で頼まれたファイルを開く（openFile はこの後で作るので、ref で呼ぶ）
   const openFileRef = useRef<(path: string) => void>(() => {});
@@ -125,8 +137,12 @@ export function App() {
     (values: Record<string, number>) => {
       const entries = Object.entries(values).filter(([name]) => IDENTIFIER.test(name));
       if (entries.length === 0) return;
-      const list = entries.map(([name, value]) => `${name} = ${value}`).join("、");
-      if (!window.confirm(`この図（loop-canvas の図）には、文字パラメータの値があります（${list}）。ワークスペースの変数にしますか？`)) return;
+      const list = entries.map(([name, value]) => `${name} = ${value}`).join(tr("、", ", "));
+      const question = tr(
+        `この図（loop-canvas の図）には、文字パラメータの値があります（${list}）。ワークスペースの変数にしますか？`,
+        `This diagram (a loop-canvas diagram) has values for its parameters (${list}). Make them workspace variables?`,
+      );
+      if (!window.confirm(question)) return;
       void runSilently(entries.map(([name, value]) => `${name} = ${value};`).join(" "));
     },
     [runSilently],
@@ -141,7 +157,7 @@ export function App() {
   const closeDoc = (id: string) => {
     const doc = docs.find((d) => d.id === id);
     if (!doc) return;
-    if (dirty.has(id) && !window.confirm(`${doc.title} に保存していない変更があります。保存せずに閉じますか？`)) return;
+    if (dirty.has(id) && !window.confirm(tr(`${doc.title} に保存していない変更があります。保存せずに閉じますか？`, `${doc.title} has unsaved changes. Close without saving?`))) return;
     const index = docs.findIndex((d) => d.id === id);
     const next = docs.filter((d) => d.id !== id);
     setDocs(next);
@@ -217,11 +233,18 @@ export function App() {
     <div className="lc-app">
       <header className="lc-header">
         <span className="ml-brand">modelab</span>
+        <label className="ml-language">
+          <span>{tr("表示の言語", "Language")}</span>
+          <select value={lang} onChange={(e) => isLang(e.target.value) && changeLang(e.target.value)}>
+            <option value="ja">日本語</option>
+            <option value="en">English</option>
+          </select>
+        </label>
       </header>
       {/* 信号線の矢印の定義だけを置く、見えない SVG */}
       <svg className="lc-defs" aria-hidden="true" dangerouslySetInnerHTML={{ __html: `<defs>${ARROW_MARKERS}</defs>` }} />
       <div className="ml-body">
-        <aside className="ml-folder" style={{ width: sizes.folder }} aria-label="現在のフォルダ">
+        <aside className="ml-folder" style={{ width: sizes.folder }} aria-label={tr("現在のフォルダ", "Current folder")}>
           <FolderPanel
             cwd={cwd}
             refreshToken={version}
@@ -231,18 +254,18 @@ export function App() {
             onRun={(code) => void run(code)}
           />
         </aside>
-        <Splitter axis="x" label="現在のフォルダの幅" onStart={() => (dragStart.current = sizes)} onDrag={(d) => resize("folder", dragStart.current.folder + d)} />
+        <Splitter axis="x" label={tr("現在のフォルダの幅", "Current folder width")} onStart={() => (dragStart.current = sizes)} onDrag={(d) => resize("folder", dragStart.current.folder + d)} />
         <main className="ml-center">
-          <section className="ml-documents" aria-label="文書">
+          <section className="ml-documents" aria-label={tr("文書", "Documents")}>
             <DocumentArea docs={docs} activeId={activeId} dirty={dirty} onSelect={setActiveId} onClose={closeDoc} render={renderDoc} />
           </section>
-          <Splitter axis="y" label="コンソールの高さ" onStart={() => (dragStart.current = sizes)} onDrag={(d) => resize("console", dragStart.current.console - d)} />
-          <section className="ml-console-area" style={{ height: sizes.console }} aria-label="コンソール">
+          <Splitter axis="y" label={tr("コンソールの高さ", "Console height")} onStart={() => (dragStart.current = sizes)} onDrag={(d) => resize("console", dragStart.current.console - d)} />
+          <section className="ml-console-area" style={{ height: sizes.console }} aria-label={tr("コンソール", "Console")}>
             <Console ref={consoleRef} onReply={onReply} onOpenLocation={(file, line) => openScript(file, line)} />
           </section>
         </main>
-        <Splitter axis="x" label="ワークスペースの幅" onStart={() => (dragStart.current = sizes)} onDrag={(d) => resize("workspace", dragStart.current.workspace - d)} />
-        <aside className="ml-side" style={{ width: sizes.workspace }} aria-label="ワークスペース">
+        <Splitter axis="x" label={tr("ワークスペースの幅", "Workspace width")} onStart={() => (dragStart.current = sizes)} onDrag={(d) => resize("workspace", dragStart.current.workspace - d)} />
+        <aside className="ml-side" style={{ width: sizes.workspace }} aria-label={tr("ワークスペース", "Workspace")}>
           <VariableBrowser variables={variables} onOpen={openMatrix} onRun={(code) => void run(code)} />
         </aside>
       </div>

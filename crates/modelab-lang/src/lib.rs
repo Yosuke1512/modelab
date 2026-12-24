@@ -13,6 +13,7 @@ mod freq;
 pub mod help;
 mod index;
 mod interp;
+pub mod lang;
 mod lexer;
 mod linalg;
 mod matfile;

@@ -2,6 +2,7 @@
 // 選んでいないタブも、中身（エディタの内容や表示範囲）を保つため、隠すだけで残す。
 
 import type { ReactNode } from "react";
+import { tr, useLang } from "../i18n";
 
 // 図の source は開いたファイル（新しい図ならなし）、path は今の保存先（.json から開いた図は、保存するまでなし）
 export type Doc =
@@ -18,12 +19,14 @@ type Props = {
   render: (doc: Doc, active: boolean) => ReactNode;
 };
 
-const KIND_LABEL: Record<Doc["kind"], string> = { diagram: "図", script: "M", matrix: "変数" };
+// タブの左の種類の印（図はファイルの拡張子 .mld、スクリプトは .m）
+const kindLabel = (kind: Doc["kind"]): string => ({ diagram: tr("図", "MLD"), script: "M", matrix: tr("変数", "Var") })[kind];
 
 export function DocumentArea({ docs, activeId, dirty, onSelect, onClose, render }: Props) {
+  useLang();
   return (
     <div className="ml-docs">
-      <div className="ml-tabs" role="tablist" aria-label="開いている文書">
+      <div className="ml-tabs" role="tablist" aria-label={tr("開いている文書", "Open documents")}>
         {docs.map((doc) => (
           <div
             key={doc.id}
@@ -38,15 +41,15 @@ export function DocumentArea({ docs, activeId, dirty, onSelect, onClose, render 
               }
             }}
             onClick={() => onSelect(doc.id)}
-            title={doc.kind === "script" ? doc.path : doc.kind === "diagram" ? (doc.path ?? `${doc.title}（まだ保存していない図）`) : doc.title}
+            title={doc.kind === "script" ? doc.path : doc.kind === "diagram" ? (doc.path ?? tr(`${doc.title}（まだ保存していない図）`, `${doc.title} (not saved yet)`)) : doc.title}
           >
-            <span className={`ml-tab-kind ml-tab-kind--${doc.kind}`}>{KIND_LABEL[doc.kind]}</span>
+            <span className={`ml-tab-kind ml-tab-kind--${doc.kind}`}>{kindLabel(doc.kind)}</span>
             <span className="ml-tab-title">{doc.title}</span>
-            {dirty.has(doc.id) && <span className="ml-tab-dirty" aria-label="未保存の変更があります" />}
+            {dirty.has(doc.id) && <span className="ml-tab-dirty" aria-label={tr("未保存の変更があります", "Unsaved changes")} />}
             <button
               type="button"
               className="ml-tab-close"
-              aria-label={`${doc.title} を閉じる`}
+              aria-label={tr(`${doc.title} を閉じる`, `Close ${doc.title}`)}
               onClick={(e) => {
                 e.stopPropagation();
                 onClose(doc.id);
@@ -59,7 +62,12 @@ export function DocumentArea({ docs, activeId, dirty, onSelect, onClose, render 
       </div>
       <div className="ml-doc-panes">
         {docs.length === 0 && (
-          <div className="ml-doc-message">現在のフォルダからスクリプト（.m）や図（.mld）を開くか、右クリックで新しく作ってください。</div>
+          <div className="ml-doc-message">
+            {tr(
+              "現在のフォルダからスクリプト（.m）や図（.mld）を開くか、右クリックで新しく作ってください。",
+              "Open a script (.m) or a diagram (.mld) from the current folder, or right-click there to create one.",
+            )}
+          </div>
         )}
         {docs.map((doc) => (
           <div key={doc.id} className="ml-doc-pane" hidden={doc.id !== activeId && doc.kind !== "diagram"} data-active={doc.id === activeId}>

@@ -5,6 +5,7 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { variableSlice, type VariableSlice } from "../backend";
 import { cellStatement, parseTsv, pasteStatement, toTsv } from "./grid";
+import { tr, useLang } from "../i18n";
 
 type Props = {
   name: string;
@@ -24,6 +25,7 @@ const MARGIN = 20;
 type Cell = { r: number; c: number };
 
 export function MatrixEditor({ name, active, version, onEval }: Props) {
+  useLang();
   const scroller = useRef<HTMLDivElement>(null);
   const [slice, setSlice] = useState<VariableSlice | null>();
   const [view, setView] = useState({ top: 0, left: 0, width: 800, height: 400 });
@@ -63,15 +65,15 @@ export function MatrixEditor({ name, active, version, onEval }: Props) {
     if (active) scroller.current?.focus();
   }, [active]);
 
-  if (slice === undefined) return <p className="ml-empty">読み込んでいます…</p>;
-  if (slice === null) return <p className="ml-empty">変数「{name}」はありません。</p>;
+  if (slice === undefined) return <p className="ml-empty">{tr("読み込んでいます…", "Loading…")}</p>;
+  if (slice === null) return <p className="ml-empty">{tr(`変数「${name}」はありません。`, `There is no variable "${name}".`)}</p>;
 
   const header = (
     <div className="ml-matrix-header">
       <span className="ml-mono">{name}</span>
       <span>
         {slice.rows}×{slice.cols} {slice.class}
-        {slice.complex ? "（複素数）" : ""}
+        {slice.complex ? tr("（複素数）", " (complex)") : ""}
       </span>
       {message && <span className="ml-matrix-message">{message}</span>}
     </div>
@@ -126,7 +128,7 @@ export function MatrixEditor({ name, active, version, onEval }: Props) {
     const cols = range.c1 - range.c0 + 1;
     const part = await variableSlice(name, range.r0, range.c0, rows, cols);
     if (part) await navigator.clipboard.writeText(toTsv(part.cells));
-    setMessage(`${rows}×${cols} をコピーしました。`);
+    setMessage(tr(`${rows}×${cols} をコピーしました。`, `Copied ${rows}×${cols}.`));
   };
 
   const paste = async () => {
@@ -173,7 +175,7 @@ export function MatrixEditor({ name, active, version, onEval }: Props) {
   return (
     <div className="ml-matrix">
       {header}
-      <div className="ml-matrix-scroll" ref={scroller} tabIndex={0} onKeyDown={onKeyDown} aria-label={`${name} の表`}>
+      <div className="ml-matrix-scroll" ref={scroller} tabIndex={0} onKeyDown={onKeyDown} aria-label={tr(`${name} の表`, `Table of ${name}`)}>
         <div className="ml-matrix-canvas" style={{ width: HEADER_WIDTH + totalCols * COL_WIDTH, height: (totalRows + 1) * ROW_HEIGHT }}>
           {/* 列の番号 */}
           {cols.map((c) => (

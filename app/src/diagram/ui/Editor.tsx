@@ -44,6 +44,7 @@ import { Splitter } from "../../layout/Splitter";
 import { useSaveShortcuts } from "./state/useSaveShortcuts";
 import { useUndoRedoShortcuts } from "./state/useUndoRedoShortcuts";
 import { useUnsavedChangesWarning } from "./state/useUnsavedChangesWarning";
+import { tr, useLang } from "../../i18n";
 
 // 外から、このペインを操作するための窓口。
 // apply: 図を編集する（子の図を保存したときに、親の図のブロックの式を更新する）。open: ファイルを開いて、今の図と置き換える
@@ -116,6 +117,7 @@ export function Editor({
   workspaceVersion,
   onEval,
 }: Props) {
+  useLang();
   const { diagram, canUndo, canRedo, actions } = useDiagramHistory(initialDiagram);
   const [highlight, setHighlight] = useState<Highlight | null>(null);
   // サイドバーの下で見せるもの（伝達関数か応答）と、サイドバーの幅
@@ -196,7 +198,7 @@ export function Editor({
 
   const open = async (path: string) => {
     if (linked || (confirmReplace && !confirmReplace())) return;
-    if (dirty && !window.confirm(`${file.name} に保存していない変更があります。保存せずに別の図を開きますか？`)) return;
+    if (dirty && !window.confirm(tr(`${file.name} に保存していない変更があります。保存せずに別の図を開きますか？`, `${file.name} has unsaved changes. Open another diagram without saving?`))) return;
     try {
       const opened = await readFile(path);
       const loaded = parseDiagram(opened.text);
@@ -249,7 +251,7 @@ export function Editor({
   const openSubsystem = async (block: BlockNode) => {
     if (!onOpenDiagram) return;
     if (!file.path) {
-      showError("中身の図は、この図と同じフォルダに作ります。先にこの図を保存してください");
+      showError(tr("中身の図は、この図と同じフォルダに作ります。先にこの図を保存してください", "The inner diagram is created in the folder of this diagram. Save this diagram first"));
       return;
     }
     const dir = dirName(file.path);
@@ -257,17 +259,17 @@ export function Editor({
       onOpenDiagram(joinPath(dir, block.ref));
       return;
     }
-    const text = window.prompt(`ブロック ${block.symbol} の中身の図のファイル名（この図と同じフォルダ）`, subsystemFileName(block.symbol));
+    const text = window.prompt(tr(`ブロック ${block.symbol} の中身の図のファイル名（この図と同じフォルダ）`, `File name of the inner diagram of block ${block.symbol} (in the folder of this diagram)`), subsystemFileName(block.symbol));
     if (text === null) return;
     const name = diagramFileNameInFolder(text);
     if (!name) {
-      showError("同じフォルダのファイル名にしてください（/ や \\ を含まず、. で始まらない名前）");
+      showError(tr("同じフォルダのファイル名にしてください（/ や \\ を含まず、. で始まらない名前）", "Use a file name in the same folder (no / or \\, not starting with .)"));
       return;
     }
     const path = joinPath(dir, name);
     try {
       if ((await fileModified(path)) !== null) {
-        if (!window.confirm(`${name} はもうあります。この図をブロック ${block.symbol} の中身にしますか？`)) return;
+        if (!window.confirm(tr(`${name} はもうあります。この図をブロック ${block.symbol} の中身にしますか？`, `${name} already exists. Use that diagram as the inside of block ${block.symbol}?`))) return;
       } else {
         await createFile(path);
         await writeTextFile(path, serializeDiagram(subsystemTemplate(block, diagram.ts)));
@@ -283,10 +285,10 @@ export function Editor({
   const exportToWorkspace = async (tf: TfView) => {
     const { input, target } = derivationState;
     const suggested = input && target ? `T_${labelKey(input.label)}${labelKey(target.name)}` : "T";
-    const name = window.prompt("書き出す変数の名前", /^[A-Za-z][A-Za-z0-9_]*$/.test(suggested) ? suggested : "T")?.trim();
+    const name = window.prompt(tr("書き出す変数の名前", "Name of the variable to export"), /^[A-Za-z][A-Za-z0-9_]*$/.test(suggested) ? suggested : "T")?.trim();
     if (!name) return;
     if (!/^[A-Za-z][A-Za-z0-9_]*$/.test(name)) {
-      showError(`「${name}」は変数の名前に使えません（英字で始まる英数字と _）`);
+      showError(tr(`「${name}」は変数の名前に使えません（英字で始まる英数字と _）`, `"${name}" cannot be a variable name (use letters, digits and _, starting with a letter)`));
       return;
     }
     const list = (values: number[]) => `[${values.map(String).join(", ")}]`;
@@ -384,8 +386,8 @@ export function Editor({
                     className={selectMode ? "lc-control-on" : undefined}
                     onClick={() => setSelectMode((on) => !on)}
                     aria-pressed={selectMode}
-                    aria-label="範囲選択"
-                    title={selectMode ? "範囲選択をやめる（ドラッグで画面を動かす）" : "範囲選択（ドラッグで囲んで選ぶ）"}
+                    aria-label={tr("範囲選択", "Box select")}
+                    title={selectMode ? tr("範囲選択をやめる（ドラッグで画面を動かす）", "Stop box selection (drag to move the view)") : tr("範囲選択（ドラッグで囲んで選ぶ）", "Box select (drag to select)")}
                   >
                     <IconSelect />
                   </ControlButton>
@@ -396,18 +398,18 @@ export function Editor({
         </div>
         <Splitter
           axis="x"
-          label="サイドバーの幅"
+          label={tr("サイドバーの幅", "Sidebar width")}
           onStart={() => (sideWidthAtDrag.current = sideWidth)}
           onDrag={(delta) => setSideWidth(Math.round(Math.min(SIDEBAR_LIMITS[1], Math.max(SIDEBAR_LIMITS[0], sideWidthAtDrag.current - delta))))}
         />
-        <aside className="lc-inspector" style={{ width: sideWidth }} aria-label="編集と伝達関数">
+        <aside className="lc-inspector" style={{ width: sideWidth }} aria-label={tr("編集と伝達関数", "Properties and transfer function")}>
           <div className="lc-inspector-props">{propertyPanel}</div>
-          <div className="lc-inspector-tabs" role="tablist" aria-label="伝達関数と応答">
+          <div className="lc-inspector-tabs" role="tablist" aria-label={tr("伝達関数と応答", "Transfer function and response")}>
             <button type="button" role="tab" aria-selected={sideTab === "derivation"} onClick={() => setSideTab("derivation")}>
-              伝達関数
+              {tr("伝達関数", "Transfer function")}
             </button>
             <button type="button" role="tab" aria-selected={sideTab === "response"} onClick={() => setSideTab("response")}>
-              応答
+              {tr("応答", "Response")}
             </button>
           </div>
           <div className="lc-inspector-body">{sideTab === "derivation" ? derivationPanel : analysisPanel}</div>

@@ -2,6 +2,7 @@
 
 import { portDirection } from "./ports";
 import { SIDES, type Diagram, type DiagramNode, type Wire } from "./types";
+import { tr } from "../../../i18n";
 
 // キーの順を固定して書く（git で差分を読めるように。仕様書 12 章）。省いてよい値（式のないブロックの expr など）は書かない
 function nodeJson(node: DiagramNode): Record<string, unknown> {
@@ -58,7 +59,7 @@ const isOptionalString = (v: unknown) => v === undefined || typeof v === "string
 const isPortRef = (v: unknown) => isObj(v) && typeof v.nodeId === "string" && typeof v.port === "string";
 
 function fail(where: string): never {
-  throw new Error(`図のファイルとして読み込めません（${where} の形式が不正です）`);
+  throw new Error(tr(`図のファイルとして読み込めません（${where} の形式が不正です）`, `Cannot read this as a diagram file (${where} is malformed)`));
 }
 
 function checkNode(v: unknown, where: string): DiagramNode {
@@ -111,13 +112,13 @@ export function parseDiagram(text: string): Diagram {
   try {
     json = JSON.parse(text);
   } catch {
-    throw new Error("図のファイルとして読み込めません（JSON ではありません）");
+    throw new Error(tr("図のファイルとして読み込めません（JSON ではありません）", "Cannot read this as a diagram file (it is not JSON)"));
   }
   if (!isObj(json) || (json.version !== 1 && json.version !== 2) || !Array.isArray(json.nodes) || !Array.isArray(json.wires)) {
-    fail("ファイル全体");
+    fail(tr("ファイル全体", "the whole file"));
   }
   const ts = json.ts;
-  if (ts !== undefined && !(typeof ts === "number" && Number.isFinite(ts) && ts > 0)) fail("ts（サンプル時間は正の数）");
+  if (ts !== undefined && !(typeof ts === "number" && Number.isFinite(ts) && ts > 0)) fail(tr("ts（サンプル時間は正の数）", "ts (the sample time must be positive)"));
 
   const parameters = json.parameters;
   if (
@@ -131,8 +132,8 @@ export function parseDiagram(text: string): Diagram {
   const wires = json.wires.map((wire, i) => checkWire(wire, `wires[${i}]`));
 
   const nodesById = new Map(nodes.map((node) => [node.id, node]));
-  if (nodesById.size !== nodes.length) fail("nodes の id（重複）");
-  if (new Set(wires.map((wire) => wire.id)).size !== wires.length) fail("wires の id（重複）");
+  if (nodesById.size !== nodes.length) fail(tr("nodes の id（重複）", "the ids of nodes (duplicated)"));
+  if (new Set(wires.map((wire) => wire.id)).size !== wires.length) fail(tr("wires の id（重複）", "the ids of wires (duplicated)"));
   wires.forEach((wire, i) => {
     const from = nodesById.get(wire.from.nodeId);
     const to = nodesById.get(wire.to.nodeId);

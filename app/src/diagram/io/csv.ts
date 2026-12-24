@@ -1,6 +1,7 @@
 // 入力信号の CSV の読み込みと、応答の CSV の書き出し。
 // 読み込む CSV: 1 列目が時刻 t [s]、2 列目が入力の値。3 列目以降は使わない。
 //   1 行目は見出しでもよい。区切りはカンマかタブ。空行と # で始まる行は読み飛ばす
+import { tr } from "../../i18n";
 
 export type Signal = {
   // 見出しの行があれば、その 1 列目と 2 列目の名前
@@ -27,9 +28,9 @@ export function parseSignalCsv(text: string): Signal {
   lines.forEach((raw, index) => {
     const line = raw.trim();
     if (line === "" || line.startsWith("#")) return;
-    const at = `${index + 1} 行目`;
+    const at = tr(`${index + 1} 行目`, `Line ${index + 1}`);
     const cells = line.split(line.includes("\t") ? "\t" : ",").map(unquote);
-    if (cells.length < 2) throw new Error(`${at}: 2 列目（入力の値）がありません`);
+    if (cells.length < 2) throw new Error(tr(`${at}: 2 列目（入力の値）がありません`, `${at}: the 2nd column (the input value) is missing`));
     const [time, value] = [toNumber(cells[0]), toNumber(cells[1])];
 
     if (!Number.isFinite(time) || !Number.isFinite(value)) {
@@ -39,14 +40,14 @@ export function parseSignalCsv(text: string): Signal {
         return;
       }
       const bad = Number.isFinite(time) ? cells[1] : cells[0];
-      throw new Error(`${at}: 「${bad}」を数値として読めません`);
+      throw new Error(tr(`${at}: 「${bad}」を数値として読めません`, `${at}: cannot read "${bad}" as a number`));
     }
-    if (t.length > 0 && time <= t[t.length - 1]) throw new Error(`${at}: 時刻が前の行より大きくありません（時刻は増える順に並べてください）`);
+    if (t.length > 0 && time <= t[t.length - 1]) throw new Error(tr(`${at}: 時刻が前の行より大きくありません（時刻は増える順に並べてください）`, `${at}: the time is not larger than on the previous line (sort the rows by increasing time)`));
     t.push(time);
     u.push(value);
   });
 
-  if (t.length < 2) throw new Error("数値の行が 2 行以上必要です");
+  if (t.length < 2) throw new Error(tr("数値の行が 2 行以上必要です", "At least 2 rows of numbers are needed"));
   return { header, t, u };
 }
 

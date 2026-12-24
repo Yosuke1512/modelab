@@ -8,11 +8,12 @@ import { listen } from "@tauri-apps/api/event";
 import { save } from "@tauri-apps/plugin-dialog";
 import { useEffect, useRef, useState } from "react";
 import uPlot from "uplot";
-import { getFigure, writeBinaryFile, type Axes, type FigureView } from "../backend";
+import { getFigure, getLanguage, writeBinaryFile, type Axes, type FigureView } from "../backend";
 import { svgToPng } from "../diagram/io/png";
 import { marksPlugin } from "./extras";
 import { plotConfig } from "./plotConfig";
 import { figureToSvg, formatTick, type AxesRange } from "./svgExport";
+import { isLang, setLang, tr, useLang } from "../i18n";
 
 export function figureIdFromHash(hash: string): number | undefined {
   const match = /^#figure=(\d+)$/.exec(hash);
@@ -29,6 +30,14 @@ export function FigureApp({ id }: { id: number }) {
   const [showMarks, setShowMarks] = useState(false);
   // 横軸を連動させている途中（ほかの軸に合わせた変更で、また合わせ直さないように）
   const syncing = useRef(false);
+
+  // 表示の言語は、Rust の側から読み、メインウィンドウで切り替えたら合わせる
+  useLang();
+  useEffect(() => {
+    void getLanguage().then(setLang);
+    const unlisten = listen<string>("language-changed", (event) => isLang(event.payload) && setLang(event.payload));
+    return () => void unlisten.then((off) => off());
+  }, []);
 
   useEffect(() => {
     let disposed = false;
@@ -51,7 +60,7 @@ export function FigureApp({ id }: { id: number }) {
   if (!figure) {
     return (
       <div className="ml-figure">
-        <p className="ml-figure-empty">{figure === null ? `図 ${id} はありません。` : "図を読み込んでいます…"}</p>
+        <p className="ml-figure-empty">{figure === null ? tr(`図 ${id} はありません。`, `Figure ${id} does not exist.`) : tr("図を読み込んでいます…", "Loading the figure…")}</p>
       </div>
     );
   }
@@ -90,9 +99,9 @@ export function FigureApp({ id }: { id: number }) {
     try {
       const bytes = format === "svg" ? new TextEncoder().encode(image.svg) : new Uint8Array(await (await svgToPng(image, 2)).arrayBuffer());
       await writeBinaryFile(path, bytes);
-      setMessage(`保存しました: ${path}`);
+      setMessage(tr(`保存しました: ${path}`, `Saved: ${path}`));
     } catch (error) {
-      setMessage(`保存できませんでした: ${String(error)}`);
+      setMessage(tr(`保存できませんでした: ${String(error)}`, `Could not save: ${String(error)}`));
     }
   };
 
@@ -100,19 +109,24 @@ export function FigureApp({ id }: { id: number }) {
     <div className="ml-figure">
       <div className="ml-figure-toolbar">
         <span className="ml-figure-name">Figure {id}</span>
-        <button type="button" onClick={resetZoom} title="拡大・移動を戻す（ダブルクリックでも戻る）">
-          全体表示
+        <button type="button" onClick={resetZoom} title={tr("拡大・移動を戻す（ダブルクリックでも戻る）", "Reset zoom and pan (or double-click)")}>
+          {tr("全体表示", "Reset view")}
         </button>
         {hasMarks && (
-          <button type="button" aria-pressed={showMarks} onClick={() => setShowMarks((on) => !on)} title="ステップ応答の特性値（最大値・立ち上がり時間・整定時間・定常値）の点を出す">
-            特性値
+          <button
+            type="button"
+            aria-pressed={showMarks}
+            onClick={() => setShowMarks((on) => !on)}
+            title={tr("ステップ応答の特性値（最大値・立ち上がり時間・整定時間・定常値）の点を出す", "Show the step response characteristics (peak, rise time, settling time, final value)")}
+          >
+            {tr("特性値", "Characteristics")}
           </button>
         )}
         <button type="button" onClick={() => void exportImage("png")}>
-          PNG で保存
+          {tr("PNG で保存", "Save PNG")}
         </button>
         <button type="button" onClick={() => void exportImage("svg")}>
-          SVG で保存
+          {tr("SVG で保存", "Save SVG")}
         </button>
       </div>
       <div className="ml-figure-grid" style={{ gridTemplateRows: `repeat(${figure.rows}, 1fr)`, gridTemplateColumns: `repeat(${figure.cols}, 1fr)` }}>
@@ -133,7 +147,12 @@ export function FigureApp({ id }: { id: number }) {
           </div>
         ))}
       </div>
-      <div className="ml-figure-status">{message ?? readout ?? "ドラッグで拡大、ホイールで拡大・縮小、中ボタンか Shift＋ドラッグで移動、ダブルクリックで戻す"}</div>
+      <div className="ml-figure-status">{message ??
+          readout ??
+          tr(
+            "ドラッグで拡大、ホイールで拡大・縮小、中ボタンか Shift＋ドラッグで移動、ダブルクリックで戻す",
+            "Drag to zoom, wheel to zoom in and out, middle button or Shift+drag to pan, double-click to reset",
+          )}</div>
     </div>
   );
 }

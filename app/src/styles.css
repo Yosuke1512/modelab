@@ -20,6 +20,22 @@
   letter-spacing: 0.02em;
 }
 
+/* 表示の言語（ヘッダーの右端） */
+.ml-language {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+  font-size: 12px;
+  color: var(--lc-muted);
+}
+
+.ml-language select {
+  height: 26px;
+  font: inherit;
+  color: var(--lc-text);
+}
+
 /* ==== 画面の並び: 中央（ブロック線図とコンソール）と右（変数ブラウザ） ==== */
 
 .ml-body {

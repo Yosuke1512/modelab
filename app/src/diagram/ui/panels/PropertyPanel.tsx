@@ -27,16 +27,18 @@ import type { Selection } from "../flow/useFlowBinding";
 import { IconTrash } from "../icons";
 import { Tex } from "../math/Tex";
 import type { DiagramActions } from "../state/useDiagramHistory";
+import { tr, useLang } from "../../../i18n";
 
-const KIND_NAME: Record<NodeKind, string> = {
-  input: "入力端子",
-  output: "出力端子",
-  block: "伝達関数ブロック",
-  sum: "加え合わせ点",
-  branch: "引き出し点",
-};
+const kindName = (kind: NodeKind): string =>
+  ({
+    input: tr("入力端子", "Input terminal"),
+    output: tr("出力端子", "Output terminal"),
+    block: tr("伝達関数ブロック", "Transfer function block"),
+    sum: tr("加え合わせ点", "Summing point"),
+    branch: tr("引き出し点", "Branch point"),
+  })[kind];
 
-const SIDE_NAME: Record<Side, string> = { left: "左", right: "右", top: "上", bottom: "下" };
+const sideName = (side: Side): string => ({ left: tr("左", "Left"), right: tr("右", "Right"), top: tr("上", "Top"), bottom: tr("下", "Bottom") })[side];
 
 // 入力中は確定せず、フォーカスが外れたとき（または Enter）に 1 回の編集として確定する。Esc で取り消す
 function TextField({
@@ -82,10 +84,10 @@ function ExprField({ node, actions }: { node: BlockNode; actions: DiagramActions
   return (
     <>
       <label className="lc-field">
-        <span>式（任意）</span>
+        <span>{tr("式（任意）", "Expression (optional)")}</span>
         <input
           value={draft}
-          placeholder="例: K/(s(s+1))"
+          placeholder={tr("例: K/(s(s+1))", "e.g. K/(s(s+1))")}
           onChange={(event) => setDraft(event.currentTarget.value)}
           onBlur={() => {
             if (cancelled.current) {
@@ -114,7 +116,7 @@ function ExprField({ node, actions }: { node: BlockNode; actions: DiagramActions
 function ExprPreview({ symbol, text }: { symbol: string; text: string }) {
   if (!text.trim()) {
     const name = symbol.replace(/[\\{}]/g, "");
-    return <p className="lc-hint">式がなければ、記号と同じ名前のワークスペースの変数（{name}）を使います</p>;
+    return <p className="lc-hint">{tr(`式がなければ、記号と同じ名前のワークスペースの変数（${name}）を使います`, `Without an expression, the workspace variable named after the symbol (${name}) is used`)}</p>;
   }
   try {
     const tex = `\\displaystyle ${labelToTex(symbol)} = ${exprToTex(parseExpr(text))}`;
@@ -138,7 +140,7 @@ function SyntaxCheck({ text }: { text: string }) {
     };
   }, [text]);
   if (result?.text !== text) return null;
-  if (result.error) return <p className="lc-error">読めません: {result.error.message}</p>;
+  if (result.error) return <p className="lc-error">{tr("読めません", "Cannot read")}: {result.error.message}</p>;
   return (
     <p className="lc-expr-text">
       <code>{text}</code>
@@ -151,7 +153,7 @@ function SideSelect({ value, options, onChange }: { value: Side; options: Side[]
     <select value={value} onChange={(event) => onChange(event.currentTarget.value as Side)}>
       {options.map((side) => (
         <option key={side} value={side}>
-          {SIDE_NAME[side]}
+          {sideName(side)}
         </option>
       ))}
     </select>
@@ -165,7 +167,7 @@ function SumEditor({ node, actions }: { node: SumNode; actions: DiagramActions }
 
   return (
     <>
-      <div className="lc-field-label">入力</div>
+      <div className="lc-field-label">{tr("入力", "Inputs")}</div>
       {node.inputs.map((input, i) => (
         <div className="lc-sum-row" key={i}>
           <SideSelect
@@ -176,7 +178,7 @@ function SumEditor({ node, actions }: { node: SumNode; actions: DiagramActions }
           <button
             type="button"
             className="lc-sign-button"
-            title="符号を切り替える"
+            title={tr("符号を切り替える", "Switch the sign")}
             onClick={() =>
               actions.apply((d) => updateSumInput(d, node.id, i, { sign: input.sign === "+" ? "-" : "+" }))
             }
@@ -188,17 +190,17 @@ function SumEditor({ node, actions }: { node: SumNode; actions: DiagramActions }
             disabled={node.inputs.length <= 1}
             onClick={() => actions.apply((d) => removeSumInput(d, node.id, i))}
           >
-            削除
+            {tr("削除", "Remove")}
           </button>
         </div>
       ))}
       {free.length > 0 && (
         <button type="button" onClick={() => actions.apply((d) => addSumInput(d, node.id, { side: free[0], sign: "+" }))}>
-          入力を追加
+          {tr("入力を追加", "Add input")}
         </button>
       )}
       <label className="lc-field">
-        <span>出力の辺</span>
+        <span>{tr("出力の辺", "Output side")}</span>
         <SideSelect
           value={node.outputSide}
           options={optionsFor(node.outputSide)}
@@ -224,31 +226,44 @@ function SubsystemField({
     return (
       <div className="lc-subsystem">
         <button type="button" onClick={() => onOpenSubsystem(node)}>
-          中身を別の図で設計する
+          {tr("中身を別の図で設計する", "Design the inside as another diagram")}
         </button>
-        <p className="lc-hint">ブロックのダブルクリックでも開けます。中身の図は、この図と同じフォルダに .mld で作ります</p>
+        <p className="lc-hint">
+          {tr(
+            "ブロックのダブルクリックでも開けます。中身の図は、この図と同じフォルダに .mld で作ります",
+            "You can also double-click the block. The inner diagram is created as a .mld file in the folder of this diagram",
+          )}
+        </p>
       </div>
     );
   }
   return (
     <div className="lc-subsystem">
-      <span className="lc-field-label">中身の図</span>
+      <span className="lc-field-label">{tr("中身の図", "Inner diagram")}</span>
       <div className="lc-subsystem-row">
         <span className="lc-subsystem-file">{node.ref}</span>
         {onOpenSubsystem && (
           <button type="button" onClick={() => onOpenSubsystem(node)}>
-            開く
+            {tr("開く", "Open")}
           </button>
         )}
         <button
           type="button"
-          title="中身の図のファイルは消しません。ブロックは式（あれば）か、記号と同じ名前の変数を使うようになります"
+          title={tr(
+            "中身の図のファイルは消しません。ブロックは式（あれば）か、記号と同じ名前の変数を使うようになります",
+            "The inner diagram file is kept. The block will use its expression (if any) or the variable named after its symbol",
+          )}
           onClick={() => actions.apply((d) => updateNode(d, node.id, "block", { ref: undefined }))}
         >
-          結び付けを外す
+          {tr("結び付けを外す", "Unlink")}
         </button>
       </div>
-      <p className="lc-hint">{node.ref} の入力から出力への伝達関数を、このブロックの値にします（中身の図を保存すると反映します）</p>
+      <p className="lc-hint">
+        {tr(
+          `${node.ref} の入力から出力への伝達関数を、このブロックの値にします（中身の図を保存すると反映します）`,
+          `The transfer function from the input to the output of ${node.ref} is the value of this block (updated when the inner diagram is saved)`,
+        )}
+      </p>
     </div>
   );
 }
@@ -267,7 +282,7 @@ function NodeEditor({
     case "output":
       return (
         <TextField
-          label="ラベル"
+          label={tr("ラベル", "Label")}
           value={node.label}
           onCommit={(label) => label && actions.apply((d) => updateNode(d, node.id, node.kind, { label }))}
         />
@@ -276,9 +291,9 @@ function NodeEditor({
       return (
         <>
           <TextField
-            label="記号"
+            label={tr("記号", "Symbol")}
             value={node.symbol}
-            placeholder="例: G_1, K, \omega_n"
+            placeholder={tr("例: G_1, K, \\omega_n", "e.g. G_1, K, \\omega_n")}
             onCommit={(symbol) => symbol && actions.apply((d) => updateNode(d, node.id, "block", { symbol }))}
           />
           {/* 中身の図があるブロックは、中身の図の伝達関数を使うので、式の欄は出さない */}
@@ -293,14 +308,14 @@ function NodeEditor({
                 actions.apply((d) => updateNode(d, node.id, "block", { flipped }));
               }}
             />
-            左右反転（右から左へ流す）
+            {tr("左右反転（右から左へ流す）", "Flip (flow from right to left)")}
           </label>
         </>
       );
     case "sum":
       return <SumEditor node={node} actions={actions} />;
     case "branch":
-      return <p className="lc-hint">設定項目はありません</p>;
+      return <p className="lc-hint">{tr("設定項目はありません", "No properties")}</p>;
   }
 }
 
@@ -308,20 +323,20 @@ function WireEditor({ wire, actions }: { wire: Wire; actions: DiagramActions }) 
   return (
     <>
       <TextField
-        label="ラベル"
+        label={tr("ラベル", "Label")}
         value={wire.label ?? ""}
-        placeholder="例: E(s)"
+        placeholder={tr("例: E(s)", "e.g. E(s)")}
         onCommit={(label) => actions.apply((d) => updateWire(d, wire.id, { label: label || undefined }))}
       />
       {wire.waypoints?.length ? (
         <div className="lc-route-row">
-          <span className="lc-hint">経路は手動で調整されています</span>
+          <span className="lc-hint">{tr("経路は手動で調整されています", "The route has been adjusted by hand")}</span>
           <button type="button" onClick={() => actions.apply((d) => updateWire(d, wire.id, { waypoints: undefined }))}>
-            自動配線に戻す
+            {tr("自動配線に戻す", "Reset to automatic routing")}
           </button>
         </div>
       ) : (
-        <p className="lc-hint">線の上のつまみをドラッグすると、その区間を動かして経路を調整できます</p>
+        <p className="lc-hint">{tr("線の上のつまみをドラッグすると、その区間を動かして経路を調整できます", "Drag the handles on the line to move its segments")}</p>
       )}
     </>
   );
@@ -339,6 +354,7 @@ export function PropertyPanel({
   // ブロックの中身の図を開く（開けないときは undefined）
   onOpenSubsystem?: (block: BlockNode) => void;
 }) {
+  useLang();
   const nodes = diagram.nodes.filter((node) => selection.nodes.has(node.id));
   const wires = diagram.wires.filter((wire) => selection.wires.has(wire.id));
   const count = nodes.length + wires.length;
@@ -348,24 +364,24 @@ export function PropertyPanel({
 
   return (
     <div className="lc-panel">
-      {count === 0 && <p className="lc-hint">要素を選択すると、ここで編集できます</p>}
-      {count > 1 && <p className="lc-hint">{count} 個の要素を選択中</p>}
+      {count === 0 && <p className="lc-hint">{tr("要素を選択すると、ここで編集できます", "Select an element to edit it here")}</p>}
+      {count > 1 && <p className="lc-hint">{tr(`${count} 個の要素を選択中`, `${count} elements selected`)}</p>}
       {count === 1 && nodes[0] && (
         <>
-          <h2 className="lc-panel-title">{KIND_NAME[nodes[0].kind]}</h2>
+          <h2 className="lc-panel-title">{kindName(nodes[0].kind)}</h2>
           <NodeEditor key={nodes[0].id} node={nodes[0]} actions={actions} onOpenSubsystem={onOpenSubsystem} />
         </>
       )}
       {count === 1 && wires[0] && (
         <>
-          <h2 className="lc-panel-title">信号線</h2>
+          <h2 className="lc-panel-title">{tr("信号線", "Signal")}</h2>
           <WireEditor key={wires[0].id} wire={wires[0]} actions={actions} />
         </>
       )}
       {count > 0 && (
-        <button type="button" className="lc-danger-button" onClick={remove} title="削除 (Delete)">
+        <button type="button" className="lc-danger-button" onClick={remove} title={tr("削除 (Delete)", "Delete (Delete)")}>
           <IconTrash />
-          {count > 1 ? `${count} 個を削除` : "削除"}
+          {count > 1 ? tr(`${count} 個を削除`, `Delete ${count}`) : tr("削除", "Delete")}
         </button>
       )}
     </div>

@@ -1,4 +1,5 @@
 import type { SvgImage } from "./svg";
+import { tr } from "../../i18n";
 
 // SVG をブラウザで描画して PNG にする。scale 倍の解像度で出力する
 export async function svgToPng(image: SvgImage, scale = 2): Promise<Blob> {
@@ -11,10 +12,10 @@ export async function svgToPng(image: SvgImage, scale = 2): Promise<Blob> {
     canvas.width = Math.ceil(image.width * scale);
     canvas.height = Math.ceil(image.height * scale);
     const context = canvas.getContext("2d");
-    if (!context) throw new Error("PNG の生成に失敗しました");
+    if (!context) throw new Error(tr("PNG の生成に失敗しました", "Failed to create the PNG"));
     context.drawImage(img, 0, 0, canvas.width, canvas.height);
     return await new Promise<Blob>((resolve, reject) =>
-      canvas.toBlob((blob) => (blob ? resolve(blob) : reject(new Error("PNG の生成に失敗しました"))), "image/png"),
+      canvas.toBlob((blob) => (blob ? resolve(blob) : reject(new Error(tr("PNG の生成に失敗しました", "Failed to create the PNG")))), "image/png"),
     );
   } finally {
     URL.revokeObjectURL(url);

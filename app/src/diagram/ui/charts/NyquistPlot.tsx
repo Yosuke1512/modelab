@@ -7,6 +7,7 @@ export type NyquistData = { w: number[]; re: number[]; im: number[] };
 export type Extent = { xMin: number; xMax: number; yMin: number; yMax: number };
 import { PlotWidthContext } from "./plotWidth";
 import { GENERIC_STEPS, formatNumber, niceTicks } from "./scale";
+import { tr, useLang } from "../../../i18n";
 
 const HEIGHT = 380;
 const MARGIN = { left: 48, right: 14, top: 10, bottom: 24 };
@@ -25,6 +26,7 @@ type Props = {
 };
 
 export function NyquistPlot({ data, extent, hover, onHover }: Props) {
+  useLang();
   const width = useContext(PlotWidthContext);
   const INNER_WIDTH = width - MARGIN.left - MARGIN.right;
   // 縦横を同じ縮尺にして、範囲の中心を描画領域の中心に合わせる
@@ -101,7 +103,7 @@ export function NyquistPlot({ data, extent, hover, onHover }: Props) {
   return (
     <figure className="lc-plot">
       <figcaption>
-        <span>ナイキスト線図</span>
+        <span>{tr("ナイキスト線図", "Nyquist plot")}</span>
         <span className="lc-plot-legend">
           <span className="lc-plot-key lc-plot-key--primary" />ω &gt; 0
         </span>
@@ -109,7 +111,7 @@ export function NyquistPlot({ data, extent, hover, onHover }: Props) {
           <span className="lc-plot-key lc-plot-key--muted" />ω &lt; 0
         </span>
       </figcaption>
-      <svg width={width} height={HEIGHT} role="img" aria-label="ナイキスト線図">
+      <svg width={width} height={HEIGHT} role="img" aria-label={tr("ナイキスト線図", "Nyquist plot")}>
         <defs>
           <clipPath id={clipId}>
             <rect x={MARGIN.left} y={MARGIN.top} width={INNER_WIDTH} height={INNER_HEIGHT} />

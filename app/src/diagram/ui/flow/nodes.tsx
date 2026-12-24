@@ -11,6 +11,7 @@ import {
   type OutputFlowNode,
   type SumFlowNode,
 } from "./toFlow";
+import { tr, useLang } from "../../../i18n";
 
 const POSITION: Record<Side, Position> = {
   left: Position.Left,
@@ -42,10 +43,11 @@ function OutputNodeView({ data }: NodeProps<OutputFlowNode>) {
 }
 
 function BlockNodeView({ data }: NodeProps<BlockFlowNode>) {
+  useLang();
   return (
     <div
       className={data.node.ref ? "lc-block lc-block--linked" : "lc-block"}
-      title={data.node.ref ? `中身: ${data.node.ref}（ダブルクリックで開く）` : undefined}
+      title={data.node.ref ? tr(`中身: ${data.node.ref}（ダブルクリックで開く）`, `Inside: ${data.node.ref} (double-click to open)`) : undefined}
     >
       <PortHandle node={data.node} port="in" type="target" />
       <MathLabel text={data.node.symbol} size={MATH_SIZE.block} />

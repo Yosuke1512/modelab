@@ -15,6 +15,7 @@ import type {
   SumNode,
 } from "../../core/model/types";
 import type { Tone } from "../../render/svg";
+import { tr } from "../../../i18n";
 
 // React Flow 組み込みの "input" / "output" タイプとその既定スタイルを避けるため、接頭辞を付ける
 type FlowNodeType<K extends NodeKind> = `lc-${K}`;
@@ -49,7 +50,7 @@ export function toFlowEdges(diagram: Diagram, routes: ReadonlyMap<string, Point[
   const nodesById = new Map(diagram.nodes.map((node) => [node.id, node]));
   const getNode = (id: string): DiagramNode => {
     const node = nodesById.get(id);
-    if (!node) throw new Error(`存在しないノードを参照している信号線があります: ${id}`);
+    if (!node) throw new Error(tr(`存在しないノードを参照している信号線があります: ${id}`, `A signal refers to a node that does not exist: ${id}`));
     return node;
   };
 

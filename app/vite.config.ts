@@ -8,4 +8,6 @@ export default defineConfig({
   // Tauri は開発サーバーを 1420 番で待つ（src-tauri/tauri.conf.json の devUrl）
   server: { port: 1420, strictPort: true, watch: { ignored: ["**/src-tauri/**"] } },
   envPrefix: ["VITE_", "TAURI_ENV_"],
+  // テストは日本語の表示で確かめる
+  test: { setupFiles: ["src/testSetup.ts"] },
 });

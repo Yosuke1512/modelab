@@ -5,13 +5,14 @@
 
 import { save } from "@tauri-apps/plugin-dialog";
 import { baseName as fileNameOf, dirName, joinPath, readTextFile, writeBinaryFile, writeTextFile } from "../../backend";
+import { tr } from "../../i18n";
 
 // 保存先。path がなければまだ保存していない（新しい図や、.json から開いた図）。dir は保存のダイアログを開く場所
 export type DiagramFile = { name: string; path?: string; dir?: string };
 
 export const DEFAULT_FILE_NAME = "untitled.mld";
 
-const DIAGRAM_FILTERS = [{ name: "ブロック線図", extensions: ["mld"] }];
+const diagramFilters = () => [{ name: tr("ブロック線図", "Block diagram"), extensions: ["mld"] }];
 
 // ".mld" で終わるようにする。空なら undefined
 export function withDiagramExtension(name: string): string | undefined {
@@ -41,7 +42,7 @@ function defaultPath(current: DiagramFile, startIn?: string): string {
 
 // 名前を付けて保存。キャンセルされたら undefined を返す
 export async function saveFileAs(text: string, current: DiagramFile, startIn?: string): Promise<DiagramFile | undefined> {
-  const chosen = await save({ defaultPath: defaultPath(current, startIn), filters: DIAGRAM_FILTERS });
+  const chosen = await save({ defaultPath: defaultPath(current, startIn), filters: diagramFilters() });
   if (!chosen) return undefined;
   const path = /\.mld$/i.test(chosen) ? chosen : `${chosen}.mld`;
   await writeTextFile(path, text);

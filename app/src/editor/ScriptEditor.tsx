@@ -12,6 +12,7 @@ import { useEffect, useImperativeHandle, useRef, useState, type Ref } from "reac
 import { baseName, checkSyntax, fileModified, readTextFile, samePath, writeTextFile, type EvalError } from "../backend";
 import { editorExtensions } from "./setup";
 import { runCommand, sectionAt } from "./text";
+import { tr, useLang } from "../i18n";
 
 export type ScriptEditorHandle = {
   save: () => Promise<boolean>;
@@ -40,6 +41,7 @@ function diagnosticsOf(view: EditorView, error: EvalError | null): Diagnostic[] 
 }
 
 export function ScriptEditor({ ref, path, active, cwd, onDirtyChange, onRun, onSaved }: Props) {
+  useLang();
   const host = useRef<HTMLDivElement>(null);
   const view = useRef<EditorView | null>(null);
   const saved = useRef("");
@@ -56,7 +58,7 @@ export function ScriptEditor({ ref, path, active, cwd, onDirtyChange, onRun, onS
   const save = async (): Promise<boolean> => {
     const v = view.current;
     if (!v) return false;
-    if (shiftJis.current && !window.confirm(`${baseName(path)} は Shift_JIS で書かれています。UTF-8 で保存しますか？`)) return false;
+    if (shiftJis.current && !window.confirm(tr(`${baseName(path)} は Shift_JIS で書かれています。UTF-8 で保存しますか？`, `${baseName(path)} is written in Shift_JIS. Save it as UTF-8?`))) return false;
     const text = v.state.doc.toString();
     try {
       modified.current = await writeTextFile(path, text);
@@ -70,7 +72,8 @@ export function ScriptEditor({ ref, path, active, cwd, onDirtyChange, onRun, onS
     latest.current.onSaved();
     const error = await checkSyntax(text);
     v.dispatch(setDiagnostics(v.state, diagnosticsOf(v, error)));
-    setStatus(error ? `構文の誤り: ${error.location?.line ?? "?"} 行目 ${error.message}` : `保存しました`);
+    const line = error?.location?.line ?? "?";
+    setStatus(error ? tr(`構文の誤り: ${line} 行目 ${error.message}`, `Syntax error: line ${line}: ${error.message}`) : tr("保存しました", "Saved"));
     return true;
   };
 
@@ -96,7 +99,7 @@ export function ScriptEditor({ ref, path, active, cwd, onDirtyChange, onRun, onS
     const cursorLine = v.state.doc.lineAt(v.state.selection.main.head).number - 1;
     const { start, end, title } = sectionAt(lines, cursorLine);
     const code = lines.slice(start, end + 1).join("\n");
-    void latest.current.onRun(code, `% セクションを実行: ${title || `${start + 1}〜${end + 1} 行目`}`);
+    void latest.current.onRun(code, tr(`% セクションを実行: ${title || `${start + 1}〜${end + 1} 行目`}`, `% Run section: ${title || `lines ${start + 1}–${end + 1}`}`));
   };
 
   const gotoLine = (line: number) => {
@@ -118,7 +121,7 @@ export function ScriptEditor({ ref, path, active, cwd, onDirtyChange, onRun, onS
         saved.current = file.text;
         modified.current = file.modified;
         shiftJis.current = file.encoding === "shiftJis";
-        if (shiftJis.current) setStatus("Shift_JIS のファイルとして読みました。保存するときは UTF-8 にします。");
+        if (shiftJis.current) setStatus(tr("Shift_JIS のファイルとして読みました。保存するときは UTF-8 にします。", "Read as a Shift_JIS file. It will be saved as UTF-8."));
         const keys = Prec.high(
           keymap.of([
             { key: "Mod-s", run: () => (void save(), true), preventDefault: true },
@@ -162,8 +165,8 @@ export function ScriptEditor({ ref, path, active, cwd, onDirtyChange, onRun, onS
       if (now === null || now === modified.current) return;
       modified.current = now;
       const question = isDirty()
-        ? `${baseName(path)} がほかのアプリで変更されました。読み込み直しますか？（エディタの変更は失われます）`
-        : `${baseName(path)} がほかのアプリで変更されました。読み込み直しますか？`;
+        ? tr(`${baseName(path)} がほかのアプリで変更されました。読み込み直しますか？（エディタの変更は失われます）`, `${baseName(path)} was changed by another app. Reload it? (Changes in the editor will be lost)`)
+        : tr(`${baseName(path)} がほかのアプリで変更されました。読み込み直しますか？`, `${baseName(path)} was changed by another app. Reload it?`);
       if (!window.confirm(question)) return;
       const file = await readTextFile(path);
       saved.current = file.text;
@@ -186,14 +189,14 @@ export function ScriptEditor({ ref, path, active, cwd, onDirtyChange, onRun, onS
         <span className="ml-editor-path" title={path}>
           {path}
         </span>
-        <button type="button" onClick={() => void save()} title="保存（Ctrl+S）">
-          保存
+        <button type="button" onClick={() => void save()} title={tr("保存（Ctrl+S）", "Save (Ctrl+S)")}>
+          {tr("保存", "Save")}
         </button>
-        <button type="button" onClick={() => void runFile()} title="保存して実行（F5）">
-          実行
+        <button type="button" onClick={() => void runFile()} title={tr("保存して実行（F5）", "Save and run (F5)")}>
+          {tr("実行", "Run")}
         </button>
-        <button type="button" onClick={runSection} title="カーソルのあるセクションを実行（Ctrl+Enter）">
-          セクションを実行
+        <button type="button" onClick={runSection} title={tr("カーソルのあるセクションを実行（Ctrl+Enter）", "Run the section at the cursor (Ctrl+Enter)")}>
+          {tr("セクションを実行", "Run section")}
         </button>
       </div>
       {loadError ? <p className="ml-empty">{loadError}</p> : <div className="ml-editor-host" ref={host} />}

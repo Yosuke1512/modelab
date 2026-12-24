@@ -8,7 +8,8 @@ use std::sync::Arc;
 
 use engine::{Engine, EvalReply, FigureChange, FigureStore, FigureView, NumericView, VariableSlice};
 use modelab_lang::diagram::{Derivation, Place, SignalRef};
-use modelab_lang::{Output, Tf, VarInfo, analysis};
+use modelab_lang::lang::{self, Lang};
+use modelab_lang::{Output, Tf, VarInfo, analysis, tr};
 use serde::{Deserialize, Serialize};
 use tauri::ipc::Channel;
 use tauri::{AppHandle, Emitter, Manager, State, WebviewUrl, WebviewWindowBuilder, WindowEvent};
@@ -145,10 +146,24 @@ fn get_figure(id: u32, engine: State<'_, Engine>) -> Option<FigureView> {
     engine.figure(id)
 }
 
+/// 表示の言語（画面の設定。エラー・警告・help の言語になる）
+#[tauri::command]
+fn set_language(language: String) {
+    lang::set_language(if language == "en" { Lang::En } else { Lang::Ja });
+}
+
+#[tauri::command]
+fn get_language() -> &'static str {
+    match lang::language() {
+        Lang::Ja => "ja",
+        Lang::En => "en",
+    }
+}
+
 /// 画像のファイルを書く（図の PNG・SVG の保存）
 #[tauri::command]
 fn write_binary_file(path: String, bytes: Vec<u8>) -> Result<(), String> {
-    std::fs::write(&path, bytes).map_err(|e| format!("ファイルに書けません「{path}」: {e}"))
+    std::fs::write(&path, bytes).map_err(|e| tr!("ファイルに書けません「{path}」: {e}", "Cannot write the file '{path}': {e}"))
 }
 
 fn apply_figure_change(app: &AppHandle, store: &Arc<FigureStore>, change: FigureChange) -> Result<(), String> {
@@ -166,7 +181,7 @@ fn apply_figure_change(app: &AppHandle, store: &Arc<FigureStore>, change: Figure
                     .title(format!("Figure {id}"))
                     .inner_size(640.0, 480.0)
                     .build()
-                    .map_err(|e| format!("図のウィンドウを開けません: {e}"))?;
+                    .map_err(|e| tr!("図のウィンドウを開けません: {e}", "Cannot open the figure window: {e}"))?;
             }
         }
         FigureChange::Closed(id) => {
@@ -201,6 +216,8 @@ pub fn run() {
             get_cwd,
             set_cwd,
             get_figure,
+            set_language,
+            get_language,
             write_binary_file,
             derive_diagram,
             diagram_numeric,
@@ -219,5 +236,5 @@ pub fn run() {
             files::check_syntax,
         ])
         .run(tauri::generate_context!())
-        .expect("modelab を起動できません");
+        .expect("modelab を起動できません (cannot start modelab)");
 }

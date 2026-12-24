@@ -5,16 +5,16 @@ import { useEffect, useState, type ComponentType } from "react";
 import type { NodeKind } from "../../core/model/types";
 import { IconBlock, IconBranch, IconImage, IconInput, IconOutput, IconRedo, IconSave, IconSaveAs, IconSum, IconUndo } from "../icons";
 import { Menu } from "./Menu";
+import { tr, useLang } from "../../../i18n";
 
-const PALETTE: { kind: NodeKind; label: string; icon: ComponentType }[] = [
-  { kind: "input", label: "入力端子", icon: IconInput },
-  { kind: "output", label: "出力端子", icon: IconOutput },
-  { kind: "block", label: "ブロック", icon: IconBlock },
-  { kind: "sum", label: "加え合わせ点", icon: IconSum },
-  { kind: "branch", label: "引き出し点", icon: IconBranch },
+// label は「〜を追加」の形にして出す
+const palette = (): { kind: NodeKind; add: string; icon: ComponentType }[] => [
+  { kind: "input", add: tr("入力端子を追加", "Add input terminal"), icon: IconInput },
+  { kind: "output", add: tr("出力端子を追加", "Add output terminal"), icon: IconOutput },
+  { kind: "block", add: tr("ブロックを追加", "Add block"), icon: IconBlock },
+  { kind: "sum", add: tr("加え合わせ点を追加", "Add summing point"), icon: IconSum },
+  { kind: "branch", add: tr("引き出し点を追加", "Add branch point"), icon: IconBranch },
 ];
-
-const LINKED_HINT = "中身の図のタブでは使えません";
 
 type Props = {
   canUndo: boolean;
@@ -50,8 +50,8 @@ function SampleTimeInput({ value, onCommit }: { value: number; onCommit: (ts: nu
   return (
     <input
       className="lc-ts-input"
-      aria-label="サンプル時間 Ts [s]"
-      title="サンプル時間 Ts [s]"
+      aria-label={tr("サンプル時間 Ts [s]", "Sample time Ts [s]")}
+      title={tr("サンプル時間 Ts [s]", "Sample time Ts [s]")}
       value={text}
       onChange={(e) => setText(e.target.value)}
       onBlur={commit}
@@ -66,15 +66,15 @@ function SampleTimeInput({ value, onCommit }: { value: number; onCommit: (ts: nu
 // 連続時間（s）か離散時間（z）か
 function TimeDomain({ ts, onChange }: { ts?: number; onChange: (ts: number | undefined) => void }) {
   return (
-    <div className="lc-toolbar-group" role="group" aria-label="時間">
+    <div className="lc-toolbar-group" role="group" aria-label={tr("時間", "Time")}>
       <select
         value={ts === undefined ? "s" : "z"}
-        aria-label="連続時間か離散時間か"
-        title="ブロックの式の変数（連続時間は s、離散時間は z）"
+        aria-label={tr("連続時間か離散時間か", "Continuous or discrete time")}
+        title={tr("ブロックの式の変数（連続時間は s、離散時間は z）", "The variable of block expressions (s for continuous time, z for discrete time)")}
         onChange={(e) => onChange(e.target.value === "s" ? undefined : DEFAULT_TS)}
       >
-        <option value="s">連続時間 (s)</option>
-        <option value="z">離散時間 (z)</option>
+        <option value="s">{tr("連続時間 (s)", "Continuous (s)")}</option>
+        <option value="z">{tr("離散時間 (z)", "Discrete (z)")}</option>
       </select>
       {ts !== undefined && (
         <label className="lc-ts">
@@ -87,32 +87,34 @@ function TimeDomain({ ts, onChange }: { ts?: number; onChange: (ts: number | und
 }
 
 export function Toolbar({ canUndo, canRedo, linked = false, onUndo, onRedo, onAdd, onSave, onSaveAs, onExport, ts, onChangeTs }: Props) {
+  useLang();
+  const linkedHint = tr("中身の図のタブでは使えません", "Not available in the tab of an inner diagram");
   return (
-    <div className="lc-toolbar" role="toolbar" aria-label="図の操作">
-      <div className="lc-toolbar-group" role="group" aria-label="ファイル">
-        <button type="button" onClick={onSave} title="上書き保存 (Ctrl+S)">
+    <div className="lc-toolbar" role="toolbar" aria-label={tr("図の操作", "Diagram")}>
+      <div className="lc-toolbar-group" role="group" aria-label={tr("ファイル", "File")}>
+        <button type="button" onClick={onSave} title={tr("上書き保存 (Ctrl+S)", "Save (Ctrl+S)")}>
           <IconSave />
-          保存
+          {tr("保存", "Save")}
         </button>
-        <button type="button" onClick={onSaveAs} disabled={linked} title={linked ? LINKED_HINT : "名前を付けて保存 (Ctrl+Shift+S)"}>
+        <button type="button" onClick={onSaveAs} disabled={linked} title={linked ? linkedHint : tr("名前を付けて保存 (Ctrl+Shift+S)", "Save as (Ctrl+Shift+S)")}>
           <IconSaveAs />
-          別名で保存
+          {tr("別名で保存", "Save as")}
         </button>
       </div>
 
-      <div className="lc-toolbar-group" role="group" aria-label="編集">
-        <button type="button" className="lc-icon-button" onClick={onUndo} disabled={!canUndo} aria-label="元に戻す" title="元に戻す (Ctrl+Z)">
+      <div className="lc-toolbar-group" role="group" aria-label={tr("編集", "Edit")}>
+        <button type="button" className="lc-icon-button" onClick={onUndo} disabled={!canUndo} aria-label={tr("元に戻す", "Undo")} title={tr("元に戻す (Ctrl+Z)", "Undo (Ctrl+Z)")}>
           <IconUndo />
         </button>
-        <button type="button" className="lc-icon-button" onClick={onRedo} disabled={!canRedo} aria-label="やり直す" title="やり直す (Ctrl+Shift+Z)">
+        <button type="button" className="lc-icon-button" onClick={onRedo} disabled={!canRedo} aria-label={tr("やり直す", "Redo")} title={tr("やり直す (Ctrl+Shift+Z)", "Redo (Ctrl+Shift+Z)")}>
           <IconRedo />
         </button>
       </div>
 
-      <div className="lc-toolbar-group" role="group" aria-label="要素の追加">
-        <span className="lc-toolbar-label">追加</span>
-        {PALETTE.map(({ kind, label, icon: ItemIcon }) => (
-          <button key={kind} type="button" className="lc-icon-button" onClick={() => onAdd(kind)} aria-label={`${label}を追加`} title={`${label}を追加`}>
+      <div className="lc-toolbar-group" role="group" aria-label={tr("要素の追加", "Add elements")}>
+        <span className="lc-toolbar-label">{tr("追加", "Add")}</span>
+        {palette().map(({ kind, add, icon: ItemIcon }) => (
+          <button key={kind} type="button" className="lc-icon-button" onClick={() => onAdd(kind)} aria-label={add} title={add}>
             <ItemIcon />
           </button>
         ))}
@@ -120,16 +122,16 @@ export function Toolbar({ canUndo, canRedo, linked = false, onUndo, onRedo, onAd
 
       {onChangeTs && <TimeDomain ts={ts} onChange={onChangeTs} />}
 
-      <div className="lc-toolbar-group lc-toolbar-end" role="group" aria-label="画像の書き出し">
+      <div className="lc-toolbar-group lc-toolbar-end" role="group" aria-label={tr("画像の書き出し", "Export image")}>
         <Menu
-          label="書き出し"
+          label={tr("書き出し", "Export")}
           icon={IconImage}
           showLabel
           anchored
           buttonClassName="lc-toolbar-menu"
           items={[
-            { label: "SVG で書き出す", icon: IconImage, onSelect: () => onExport("svg") },
-            { label: "PNG で書き出す", icon: IconImage, onSelect: () => onExport("png") },
+            { label: tr("SVG で書き出す", "Export as SVG"), icon: IconImage, onSelect: () => onExport("svg") },
+            { label: tr("PNG で書き出す", "Export as PNG"), icon: IconImage, onSelect: () => onExport("png") },
           ]}
         />
       </div>

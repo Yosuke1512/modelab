@@ -1,4 +1,5 @@
 // 行列エディタの、画面に依存しない処理（表の貼り付けとコピー、代入の文の組み立て）。
+import { tr } from "../i18n";
 
 /** タブ区切り・改行区切りの文字（Excel からの貼り付け）を、行ごとの値にする */
 export function parseTsv(text: string): string[][] {
@@ -30,7 +31,7 @@ export function pasteStatement(name: string, r: number, c: number, rows: readonl
   const width = Math.max(...rows.map((row) => row.length));
   const cells = rows.map((row) => [...row, ...Array<string>(width - row.length).fill("0")].map((cell) => (cell === "" ? "0" : cell)));
   const bad = cells.flat().find((cell) => !isNumberText(cell));
-  if (bad !== undefined) return { error: `「${bad}」は数値として貼り付けられません。` };
+  if (bad !== undefined) return { error: tr(`「${bad}」は数値として貼り付けられません。`, `"${bad}" cannot be pasted as a number.`) };
   const literal = `[${cells.map((row) => row.map(compact).join(" ")).join("; ")}]`;
   const rowRange = rows.length === 1 ? `${r + 1}` : `${r + 1}:${r + rows.length}`;
   const colRange = width === 1 ? `${c + 1}` : `${c + 1}:${c + width}`;

@@ -8,6 +8,7 @@ import type { Derivation, NumericView, SignalRef } from "../../core/derivation";
 import { serializeDiagram } from "../../core/model/serialize";
 import type { Diagram, InputNode } from "../../core/model/types";
 import { labelToTex } from "../../core/tex/label";
+import { tr, useLang } from "../../../i18n";
 
 export type Target = { key: string; name: string; caption: string; ref: SignalRef };
 
@@ -21,7 +22,7 @@ function targetsOf(diagram: Diagram): Target[] {
     ),
     ...diagram.wires.flatMap((wire) =>
       wire.label
-        ? [{ key: `wire:${wire.id}`, name: wire.label, caption: `${wire.label}（信号線）`, ref: { kind: "wire", wireId: wire.id } as const }]
+        ? [{ key: `wire:${wire.id}`, name: wire.label, caption: tr(`${wire.label}（信号線）`, `${wire.label} (signal)`), ref: { kind: "wire", wireId: wire.id } as const }]
         : [],
     ),
   ];
@@ -51,7 +52,9 @@ export function useDerivation(diagram: Diagram, workspaceVersion = 0, place: Dia
   const input = inputs.find((node) => node.id === inputId) ?? inputs[0];
   const target = targets.find((t) => t.key === targetKey) ?? targets[0];
 
-  const requestKey = input && target ? `${input.id}\u0000${target.key}\u0000${structureKey(diagram)}` : undefined;
+  // 言語を切り替えたら、図の注意点などの文を求め直す
+  const lang = useLang();
+  const requestKey = input && target ? `${input.id}\u0000${target.key}\u0000${structureKey(diagram)}\u0000${lang}` : undefined;
   const [derived, setDerived] = useState<{ key: string; derivation: Derivation }>();
   const [numericResult, setNumericResult] = useState<{ key: string; view: NumericView }>();
 

@@ -14,15 +14,16 @@ import { DB_STEPS, DEG_STEPS, GENERIC_STEPS, LOG_SLIDER, formatNumber, fromSlide
 import { IconDownload, IconUpload } from "../icons";
 import { MathLabel } from "../math/MathLabel";
 import { Tex } from "../math/Tex";
+import { tr, useLang } from "../../../i18n";
 
 type Tab = "bode" | "nyquist" | ResponseKind | "csv";
-const TABS: { id: Tab; label: string }[] = [
-  { id: "bode", label: "ボード線図" },
-  { id: "nyquist", label: "ナイキスト線図" },
-  { id: "step", label: "ステップ応答" },
-  { id: "ramp", label: "ランプ応答" },
-  { id: "impulse", label: "インパルス応答" },
-  { id: "csv", label: "CSV 入力" },
+const tabs = (): { id: Tab; label: string }[] => [
+  { id: "bode", label: tr("ボード線図", "Bode") },
+  { id: "nyquist", label: tr("ナイキスト線図", "Nyquist") },
+  { id: "step", label: tr("ステップ応答", "Step") },
+  { id: "ramp", label: tr("ランプ応答", "Ramp") },
+  { id: "impulse", label: tr("インパルス応答", "Impulse") },
+  { id: "csv", label: tr("CSV 入力", "CSV input") },
 ];
 
 // 角周波数の範囲（10 のべき乗の指数）の選択肢
@@ -89,7 +90,7 @@ function FrequencyRange({ range, setRange, ts }: { range: DecadeRange; setRange:
           ))}
         </select>
         <span>rad/s</span>
-        {ts !== null && <span className="lc-hint">（離散時間の系は π/Ts = {formatNumber(Math.PI / ts)} rad/s まで）</span>}
+        {ts !== null && <span className="lc-hint">{tr(`（離散時間の系は π/Ts = ${formatNumber(Math.PI / ts)} rad/s まで）`, `(up to π/Ts = ${formatNumber(Math.PI / ts)} rad/s for a discrete-time system)`)}</span>}
       </label>
     </div>
   );
@@ -110,16 +111,16 @@ function BodeView({ tf, range, setRange }: { tf: TfView; range: DecadeRange; set
         <>
           <p className="lc-analysis-readout">
             {hover === undefined
-              ? "マウスを乗せると、その周波数での値を表示します"
-              : `ω = ${formatNumber(data.w[hover])} rad/s　ゲイン ${Number.isFinite(data.db[hover]) ? `${data.db[hover].toFixed(2)} dB` : "—"}　位相 ${
+              ? tr("マウスを乗せると、その周波数での値を表示します", "Hover over the plot to show the values at that frequency")
+              : `ω = ${formatNumber(data.w[hover])} rad/s　${tr("ゲイン", "Gain")} ${Number.isFinite(data.db[hover]) ? `${data.db[hover].toFixed(2)} dB` : "—"}　${tr("位相", "Phase")} ${
                   Number.isFinite(data.phase[hover]) ? `${data.phase[hover].toFixed(1)}°` : "—"
                 }`}
           </p>
           <LinePlot
-            title="ゲイン [dB]"
+            title={tr("ゲイン [dB]", "Gain [dB]")}
             x={data.w}
             xScale="log"
-            series={[{ label: "ゲイン", values: data.db, tone: "primary" }]}
+            series={[{ label: tr("ゲイン", "Gain"), values: data.db, tone: "primary" }]}
             steps={DB_STEPS}
             maxSpan={MAX_DB_SPAN}
             reference={0}
@@ -127,24 +128,24 @@ function BodeView({ tf, range, setRange }: { tf: TfView; range: DecadeRange; set
             onHover={setHover}
           />
           <LinePlot
-            title="位相 [deg]"
+            title={tr("位相 [deg]", "Phase [deg]")}
             x={data.w}
             xScale="log"
-            series={[{ label: "位相", values: data.phase, tone: "primary" }]}
+            series={[{ label: tr("位相", "Phase"), values: data.phase, tone: "primary" }]}
             steps={DEG_STEPS}
             reference={-180}
             hover={hover}
             onHover={setHover}
           />
-          <p className="lc-hint lc-analysis-axis">角周波数 ω [rad/s]（対数目盛り）</p>
+          <p className="lc-hint lc-analysis-axis">{tr("角周波数 ω [rad/s]（対数目盛り）", "Angular frequency ω [rad/s] (log scale)")}</p>
           <details className="lc-analysis-table">
-            <summary>数値の表</summary>
+            <summary>{tr("数値の表", "Table of values")}</summary>
             <table>
               <thead>
                 <tr>
                   <th>ω [rad/s]</th>
-                  <th>ゲイン [dB]</th>
-                  <th>位相 [deg]</th>
+                  <th>{tr("ゲイン [dB]", "Gain [dB]")}</th>
+                  <th>{tr("位相 [deg]", "Phase [deg]")}</th>
                 </tr>
               </thead>
               <tbody>
@@ -175,7 +176,7 @@ function NyquistView({ tf, range, setRange }: { tf: TfView; range: DecadeRange; 
   const point = (i: number) => {
     if (!data) return "";
     const [re, im] = [data.re[i], data.im[i]];
-    if (!Number.isFinite(re) || !Number.isFinite(im)) return "求められません";
+    if (!Number.isFinite(re) || !Number.isFinite(im)) return tr("求められません", "Cannot be computed");
     const magnitude = Math.hypot(re, im);
     const phase = (Math.atan2(im, re) * 180) / Math.PI;
     return `Re ${formatNumber(re)}　Im ${formatNumber(im)}　|T| ${formatNumber(magnitude)}（${(20 * Math.log10(magnitude)).toFixed(2)} dB）　∠T ${phase.toFixed(1)}°`;
@@ -189,22 +190,27 @@ function NyquistView({ tf, range, setRange }: { tf: TfView; range: DecadeRange; 
         <>
           <p className="lc-analysis-readout">
             {hover === undefined
-              ? "マウスを乗せると、最も近い点の値を表示します"
+              ? tr("マウスを乗せると、最も近い点の値を表示します", "Hover over the plot to show the values at the nearest point")
               : `ω = ${formatNumber(data.w[hover])} rad/s　${point(hover)}`}
           </p>
           <NyquistPlot data={data} extent={extent} hover={hover} onHover={setHover} />
-          <p className="lc-hint lc-analysis-axis">横軸は実部 Re、縦軸は虚部 Im。矢印は ω が増える向き。灰色の円は |T| = 1</p>
+          <p className="lc-hint lc-analysis-axis">
+            {tr("横軸は実部 Re、縦軸は虚部 Im。矢印は ω が増える向き。灰色の円は |T| = 1", "Real part Re (horizontal) and imaginary part Im (vertical). Arrows point to increasing ω. The gray circle is |T| = 1")}
+          </p>
           <p className="lc-hint">
-            ナイキストの安定判別（-1 の点の周りの回り方）には、開ループ伝達関数を選んでください。ここでは選んでいる入出力の伝達関数を描いています
+            {tr(
+              "ナイキストの安定判別（-1 の点の周りの回り方）には、開ループ伝達関数を選んでください。ここでは選んでいる入出力の伝達関数を描いています",
+              "For the Nyquist stability criterion (encirclements of −1), select the open-loop transfer function. This plot shows the transfer function of the selected input and output",
+            )}
           </p>
           <details className="lc-analysis-table">
-            <summary>数値の表</summary>
+            <summary>{tr("数値の表", "Table of values")}</summary>
             <table>
               <thead>
                 <tr>
                   <th>ω [rad/s]</th>
-                  <th>実部 Re</th>
-                  <th>虚部 Im</th>
+                  <th>{tr("実部 Re", "Real Re")}</th>
+                  <th>{tr("虚部 Im", "Imag Im")}</th>
                 </tr>
               </thead>
               <tbody>
@@ -226,7 +232,7 @@ function NyquistView({ tf, range, setRange }: { tf: TfView; range: DecadeRange; 
 
 // 極の一覧。共役な複素数の組は「a ± bj」とまとめる
 function formatPoles(poles: [number, number][]): string {
-  if (poles.length === 0) return "なし";
+  if (poles.length === 0) return tr("なし", "none");
   const used = new Set<number>();
   const parts: string[] = [];
   poles.forEach(([re, im], i) => {
@@ -256,31 +262,38 @@ function Characteristics({ analysis, kind, discrete }: { analysis: Analysis; kin
   const { step } = analysis;
   const rows: [string, string][] = [];
   if (kind === "step" && step) {
-    rows.push(["定常値 y(∞)", formatSmall(step.finalValue)], ["定常偏差 1 − y(∞)", formatSmall(1 - step.finalValue)]);
+    rows.push([tr("定常値 y(∞)", "Final value y(∞)"), formatSmall(step.finalValue)], [tr("定常偏差 1 − y(∞)", "Steady-state error 1 − y(∞)"), formatSmall(1 - step.finalValue)]);
     if (step.finalValue !== 0) {
       rows.push(
-        ["遅れ時間（50%）", formatTime(step.delayTime)],
-        ["立ち上がり時間（10% → 90%）", formatTime(step.riseTime)],
-        ["行き過ぎ時間", step.peakTime === null ? "行き過ぎなし" : formatTime(step.peakTime)],
-        ["行き過ぎ量", `${step.overshootPercent.toFixed(1)} %`],
-        ["整定時間（±2%）", formatTime(step.settlingTime2)],
-        ["整定時間（±5%）", formatTime(step.settlingTime5)],
+        [tr("遅れ時間（50%）", "Delay time (50%)"), formatTime(step.delayTime)],
+        [tr("立ち上がり時間（10% → 90%）", "Rise time (10% → 90%)"), formatTime(step.riseTime)],
+        [tr("行き過ぎ時間", "Peak time"), step.peakTime === null ? tr("行き過ぎなし", "no overshoot") : formatTime(step.peakTime)],
+        [tr("行き過ぎ量", "Overshoot"), `${step.overshootPercent.toFixed(1)} %`],
+        [tr("整定時間（±2%）", "Settling time (±2%)"), formatTime(step.settlingTime2)],
+        [tr("整定時間（±5%）", "Settling time (±5%)"), formatTime(step.settlingTime5)],
       );
     }
   }
   if (kind === "ramp" && analysis.rampError !== null) {
-    rows.push(["定常偏差 r(∞) − y(∞)", Number.isFinite(analysis.rampError) ? formatSmall(analysis.rampError) : "∞（ランプ入力に追従できません）"]);
+    rows.push([
+      tr("定常偏差 r(∞) − y(∞)", "Steady-state error r(∞) − y(∞)"),
+      Number.isFinite(analysis.rampError) ? formatSmall(analysis.rampError) : tr("∞（ランプ入力に追従できません）", "∞ (cannot follow a ramp input)"),
+    ]);
   }
-  const condition = discrete ? "すべての極の絶対値が 1 未満" : "すべての極の実部が負";
-  const failed = discrete ? "絶対値が 1 以上の極" : "実部が 0 以上の極";
+  const condition = discrete ? tr("すべての極の絶対値が 1 未満", "all poles have magnitude less than 1") : tr("すべての極の実部が負", "all poles have negative real parts");
+  const failed = discrete
+    ? tr("絶対値が 1 以上の極があるため、特性値は求められません", "a pole has magnitude 1 or more, so the characteristics cannot be computed")
+    : tr("実部が 0 以上の極があるため、特性値は求められません", "a pole has a nonnegative real part, so the characteristics cannot be computed");
 
   return (
     <div className="lc-analysis-characteristics">
       <p>
-        <strong>{analysis.stable ? "安定" : "安定でない"}</strong>
-        {analysis.stable ? `（${condition}）` : `（${failed}があるため、特性値は求められません）`}
+        <strong>{analysis.stable ? tr("安定", "Stable") : tr("安定でない", "Unstable")}</strong>
+        {tr(`（${analysis.stable ? condition : failed}）`, ` (${analysis.stable ? condition : failed})`)}
       </p>
-      <p>極: {formatPoles(analysis.poles)}</p>
+      <p>
+        {tr("極", "Poles")}: {formatPoles(analysis.poles)}
+      </p>
       {rows.length > 0 && (
         <dl>
           {rows.map(([label, value]) => (
@@ -291,7 +304,7 @@ function Characteristics({ analysis, kind, discrete }: { analysis: Analysis; kin
           ))}
         </dl>
       )}
-      {kind === "step" && step && step.finalValue === 0 && <p className="lc-hint">定常値が 0 のため、立ち上がり時間などは求められません</p>}
+      {kind === "step" && step && step.finalValue === 0 && <p className="lc-hint">{tr("定常値が 0 のため、立ち上がり時間などは求められません", "The final value is 0, so the rise time and the others cannot be computed")}</p>}
     </div>
   );
 }
@@ -311,7 +324,7 @@ function TimeView({ tf, kind, title, tEnd, onTEnd }: { tf: TfView; kind: Respons
     <>
       <div className="lc-analysis-controls">
         <label className="lc-analysis-range">
-          <span>時間 0 〜</span>
+          <span>{tr("時間 0 〜", "Time 0 to")}</span>
           <input
             className="lc-analysis-time"
             inputMode="decimal"
@@ -326,42 +339,54 @@ function TimeView({ tf, kind, title, tEnd, onTEnd }: { tf: TfView; kind: Respons
           <span>s</span>
         </label>
       </div>
-      {tEndInvalid && <p className="lc-error">時間の範囲には正の数を入れてください</p>}
+      {tEndInvalid && <p className="lc-error">{tr("時間の範囲には正の数を入れてください", "Enter a positive number for the time range")}</p>}
       {result.error && <p className="lc-error">{result.error}</p>}
       {response && y && (
         <>
           <p className="lc-analysis-readout">
             {hover === undefined
-              ? "マウスを乗せると、その時刻での値を表示します"
-              : `t = ${formatNumber(response.t[hover])} s　出力 ${formatValue(y[hover])}${response.input ? `　入力 ${formatValue(response.input[hover])}` : ""}`}
+              ? tr("マウスを乗せると、その時刻での値を表示します", "Hover over the plot to show the values at that time")
+              : `t = ${formatNumber(response.t[hover])} s　${tr("出力", "Output")} ${formatValue(y[hover])}${response.input ? `　${tr("入力", "Input")} ${formatValue(response.input[hover])}` : ""}`}
           </p>
           {Math.abs(impulseWeight) > 1e-12 && (
-            <p className="lc-hint">t = 0 に大きさ {formatNumber(impulseWeight)} のインパルス成分があります（グラフには描いていません）</p>
+            <p className="lc-hint">
+              {tr(
+                `t = 0 に大きさ ${formatNumber(impulseWeight)} のインパルス成分があります（グラフには描いていません）`,
+                `There is an impulse of size ${formatNumber(impulseWeight)} at t = 0 (not drawn in the plot)`,
+              )}
+            </p>
           )}
-          {response.discrete && <p className="lc-hint">離散時間の系なので、サンプル（Ts = {formatNumber(tf.ts ?? 0)} s おき）の値を結んで描いています</p>}
+          {response.discrete && (
+            <p className="lc-hint">
+              {tr(
+                `離散時間の系なので、サンプル（Ts = ${formatNumber(tf.ts ?? 0)} s おき）の値を結んで描いています`,
+                `A discrete-time system: the plot connects the samples (every Ts = ${formatNumber(tf.ts ?? 0)} s)`,
+              )}
+            </p>
+          )}
           <LinePlot
             title={title}
             x={response.t}
             xScale="linear"
             series={[
-              ...(response.input ? [{ label: "入力 r(t)", values: response.input, tone: "muted" as const }] : []),
-              { label: "出力 y(t)", values: y, tone: "primary" as const },
+              ...(response.input ? [{ label: tr("入力 r(t)", "Input r(t)"), values: response.input, tone: "muted" as const }] : []),
+              { label: tr("出力 y(t)", "Output y(t)"), values: y, tone: "primary" as const },
             ]}
             steps={GENERIC_STEPS}
             reference={0}
             hover={hover}
             onHover={setHover}
           />
-          <p className="lc-hint lc-analysis-axis">時間 t [s]</p>
+          <p className="lc-hint lc-analysis-axis">{tr("時間 t [s]", "Time t [s]")}</p>
           <Characteristics analysis={response.analysis} kind={kind} discrete={response.discrete} />
           <details className="lc-analysis-table">
-            <summary>数値の表</summary>
+            <summary>{tr("数値の表", "Table of values")}</summary>
             <table>
               <thead>
                 <tr>
                   <th>t [s]</th>
-                  <th>出力 y(t)</th>
-                  {response.input && <th>入力 r(t)</th>}
+                  <th>{tr("出力 y(t)", "Output y(t)")}</th>
+                  {response.input && <th>{tr("入力 r(t)", "Input r(t)")}</th>}
                 </tr>
               </thead>
               <tbody>
@@ -418,7 +443,7 @@ function CsvView({
       setReadError(undefined);
       setHover(undefined);
     } catch (error) {
-      setReadError(`${source.name} を読み込めません。${messageOf(error)}`);
+      setReadError(tr(`${source.name} を読み込めません。${messageOf(error)}`, `Cannot read ${source.name}. ${messageOf(error)}`));
     }
   };
 
@@ -448,7 +473,7 @@ function CsvView({
       <div className="lc-analysis-controls">
         <button type="button" onClick={() => fileInput.current?.click()}>
           <IconUpload />
-          CSV を読み込む
+          {tr("CSV を読み込む", "Load CSV")}
         </button>
         <input
           ref={fileInput}
@@ -463,19 +488,27 @@ function CsvView({
         />
         {signal && loaded && (
           <span className="lc-hint">
-            {loaded.fileName}（{signal.t.length.toLocaleString()} 点、t = {formatNumber(signal.t[0])} 〜 {formatNumber(signal.t[signal.t.length - 1])} s）
+            {loaded.fileName}
+            {tr(
+              `（${signal.t.length.toLocaleString()} 点、t = ${formatNumber(signal.t[0])} 〜 ${formatNumber(signal.t[signal.t.length - 1])} s）`,
+              ` (${signal.t.length.toLocaleString()} points, t = ${formatNumber(signal.t[0])} to ${formatNumber(signal.t[signal.t.length - 1])} s)`,
+            )}
           </span>
         )}
         {y && (
           <button type="button" className="lc-accent-button" onClick={() => void exportCsv()}>
             <IconDownload />
-            出力を CSV で書き出す
+            {tr("出力を CSV で書き出す", "Export the output as CSV")}
           </button>
         )}
       </div>
       <p className="lc-hint">
-        {"1 列目に時刻 t [s]、2 列目に入力の値を並べた CSV（1 行目は見出しでもよい）を読み込み、選んでいる伝達関数に通した出力を計算します。" +
-          "サンプルの間は直線でつなぎ、最初の時刻では静止している（初期値 0）とします。書き出す CSV は時刻・入力・出力の 3 列です"}
+        {tr(
+          "1 列目に時刻 t [s]、2 列目に入力の値を並べた CSV（1 行目は見出しでもよい）を読み込み、選んでいる伝達関数に通した出力を計算します。" +
+            "サンプルの間は直線でつなぎ、最初の時刻では静止している（初期値 0）とします。書き出す CSV は時刻・入力・出力の 3 列です",
+          "Load a CSV with the time t [s] in the 1st column and the input in the 2nd (the 1st row may be a header), and compute the output of the selected transfer function. " +
+            "The input is linear between samples, and the system is at rest (zero initial state) at the first time. The exported CSV has 3 columns: time, input and output",
+        )}
       </p>
       {readError && <p className="lc-error">{readError}</p>}
       {result.error && <p className="lc-error">{result.error}</p>}
@@ -483,31 +516,35 @@ function CsvView({
         <>
           <p className="lc-analysis-readout">
             {hover === undefined
-              ? "マウスを乗せると、その時刻での値を表示します"
-              : `t = ${formatNumber(signal.t[hover])} s　出力 ${formatValue(y[hover])}　入力 ${formatValue(signal.u[hover])}`}
+              ? tr("マウスを乗せると、その時刻での値を表示します", "Hover over the plot to show the values at that time")
+              : `t = ${formatNumber(signal.t[hover])} s　${tr("出力", "Output")} ${formatValue(y[hover])}　${tr("入力", "Input")} ${formatValue(signal.u[hover])}`}
           </p>
           <LinePlot
-            title="CSV の入力に対する応答"
+            title={tr("CSV の入力に対する応答", "Response to the CSV input")}
             x={signal.t}
             xScale="linear"
             series={[
-              { label: `入力 ${inputName}`, values: signal.u, tone: "muted" },
-              { label: `出力 ${outputName}`, values: y, tone: "primary" },
+              { label: `${tr("入力", "Input")} ${inputName}`, values: signal.u, tone: "muted" },
+              { label: `${tr("出力", "Output")} ${outputName}`, values: y, tone: "primary" },
             ]}
             steps={GENERIC_STEPS}
             reference={0}
             hover={hover}
             onHover={setHover}
           />
-          <p className="lc-hint lc-analysis-axis">時間 t [s]</p>
+          <p className="lc-hint lc-analysis-axis">{tr("時間 t [s]", "Time t [s]")}</p>
           <details className="lc-analysis-table">
-            <summary>数値の表</summary>
+            <summary>{tr("数値の表", "Table of values")}</summary>
             <table>
               <thead>
                 <tr>
                   <th>t [s]</th>
-                  <th>出力 {outputName}</th>
-                  <th>入力 {inputName}</th>
+                  <th>
+                    {tr("出力", "Output")} {outputName}
+                  </th>
+                  <th>
+                    {tr("入力", "Input")} {inputName}
+                  </th>
                 </tr>
               </thead>
               <tbody>
@@ -581,7 +618,7 @@ function Variables({ variables, onEval }: { variables: DiagramVariable[]; onEval
             <span>=</span>
             <input
               inputMode="decimal"
-              placeholder="未定義"
+              placeholder={tr("未定義", "undefined")}
               value={drafts[v.name] ?? (v.value === null ? "" : String(v.value))}
               aria-invalid={invalid.includes(v)}
               onChange={(event) => setDraft(v.name, event.currentTarget.value)}
@@ -609,8 +646,8 @@ function Variables({ variables, onEval }: { variables: DiagramVariable[]; onEval
             step={LOG_SLIDER.step}
             value={toSliderPosition(v.value !== null && v.value > 0 ? v.value : 1)}
             disabled={v.value === null || v.value <= 0}
-            aria-label={`${v.name} のスライドバー`}
-            title={v.value === null || v.value <= 0 ? "正の値のときだけ使えます（数値で入力してください）" : "0.001〜1000（対数目盛り）"}
+            aria-label={tr(`${v.name} のスライドバー`, `Slider for ${v.name}`)}
+            title={v.value === null || v.value <= 0 ? tr("正の値のときだけ使えます（数値で入力してください）", "Only for positive values (type the number instead)") : tr("0.001〜1000（対数目盛り）", "0.001 to 1000 (log scale)")}
             onChange={(event) => {
               setDraft(v.name, undefined);
               assign(v.name, Number(fromSliderPosition(Number(event.currentTarget.value))));
@@ -619,9 +656,12 @@ function Variables({ variables, onEval }: { variables: DiagramVariable[]; onEval
         </div>
       ))}
       <p className="lc-hint lc-analysis-slider-hint">
-        値はワークスペースの変数に書き込みます（コンソールで代入したのと同じ）。スライドバーは 0.001〜1000 の対数目盛り。0 や負の値は数値で入力してください
+        {tr(
+          "値はワークスペースの変数に書き込みます（コンソールで代入したのと同じ）。スライドバーは 0.001〜1000 の対数目盛り。0 や負の値は数値で入力してください",
+          "Values are written to workspace variables (the same as assigning in the console). The sliders use a log scale from 0.001 to 1000. Type 0 or negative values as numbers",
+        )}
       </p>
-      {invalid.length > 0 && <p className="lc-error">変数には数値を入れてください</p>}
+      {invalid.length > 0 && <p className="lc-error">{tr("変数には数値を入れてください", "Enter numbers for the variables")}</p>}
       {error && <p className="lc-error">{error}</p>}
     </div>
   );
@@ -642,6 +682,8 @@ type Props = {
 };
 
 export function AnalysisPanel({ numeric, ratio, inputLabel, outputLabel, onEval, file, folder }: Props) {
+  useLang();
+  const TABS = tabs();
   const [tab, setTab] = useState<Tab>("bode");
   // タブを切り替えても保つ: ボード線図の角周波数の範囲（10 のべき乗の指数）と、時間応答の終わりの時刻
   const [range, setRange] = useState<DecadeRange>({ min: -2, max: 3 });
@@ -658,7 +700,7 @@ export function AnalysisPanel({ numeric, ratio, inputLabel, outputLabel, onEval,
       <div ref={panel} className="lc-panel lc-analysis">
         <div className="lc-analysis-header">
           <h2 className="lc-panel-title">
-            応答 <Tex tex={ratio} size={14} />
+            {tr("応答", "Response")} <Tex tex={ratio} size={14} />
           </h2>
         </div>
 
@@ -672,10 +714,10 @@ export function AnalysisPanel({ numeric, ratio, inputLabel, outputLabel, onEval,
 
         {numeric && numeric.variables.length > 0 && <Variables variables={numeric.variables} onEval={onEval} />}
 
-        {!numeric && <p className="lc-hint">計算しています…</p>}
+        {!numeric && <p className="lc-hint">{tr("計算しています…", "Computing…")}</p>}
         {numeric?.problems.map((problem, i) => (
           <p key={i} className="lc-error">
-            ブロック <MathLabel text={problem.symbol} size={14} />: {problem.message}
+            {tr("ブロック", "Block")} <MathLabel text={problem.symbol} size={14} />: {problem.message}
           </p>
         ))}
         {numeric?.error && <p className="lc-error">{numeric.error}</p>}
@@ -688,7 +730,7 @@ export function AnalysisPanel({ numeric, ratio, inputLabel, outputLabel, onEval,
           ) : tab === "csv" ? (
             <CsvView tf={tf} inputLabel={inputLabel} outputLabel={outputLabel} loaded={csv} onLoad={setCsv} file={file} folder={folder} />
           ) : (
-            <TimeView key={tab} tf={tf} kind={tab} title={current.label} tEnd={tEnd} onTEnd={setTEnd} />
+            <TimeView key={tab} tf={tf} kind={tab} title={tr(current.label, `${current.label} response`)} tEnd={tEnd} onTEnd={setTEnd} />
           ))}
       </div>
     </PlotWidthContext>
@@ -697,10 +739,16 @@ export function AnalysisPanel({ numeric, ratio, inputLabel, outputLabel, onEval,
 
 // 伝達関数を求められないときに、応答パネルの代わりに出す
 export function AnalysisUnavailable() {
+  useLang();
   return (
     <div className="lc-panel lc-analysis">
-      <h2 className="lc-panel-title">応答</h2>
-      <p className="lc-hint">伝達関数を求められないため、応答を表示できません。「伝達関数」のタブで入力と出力を選び、図を直すと表示します</p>
+      <h2 className="lc-panel-title">{tr("応答", "Response")}</h2>
+      <p className="lc-hint">
+        {tr(
+          "伝達関数を求められないため、応答を表示できません。「伝達関数」のタブで入力と出力を選び、図を直すと表示します",
+          "The response cannot be shown because the transfer function cannot be computed. Select the input and output in the Transfer function tab and fix the diagram",
+        )}
+      </p>
     </div>
   );
 }

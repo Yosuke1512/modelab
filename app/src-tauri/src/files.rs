@@ -4,7 +4,8 @@
 use std::path::{Path, PathBuf};
 use std::time::UNIX_EPOCH;
 
-use modelab_lang::{Error, TextEncoding, check_syntax as check, decode_text};
+use modelab_lang::lang::pick;
+use modelab_lang::{Error, TextEncoding, check_syntax as check, decode_text, tr};
 use serde::Serialize;
 
 #[derive(Debug, Clone, Serialize)]
@@ -31,13 +32,14 @@ fn modified_ms(meta: &std::fs::Metadata) -> Option<u64> {
 }
 
 fn message(action: &str, path: &Path, error: std::io::Error) -> String {
-    format!("{action}「{}」: {error}", path.display())
+    let path = path.display();
+    tr!("{action}「{path}」: {error}", "{action} '{path}': {error}")
 }
 
 #[tauri::command]
 pub fn list_dir(path: String) -> Result<Vec<DirEntry>, String> {
     let dir = PathBuf::from(&path);
-    let entries = std::fs::read_dir(&dir).map_err(|e| message("フォルダを読めません", &dir, e))?;
+    let entries = std::fs::read_dir(&dir).map_err(|e| message(pick("フォルダを読めません", "Cannot read the folder"), &dir, e))?;
     let mut list: Vec<DirEntry> = entries
         .flatten()
         .filter_map(|entry| {
@@ -63,7 +65,7 @@ pub fn list_dir(path: String) -> Result<Vec<DirEntry>, String> {
 #[tauri::command]
 pub fn read_text_file(path: String) -> Result<TextFile, String> {
     let path = PathBuf::from(path);
-    let bytes = std::fs::read(&path).map_err(|e| message("ファイルを読めません", &path, e))?;
+    let bytes = std::fs::read(&path).map_err(|e| message(pick("ファイルを読めません", "Cannot read the file"), &path, e))?;
     let (text, encoding) = decode_text(&bytes);
     let modified = std::fs::metadata(&path).ok().as_ref().and_then(modified_ms);
     Ok(TextFile { text, encoding, modified })
@@ -75,10 +77,10 @@ pub fn write_text_file(path: String, text: String) -> Result<Option<u64>, String
     let path = PathBuf::from(path);
     let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
     let temp = path.with_file_name(format!(".{name}.modelab-tmp"));
-    std::fs::write(&temp, text.as_bytes()).map_err(|e| message("ファイルに書けません", &path, e))?;
+    std::fs::write(&temp, text.as_bytes()).map_err(|e| message(pick("ファイルに書けません", "Cannot write the file"), &path, e))?;
     std::fs::rename(&temp, &path).map_err(|e| {
         let _ = std::fs::remove_file(&temp);
-        message("ファイルに書けません", &path, e)
+        message(pick("ファイルに書けません", "Cannot write the file"), &path, e)
     })?;
     Ok(std::fs::metadata(&path).ok().as_ref().and_then(modified_ms))
 }
@@ -97,13 +99,13 @@ pub fn create_file(path: String) -> Result<(), String> {
         .create_new(true)
         .open(&path)
         .map(|_| ())
-        .map_err(|e| message("ファイルを作れません", &path, e))
+        .map_err(|e| message(pick("ファイルを作れません", "Cannot create the file"), &path, e))
 }
 
 #[tauri::command]
 pub fn create_dir(path: String) -> Result<(), String> {
     let path = PathBuf::from(path);
-    std::fs::create_dir(&path).map_err(|e| message("フォルダを作れません", &path, e))
+    std::fs::create_dir(&path).map_err(|e| message(pick("フォルダを作れません", "Cannot create the folder"), &path, e))
 }
 
 #[tauri::command]
@@ -112,14 +114,15 @@ pub fn rename_path(from: String, to: String) -> Result<(), String> {
     // 大文字と小文字だけが違う名前への変更は、同じファイルなので許す
     let same_file = from.to_string_lossy().to_lowercase() == to.to_string_lossy().to_lowercase();
     if to.exists() && !same_file {
-        return Err(format!("「{}」はすでにあります。", to.display()));
+        let to = to.display();
+        return Err(tr!("「{to}」はすでにあります。", "'{to}' already exists."));
     }
-    std::fs::rename(&from, &to).map_err(|e| message("名前を変更できません", &from, e))
+    std::fs::rename(&from, &to).map_err(|e| message(pick("名前を変更できません", "Cannot rename"), &from, e))
 }
 
 #[tauri::command]
 pub fn trash_path(path: String) -> Result<(), String> {
-    trash::delete(&path).map_err(|e| format!("ごみ箱に入れられません「{path}」: {e}"))
+    trash::delete(&path).map_err(|e| tr!("ごみ箱に入れられません「{path}」: {e}", "Cannot move '{path}' to the trash: {e}"))
 }
 
 /// 構文の誤り（エディタの保存のときに確かめる）
