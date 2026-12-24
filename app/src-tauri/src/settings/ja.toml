@@ -1,0 +1,108 @@
+## modelab の設定ファイル（TOML）
+## 使う行の先頭の「# 」を消して、値を書き換える。保存すると、すぐに反映する
+## 消すか「#」を付けると、既定に戻る。書いてある値は、どれも例か既定の値
+
+[appearance]
+## 色の明暗: "system"（OS に合わせる）・"light"・"dark"
+# theme = "system"
+## 表示の言語: "ja"・"en"（書かなければ、画面の右上で選んだもの）
+# language = "ja"
+## コンソール・エディタの文字のフォント
+# font = "Cascadia Mono"
+## コンソール・エディタの文字の大きさ（8〜40）
+# font_size = 13
+## ボタンや見出しのフォント
+# ui_font = "Segoe UI"
+## 画面全体の拡大率（0.5〜3。1 で 100%）
+# zoom = 1.0
+
+## 明るい表示のときの色
+[colors.light]
+## 画面のいちばん後ろ
+# background = "#f4f5f8"
+## エディタ・コンソールなどの面
+# surface = "#ffffff"
+## 行番号・見出しなどの面
+# panel = "#f1f3f6"
+## 境の線
+# border = "#e2e5ea"
+## 文字
+# text = "#111827"
+## 控えめな文字
+# muted = "#6b7280"
+## 強調の色
+# accent = "#2563eb"
+## エディタで選んだ範囲（終わりの 2 桁は濃さ）
+# selection = "#2563eb2e"
+## エラー
+# error = "#dc2626"
+## 警告
+# warning = "#b45309"
+## for・if など
+# keyword = "#7c3aed"
+## コメント
+# comment = "#15803d"
+## 文字列
+# string = "#b45309"
+## 数
+# number = "#1d4ed8"
+## 演算子
+# operator = "#475569"
+
+## 暗い表示のときの色
+[colors.dark]
+## 画面のいちばん後ろ
+# background = "#0d1015"
+## エディタ・コンソールなどの面
+# surface = "#161a21"
+## 行番号・見出しなどの面
+# panel = "#1e232c"
+## 境の線
+# border = "#272c36"
+## 文字
+# text = "#e6e8ec"
+## 控えめな文字
+# muted = "#9aa2b1"
+## 強調の色
+# accent = "#5b8def"
+## エディタで選んだ範囲（終わりの 2 桁は濃さ）
+# selection = "#5b8def4d"
+## エラー
+# error = "#f87171"
+## 警告
+# warning = "#fbbf24"
+## for・if など
+# keyword = "#c4a7ff"
+## コメント
+# comment = "#6ee7a0"
+## 文字列
+# string = "#fbbf77"
+## 数
+# number = "#93c5fd"
+## 演算子
+# operator = "#a7b0bf"
+
+[editor]
+## Vim のキー操作（書かなければ、エディタの上の「Vim」で選んだもの）
+# vim = true
+## 字下げの幅（1〜8）
+# tab_size = 4
+## 長い行を折り返す
+# line_wrap = false
+## かっこと引用符の閉じる方を、自動で入れる
+# auto_close = true
+## 打っている間に候補を出す（false なら Ctrl+Space のときだけ）
+# completion = true
+
+[console]
+## かっこと引用符の閉じる方を、自動で入れる
+# auto_close = true
+
+## 起動したときにすること（次に起動したときから効く）
+[startup]
+## 現在のフォルダ。Windows の \ は '…' の中に書く（例: 'C:\Users\name\work'）
+# folder = '~/Documents'
+## 関数とスクリプトを探すフォルダ（addpath と同じ）
+# path = ['~/Documents/modelab/lib']
+## コンソールで実行する命令
+# commands = ["format long"]

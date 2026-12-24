@@ -1,0 +1,108 @@
+## modelab settings (TOML)
+## Remove the leading "# " from a line to use it, then change the value. Changes apply when you save
+## Delete a line or put "#" back to return to the default. The values shown are defaults or examples
+
+[appearance]
+## Color theme: "system" (follow the OS), "light", or "dark"
+# theme = "system"
+## Language: "ja" or "en" (if not set, the one chosen at the top right)
+# language = "en"
+## Font for the console and editor
+# font = "Cascadia Mono"
+## Font size for the console and editor (8 to 40)
+# font_size = 13
+## Font for buttons and headings
+# ui_font = "Segoe UI"
+## Zoom of the whole window (0.5 to 3; 1 is 100%)
+# zoom = 1.0
+
+## Colors for the light theme
+[colors.light]
+## Behind everything
+# background = "#f4f5f8"
+## Editor, console, and other areas
+# surface = "#ffffff"
+## Line numbers and headers
+# panel = "#f1f3f6"
+## Borders
+# border = "#e2e5ea"
+## Text
+# text = "#111827"
+## Secondary text
+# muted = "#6b7280"
+## Accent
+# accent = "#2563eb"
+## Selected text in the editor (the last 2 digits are opacity)
+# selection = "#2563eb2e"
+## Errors
+# error = "#dc2626"
+## Warnings
+# warning = "#b45309"
+## for, if, and so on
+# keyword = "#7c3aed"
+## Comments
+# comment = "#15803d"
+## Strings
+# string = "#b45309"
+## Numbers
+# number = "#1d4ed8"
+## Operators
+# operator = "#475569"
+
+## Colors for the dark theme
+[colors.dark]
+## Behind everything
+# background = "#0d1015"
+## Editor, console, and other areas
+# surface = "#161a21"
+## Line numbers and headers
+# panel = "#1e232c"
+## Borders
+# border = "#272c36"
+## Text
+# text = "#e6e8ec"
+## Secondary text
+# muted = "#9aa2b1"
+## Accent
+# accent = "#5b8def"
+## Selected text in the editor (the last 2 digits are opacity)
+# selection = "#5b8def4d"
+## Errors
+# error = "#f87171"
+## Warnings
+# warning = "#fbbf24"
+## for, if, and so on
+# keyword = "#c4a7ff"
+## Comments
+# comment = "#6ee7a0"
+## Strings
+# string = "#fbbf77"
+## Numbers
+# number = "#93c5fd"
+## Operators
+# operator = "#a7b0bf"
+
+[editor]
+## Vim keys (if not set, the choice made with the Vim button above the editor)
+# vim = true
+## Indent width (1 to 8)
+# tab_size = 4
+## Wrap long lines
+# line_wrap = false
+## Insert closing brackets and quotes automatically
+# auto_close = true
+## Show suggestions while typing (false: only with Ctrl+Space)
+# completion = true
+
+[console]
+## Insert closing brackets and quotes automatically
+# auto_close = true
+
+## What to do at startup (takes effect the next time you start modelab)
+[startup]
+## Current folder. Write Windows paths with \ inside '…' (for example 'C:\Users\name\work')
+# folder = '~/Documents'
+## Folders to search for functions and scripts (same as addpath)
+# path = ['~/Documents/modelab/lib']
+## Commands to run in the console
+# commands = ["format long"]

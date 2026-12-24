@@ -4,6 +4,7 @@
 mod engine;
 mod files;
 mod recovery;
+mod settings;
 
 use std::path::Path;
 use std::sync::{Arc, Mutex};
@@ -298,6 +299,7 @@ pub fn run() {
             recovery::recovery_remove,
             recovery::recovery_list,
             recovery::recovery_clear,
+            settings::load_settings,
             write_binary_file,
             derive_diagram,
             diagram_numeric,

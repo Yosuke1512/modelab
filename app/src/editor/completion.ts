@@ -81,7 +81,8 @@ const transpose = EditorView.inputHandler.of((view, from, to, text) => {
   return true;
 });
 
-export const completionExtensions = (): Extension => [
+/** activateOnTyping が false なら、候補は Ctrl+Space のときだけ */
+export const completionExtensions = (activateOnTyping: boolean): Extension => [
   Prec.highest(
     keymap.of([
       { key: "Enter", run: enterOnExactMatch },
@@ -89,5 +90,5 @@ export const completionExtensions = (): Extension => [
     ]),
   ),
   Prec.high(transpose),
-  autocompletion({ override: [source] }),
+  autocompletion({ override: [source], activateOnTyping }),
 ];

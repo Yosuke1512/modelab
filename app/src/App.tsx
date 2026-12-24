@@ -1,7 +1,7 @@
 // メインウィンドウ。左に現在のフォルダ、中央の上に文書（ブロック線図・スクリプト・行列エディタ）のタブ、
 // 中央の下にコンソール、右に変数ブラウザを並べる（MATLAB のデスクトップと同じ並び）。ペインの境はドラッグで動かせる。
 
-import { emit, listen } from "@tauri-apps/api/event";
+import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
@@ -14,7 +14,6 @@ import {
   listRecovery,
   openSamples as copySamples,
   setCwd as changeDir,
-  setLanguage,
   takeStartupFiles,
   writeTextFile,
   type EvalReply,
@@ -29,7 +28,8 @@ import { DiagramDocument, EMPTY_DIAGRAM } from "./documents/DiagramDocument";
 import { DocumentArea, type Doc } from "./documents/DocumentArea";
 import { ScriptEditor, type ScriptEditorHandle } from "./editor/ScriptEditor";
 import { FolderPanel } from "./folder/FolderPanel";
-import { isLang, setLang, tr, useLang, type Lang } from "./i18n";
+import { isLang, tr, useLang } from "./i18n";
+import { changeLanguage, reloadSettings, settings, settingsState, startupCommands, useSettings } from "./settings";
 import { Splitter, usePaneSizes } from "./layout/Splitter";
 import { MatrixEditor } from "./workspace/MatrixEditor";
 import { VariableBrowser } from "./workspace/VariableBrowser";
@@ -37,6 +37,9 @@ import { alertDialog, confirmDialog } from "./common/dialogs";
 
 // 異常終了から復旧するか、もう聞いたか（起動したときに 1 回だけ聞く。開発中の StrictMode は effect を 2 回動かすので）
 let recoveryAsked = false;
+
+// 設定ファイルの [startup] を、もう実行したか（1 回だけ）
+let startupDone = false;
 
 // 変数の名前として使える文字の並び（loop-canvas の文字パラメータをワークスペースに入れるとき）
 const IDENTIFIER = /^[A-Za-z][A-Za-z0-9_]*$/;
@@ -68,15 +71,7 @@ export function App() {
     void getCwd().then(setCwd);
   }, []);
 
-  // 表示の言語を切り替える。Rust の側（エラー・警告・help）に伝えてから画面を描き直し、図のウィンドウにも伝える
-  // （起動したときは main.tsx で伝える）
   const lang = useLang();
-  const changeLang = (next: Lang) => {
-    void setLanguage(next).finally(() => {
-      setLang(next);
-      void emit("language-changed", next);
-    });
-  };
 
   // open・edit で頼まれたファイルを開く（openFile はこの後で作るので、ref で呼ぶ）
   const openFileRef = useRef<(path: string) => void>(() => {});
@@ -120,6 +115,25 @@ export function App() {
     if (editor) requestAnimationFrame(() => editor.gotoLine(line));
     else pendingLine.current.set(id, line);
   }, []);
+
+  // 設定ファイル（ホームの .modelab）を、スクリプトと同じエディタで開く。誤りがあれば、その行へ
+  const { path: settingsPath, error: settingsError, failure: settingsFailure } = useSettings();
+  const openSettings = useCallback(async () => {
+    // 消されていたら、ひな形を作り直す
+    await reloadSettings();
+    const { path, error, failure } = settingsState();
+    if (path && !failure) openScript(path, error?.line);
+    else void alertDialog(failure ?? tr("設定ファイルを開けません。", "Cannot open the settings file."));
+  }, [openScript]);
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== "," || !(event.ctrlKey || event.metaKey) || event.altKey || event.shiftKey) return;
+      event.preventDefault();
+      void openSettings();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [openSettings]);
 
   // 図を開く。path がなければ新しい図。同じファイルの図がもう開いていれば、そのタブに移る
   const openDiagram = useCallback((path?: string) => {
@@ -179,6 +193,14 @@ export function App() {
   // 起動したときは、現在のフォルダを最初のファイルのフォルダにする（図の変数を作るスクリプトなどを、すぐに実行できるように）
   useEffect(() => {
     void takeStartupFiles().then(async (paths) => {
+      // 設定ファイルの [startup]。フォルダと検索パスを決めてからファイルを開き、残りの命令は最後に実行する
+      const first = !startupDone;
+      startupDone = true;
+      const { setup, commands } = startupCommands(settings(), paths.length > 0);
+      if (first) {
+        for (const command of setup) await run(command);
+        for (const command of commands) void run(command);
+      }
       if (paths.length === 0) return;
       try {
         setCwd(await changeDir(dirName(paths[0])));
@@ -334,9 +356,23 @@ export function App() {
     <div className="lc-app">
       <header className="lc-header">
         <span className="ml-brand">modelab</span>
+        <button
+          type="button"
+          className="ml-settings-button"
+          data-error={settingsError || settingsFailure ? true : undefined}
+          onClick={() => void openSettings()}
+          title={
+            settingsFailure ??
+            (settingsError
+              ? tr(`${settingsPath} の ${settingsError.line} 行目に誤りがあります: ${settingsError.message}`, `Error at line ${settingsError.line} of ${settingsPath}: ${settingsError.message}`)
+              : tr("設定ファイル（.modelab）を開く（Ctrl+,）", "Open the settings file (.modelab) (Ctrl+,)"))
+          }
+        >
+          {settingsError || settingsFailure ? tr("設定に誤りがあります", "Error in settings") : tr("設定", "Settings")}
+        </button>
         <label className="ml-language">
           <span>{tr("表示の言語", "Language")}</span>
-          <select value={lang} onChange={(e) => isLang(e.target.value) && changeLang(e.target.value)}>
+          <select value={lang} onChange={(e) => isLang(e.target.value) && void changeLanguage(e.target.value)}>
             <option value="ja">日本語</option>
             <option value="en">English</option>
           </select>

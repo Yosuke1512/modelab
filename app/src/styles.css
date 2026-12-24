@@ -1,7 +1,10 @@
 /* メインウィンドウ、コンソール、変数ブラウザ、図のウィンドウ。
    色や形は、ブロック線図のエディタ（diagram/styles.css）のデザイントークン（--lc-*）を使う。 */
 :root {
-  --ml-mono: "Cascadia Mono", "Consolas", "Menlo", "Noto Sans Mono CJK JP", "DejaVu Sans Mono", monospace;
+  /* フォントと文字の大きさは、設定ファイル（settings.ts）で変えられる */
+  --ml-mono-default: "Cascadia Mono", "Consolas", "Menlo", "Noto Sans Mono CJK JP", "DejaVu Sans Mono", monospace;
+  --ml-mono: var(--ml-mono-default);
+  --ml-code-size: 13px;
   --ml-warning: light-dark(#b45309, #fbbf24);
   /* エディタ */
   --ml-syntax-keyword: light-dark(#7c3aed, #c4a7ff);
@@ -14,10 +17,25 @@
   --ml-section: light-dark(rgb(37 99 235 / 0.04), rgb(91 141 239 / 0.07));
 }
 
+/* 設定ファイルの theme。書いていなければ OS に合わせる（diagram/styles.css） */
+:root[data-theme="light"] {
+  color-scheme: light;
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+}
+
 .ml-brand {
   margin-right: 12px;
   font-weight: 700;
   letter-spacing: 0.02em;
+}
+
+/* 設定ファイルを開くボタン。誤りがあれば赤くする */
+.ml-settings-button[data-error] {
+  border-color: var(--lc-danger);
+  color: var(--lc-danger);
 }
 
 /* 表示の言語（ヘッダーの右端） */
@@ -618,7 +636,7 @@
   padding: 8px 12px;
   cursor: text;
   font-family: var(--ml-mono);
-  font-size: 13px;
+  font-size: var(--ml-code-size);
   line-height: 1.45;
 }
 

@@ -75,6 +75,8 @@ pub fn read_text_file(path: String) -> Result<TextFile, String> {
 #[tauri::command]
 pub fn write_text_file(path: String, text: String) -> Result<Option<u64>, String> {
     let path = PathBuf::from(path);
+    // シンボリックリンク（dotfiles の設定ファイルなど）は、リンクを置き換えずに、リンク先のファイルに書く
+    let path = if path.is_symlink() { std::fs::canonicalize(&path).unwrap_or(path) } else { path };
     let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
     let temp = path.with_file_name(format!(".{name}.modelab-tmp"));
     std::fs::write(&temp, text.as_bytes()).map_err(|e| message(pick("ファイルに書けません", "Cannot write the file"), &path, e))?;
@@ -129,4 +131,22 @@ pub fn trash_path(path: String) -> Result<(), String> {
 #[tauri::command]
 pub fn check_syntax(text: String) -> Option<Error> {
     check(&text)
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::write_text_file;
+
+    #[test]
+    fn writing_keeps_symlinks() {
+        let dir = std::env::temp_dir().join(format!("modelab-symlink-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let (target, link) = (dir.join("target"), dir.join("link"));
+        std::fs::write(&target, "a").unwrap();
+        std::os::unix::fs::symlink(&target, &link).unwrap();
+        write_text_file(link.display().to_string(), "b".into()).unwrap();
+        assert!(link.is_symlink());
+        assert_eq!(std::fs::read_to_string(&target).unwrap(), "b");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
 }

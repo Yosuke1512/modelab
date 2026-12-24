@@ -8,6 +8,7 @@ import { complete, completePath, evaluate, interrupt, type ErrorLocation, type E
 import { StreamAssembler } from "./stream";
 import { tr, useLang } from "../i18n";
 import { completionContext } from "./complete";
+import { settings } from "../settings";
 import { historyPrefix, pairKey } from "./pairs";
 
 type Entry =
@@ -252,7 +253,7 @@ export function Console({ ref, onReply, onOpenLocation }: Props) {
     } else if (event.key === "Escape") {
       browsing.current = null;
       setInput("");
-    } else if (!busy && !event.metaKey && (!event.ctrlKey || event.altKey)) {
+    } else if (!busy && settings().console.auto_close !== false && !event.metaKey && (!event.ctrlKey || event.altKey)) {
       // かっこと引用符の自動ペア（AltGr は Ctrl+Alt として届く）
       const edit = pairKey(target.value, target.selectionStart, target.selectionEnd, event.key);
       if (!edit) return;

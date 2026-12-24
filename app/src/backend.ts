@@ -1,6 +1,7 @@
 // Rust（src-tauri）のコマンドの呼び出しと、やり取りするデータの型。
 
 import { Channel, invoke } from "@tauri-apps/api/core";
+import type { LoadedSettings } from "./settings";
 import type { Derivation, NumericView, SignalRef, TfView } from "./diagram/core/derivation";
 
 export type OutputItem = { kind: "text" | "warning"; text: string } | { kind: "clear" };
@@ -117,6 +118,8 @@ export const createFile = (path: string) => invoke<void>("create_file", { path }
 export const createDir = (path: string) => invoke<void>("create_dir", { path });
 export const renamePath = (from: string, to: string) => invoke<void>("rename_path", { from, to });
 export const trashPath = (path: string) => invoke<void>("trash_path", { path });
+/** 設定ファイル（ホームの .modelab）を読む。なければ、ひな形を作る */
+export const loadSettings = () => invoke<LoadedSettings>("load_settings");
 export const checkSyntax = (text: string) => invoke<EvalError | null>("check_syntax", { text });
 
 // ブロック線図（diagram は図の JSON）の、入力端子 input から target への伝達関数

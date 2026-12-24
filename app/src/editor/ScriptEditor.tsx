@@ -10,8 +10,8 @@ import { EditorView, keymap } from "@codemirror/view";
 import { basicSetup } from "codemirror";
 import { useEffect, useImperativeHandle, useRef, useState, type Ref } from "react";
 import { baseName, checkSyntax, fileModified, readTextFile, samePath, writeTextFile, type EvalError } from "../backend";
-import { editorExtensions } from "./setup";
-import { completionExtensions } from "./completion";
+import { editorExtensions, settingsCompartment, settingsExtension } from "./setup";
+import { asEvalError, reloadSettings, settings, settingsState, useSettings } from "../settings";
 import { registerVimActions, setVimMode, useVimMode, vimCompartment, vimExtension, vimMode, vimNormalMode } from "./vimMode";
 import { runCommand, sectionAt } from "./text";
 import { tr, useLang } from "../i18n";
@@ -52,6 +52,10 @@ function diagnosticsOf(view: EditorView, error: EvalError | null): Diagnostic[] 
 export function ScriptEditor({ ref, path, active, cwd, onDirtyChange, onRun, onSaved, onClose, recoveryKey, recovered }: Props) {
   useLang();
   const vimOn = useVimMode();
+  const config = useSettings();
+  // 設定ファイル（ホームの .modelab）は TOML。実行はせず、保存したら反映する
+  const isSettings = config.path !== undefined && samePath(path, config.path);
+  const language = isSettings ? "toml" : "matlab";
   const host = useRef<HTMLDivElement>(null);
   const view = useRef<EditorView | null>(null);
   const saved = useRef("");
@@ -89,22 +93,27 @@ export function ScriptEditor({ ref, path, active, cwd, onDirtyChange, onRun, onS
     latest.current.onDirtyChange(isDirty());
     updateRecovery();
     latest.current.onSaved();
-    const error = await checkSyntax(text);
+    let error: EvalError | null;
+    if (isSettings) {
+      await reloadSettings();
+      const problem = settingsState().error;
+      error = problem ? asEvalError(problem) : null;
+    } else error = await checkSyntax(text);
     v.dispatch(setDiagnostics(v.state, diagnosticsOf(v, error)));
     const line = error?.location?.line ?? "?";
-    setStatus(error ? tr(`構文の誤り: ${line} 行目 ${error.message}`, `Syntax error: line ${line}: ${error.message}`) : tr("保存しました", "Saved"));
+    setStatus(error ? tr(`構文の誤り: ${line} 行目 ${error.message}`, `Syntax error: line ${line}: ${error.message}`) : isSettings ? tr("保存して、設定を反映しました", "Saved and applied the settings") : tr("保存しました", "Saved"));
     return true;
   };
 
   const runFile = async () => {
-    if (!(await save())) return;
+    if (!(await save()) || isSettings) return;
     const command = runCommand(path, latest.current.cwd, samePath);
     await latest.current.onRun(command, command);
   };
 
   const runSelection = () => {
     const v = view.current;
-    if (!v) return;
+    if (!v || isSettings) return;
     const { from, to } = v.state.selection.main;
     // 選んでいなければ、カーソルのある行
     const code = from === to ? v.state.doc.lineAt(from).text : v.state.sliceDoc(from, to);
@@ -113,7 +122,7 @@ export function ScriptEditor({ ref, path, active, cwd, onDirtyChange, onRun, onS
 
   const runSection = () => {
     const v = view.current;
-    if (!v) return;
+    if (!v || isSettings) return;
     const lines = v.state.doc.toString().split("\n");
     const cursorLine = v.state.doc.lineAt(v.state.selection.main.head).number - 1;
     const { start, end, title } = sectionAt(lines, cursorLine);
@@ -158,9 +167,9 @@ export function ScriptEditor({ ref, path, active, cwd, onDirtyChange, onRun, onS
               // Vim のキーは、ほかのキーの割り当てより先に見る
               vimCompartment.of(vimExtension(vimMode())),
               keys,
-              completionExtensions(),
+              settingsCompartment.of(settingsExtension(settings(), language)),
               basicSetup,
-              ...editorExtensions(),
+              ...editorExtensions(language),
               keymap.of([{ key: "Tab", run: vimNormalMode }, indentWithTab]),
               EditorView.updateListener.of((update) => {
                 if (!update.docChanged) return;
@@ -217,6 +226,13 @@ export function ScriptEditor({ ref, path, active, cwd, onDirtyChange, onRun, onS
     view.current?.dispatch({ effects: vimCompartment.reconfigure(vimExtension(vimOn)) });
   }, [vimOn]);
 
+  // 設定ファイルが変わったら、開いているエディタにも反映する（文字の大きさが変わると、行の高さを測り直す）
+  useEffect(() => {
+    const v = view.current;
+    v?.dispatch({ effects: settingsCompartment.reconfigure(settingsExtension(config.settings, language)) });
+    v?.requestMeasure();
+  }, [config.settings, language]);
+
   useEffect(() => {
     if (active) view.current?.focus();
   }, [active]);
@@ -230,12 +246,16 @@ export function ScriptEditor({ ref, path, active, cwd, onDirtyChange, onRun, onS
         <button type="button" onClick={() => void save()} title={tr("保存（Ctrl+S）", "Save (Ctrl+S)")}>
           {tr("保存", "Save")}
         </button>
-        <button type="button" onClick={() => void runFile()} title={tr("保存して実行（F5）", "Save and run (F5)")}>
-          {tr("実行", "Run")}
-        </button>
-        <button type="button" onClick={runSection} title={tr("カーソルのあるセクションを実行（Ctrl+Enter）", "Run the section at the cursor (Ctrl+Enter)")}>
-          {tr("セクションを実行", "Run section")}
-        </button>
+        {!isSettings && (
+          <>
+            <button type="button" onClick={() => void runFile()} title={tr("保存して実行（F5）", "Save and run (F5)")}>
+              {tr("実行", "Run")}
+            </button>
+            <button type="button" onClick={runSection} title={tr("カーソルのあるセクションを実行（Ctrl+Enter）", "Run the section at the cursor (Ctrl+Enter)")}>
+              {tr("セクションを実行", "Run section")}
+            </button>
+          </>
+        )}
         <button
           type="button"
           className="ml-vim-toggle"
