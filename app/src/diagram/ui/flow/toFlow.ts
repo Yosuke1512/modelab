@@ -4,6 +4,8 @@ import type { Edge, Node } from "@xyflow/react";
 import type {
   BlockNode,
   BranchNode,
+  FromWorkspaceNode,
+  ToWorkspaceNode,
   Diagram,
   DiagramNode,
   InputNode,
@@ -27,7 +29,9 @@ export type OutputFlowNode = FlowNodeOf<OutputNode>;
 export type BlockFlowNode = FlowNodeOf<BlockNode>;
 export type SumFlowNode = FlowNodeOf<SumNode>;
 export type BranchFlowNode = FlowNodeOf<BranchNode>;
-export type FlowNode = InputFlowNode | OutputFlowNode | BlockFlowNode | SumFlowNode | BranchFlowNode;
+export type FromWorkspaceFlowNode = FlowNodeOf<FromWorkspaceNode>;
+export type ToWorkspaceFlowNode = FlowNodeOf<ToWorkspaceNode>;
+export type FlowNode = FromWorkspaceFlowNode | ToWorkspaceFlowNode | InputFlowNode | OutputFlowNode | BlockFlowNode | SumFlowNode | BranchFlowNode;
 
 // editable: 経路調整のつまみを出すか（信号線を 1 本だけ選んでいるとき）
 export type WireData = { points?: Point[]; label?: string; arrow: boolean; tone?: Tone; editable?: boolean };
@@ -37,7 +41,7 @@ export type WireFlowEdge = Edge<WireData, "wire">;
 export const branchOutHandle = (side: Side): string => `out:${side}`;
 export const portRefOf = (nodeId: string, handle: string | null | undefined): PortRef => ({
   nodeId,
-  port: (handle ?? "").split(":")[0],
+  port: handle?.startsWith("out:") ? "out" : (handle ?? ""),
 });
 
 export function toFlowNodes(diagram: Diagram): FlowNode[] {

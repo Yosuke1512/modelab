@@ -73,7 +73,7 @@ const KEYWORDS: &[&str] = &[
     "try", "catch", "global", "persistent", "parfor", "spmd", "classdef",
 ];
 
-fn is_keyword(word: &str) -> bool {
+pub(crate) fn is_keyword(word: &str) -> bool {
     word == "end" || KEYWORDS.contains(&word)
 }
 

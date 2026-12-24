@@ -422,6 +422,11 @@ impl Interp {
         self.frames[0].vars.get(name)
     }
 
+    /// 基本のワークスペースに変数を入れる（ブロック線図の To Workspace）
+    pub(crate) fn set_base_variable(&mut self, name: &str, value: Value) {
+        self.frames[0].vars.insert(name.to_string(), value);
+    }
+
     pub fn figure(&self, id: u32) -> Option<&Figure> {
         self.figures.get(id)
     }

@@ -33,6 +33,7 @@ pub(super) const TABLE: &[(&str, Builtin)] = &[
     ("c2d", c2d),
     ("d2c", d2c),
     ("diagtf", diagtf),
+    ("sim", sim),
 ];
 
 /// 伝達関数の引数（スカラーの数値は定数のゲイン）
@@ -402,6 +403,32 @@ fn d2c(_: &mut Interp, args: Vec<Value>, _: usize) -> Result<Vec<Value>> {
     one(discretize::d2c(&g, method(&args, 1, "d2c")?)?)
 }
 
+// 図のファイルを読む（拡張子を省くと .mld）
+fn load_diagram(interp: &Interp, file: &str) -> Result<(std::path::PathBuf, diagram::Diagram)> {
+    let mut path = super::files::resolve_path(interp, file);
+    if !path.exists() && path.extension().is_none() {
+        path = path.with_extension("mld");
+    }
+    let content = match std::fs::read_to_string(&path) {
+        Ok(c) => c,
+        Err(e) => bail!("図のファイル「{}」を読めません（{e}）。", "Cannot read the diagram file '{}' ({e}).", path.display()),
+    };
+    let diagram = diagram::parse(&content).map_err(|mut e| {
+        e.message = format!("{}: {}", path.display(), e.message);
+        e
+    })?;
+    Ok((path, diagram))
+}
+
+// sim(file): From Workspace の信号で図をシミュレーションし、To Workspace の変数に入れる
+fn sim(interp: &mut Interp, args: Vec<Value>, _: usize) -> Result<Vec<Value>> {
+    arity("sim", &args, 1, 1)?;
+    let file = text(&args[0], pick("sim の図のファイル", "the diagram file in sim"))?;
+    let (path, diagram) = load_diagram(interp, &file)?;
+    diagram::simulate(interp, &diagram, &diagram::Place::of_file(&path))?;
+    none()
+}
+
 // T = diagtf(file, 'R', 'Y')、diagtf(file, 'R', 'Y', 'symbolic')（記号の形を文字で）。ブロック線図の入力から出力への伝達関数
 fn diagtf(interp: &mut Interp, args: Vec<Value>, _: usize) -> Result<Vec<Value>> {
     arity("diagtf", &args, 3, 4)?;
@@ -416,18 +443,7 @@ fn diagtf(interp: &mut Interp, args: Vec<Value>, _: usize) -> Result<Vec<Value>>
             other => bail!("diagtf の 4 番目の引数「{other}」は使えません（'symbolic' か 'numeric'）。", "Unknown 4th argument '{other}' for diagtf (use 'symbolic' or 'numeric')."),
         },
     };
-    let mut path = super::files::resolve_path(interp, &file);
-    if !path.exists() && path.extension().is_none() {
-        path = path.with_extension("mld");
-    }
-    let content = match std::fs::read_to_string(&path) {
-        Ok(c) => c,
-        Err(e) => bail!("図のファイル「{}」を読めません（{e}）。", "Cannot read the diagram file '{}' ({e}).", path.display()),
-    };
-    let diagram = diagram::parse(&content).map_err(|mut e| {
-        e.message = format!("{}: {}", path.display(), e.message);
-        e
-    })?;
+    let (path, diagram) = load_diagram(interp, &file)?;
     let input_id = diagram::find_input(&diagram, &input)?;
     let target = diagram::find_output(&diagram, &output)?;
     let derivation = diagram::derive(&diagram, &input_id, &target);

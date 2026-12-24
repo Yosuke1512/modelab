@@ -1,6 +1,6 @@
 // 図全体の配線と、信号線ラベルの配置。
 
-import { portSide } from "../model/ports";
+import { portOffset, portSide } from "../model/ports";
 import { SIDES, type Diagram, type DiagramNode, type Point, type Side, type Wire } from "../model/types";
 import { fitWaypoints, sideToward } from "./manual";
 import { routeOrthogonal, type Rect, type Terminal } from "./route";
@@ -27,8 +27,9 @@ export function nodeRect(node: DiagramNode, size: Size, margin = 0): Rect {
   return { left: x - hw, right: x + hw, top: y - hh, bottom: y + hh };
 }
 
-function terminal(node: DiagramNode, size: Size, side: Side): Terminal {
-  const { x, y } = node.position;
+function terminal(node: DiagramNode, size: Size, side: Side, port: string): Terminal {
+  const { x } = node.position;
+  const y = node.position.y + portOffset(node, port);
   const n = NORMAL[side];
   const hw = size.width / 2;
   const hh = size.height / 2;
@@ -53,8 +54,8 @@ function manualRoute(
   const sourceSide = portSide(from, fromPort) ?? sideToward(from.position, waypoints[0]);
   const targetSide = portSide(to, toPort) ?? sideToward(to.position, waypoints[waypoints.length - 1]);
   return fitWaypoints(
-    { anchor: terminal(from, fromSize, sourceSide).anchor, side: sourceSide },
-    { anchor: terminal(to, toSize, targetSide).anchor, side: targetSide },
+    { anchor: terminal(from, fromSize, sourceSide, fromPort).anchor, side: sourceSide },
+    { anchor: terminal(to, toSize, targetSide, toPort).anchor, side: targetSide },
     waypoints,
   );
 }
@@ -71,7 +72,7 @@ export function routeDiagram(diagram: Diagram, sizes: Sizes): Map<string, Point[
   const terminals = (node: DiagramNode, size: Size, port: string, exclude?: Side) => {
     const side = portSide(node, port);
     const sides = side ? [side] : SIDES.filter((s) => s !== exclude);
-    return sides.map((s) => terminal(node, size, s));
+    return sides.map((s) => terminal(node, size, s, port));
   };
 
   // 引き出し点に入る線を先に引き、その線が入ってきた辺からは出る線を出さない（線が重ならないように）

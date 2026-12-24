@@ -1,7 +1,9 @@
 // ブロック線図 → 信号流れ線図 → メイソンの公式で、入力から出力への伝達関数を記号の形で求める（loop-canvas から移したもの）。
 //
-// 信号は「その信号を出しているノード」（入力端子・ブロック・加え合わせ点）の ID で表す。引き出し点は信号をそのまま通すだけなので、
+// 信号は「その信号を出しているノード」（入力端子・From Workspace・ブロック・加え合わせ点）の ID で表す。引き出し点は信号をそのまま通すだけなので、
 // さかのぼって元の信号を探す。
+// 多入力多出力のブロック（中身の図の端子が 1 つずつではないもの）は、出力のポートごとに信号を分け、入力 i から出力 j への枝に
+// G_{j,i} という記号を付ける（伝達関数の行列の j 行 i 列）。
 // メイソンの公式: T = Σ Pₖ Δₖ / Δ。Δ = 1 − ΣLᵢ + ΣLᵢLⱼ − …（互いに接しないループの組についての和）、Δₖ は前向き経路 Pₖ に接しない
 // ループだけで計算した Δ。
 
@@ -12,6 +14,7 @@ use serde::{Deserialize, Serialize};
 use super::model::{Diagram, Node, PortRef, Sign};
 use super::poly::Poly;
 use crate::lang::pick;
+use crate::tr;
 
 /// 図の上で強調表示する要素
 #[derive(Debug, Clone, PartialEq, Default, Serialize)]
@@ -62,6 +65,59 @@ struct Trace {
     cycle: bool,
 }
 
+/// 多入力多出力のブロックの、1 つの入力から 1 つの出力への伝達関数
+#[derive(Debug, Clone, PartialEq)]
+pub struct Entry {
+    // 導出に使う記号（G_{2,1}）と、ブロックの記号（G）
+    pub symbol: String,
+    pub block: String,
+    // 中身の図の端子の ID
+    pub input: String,
+    pub output: String,
+}
+
+// 記号に、行と列の添字を付ける（G → G_{2,1}、G_1 → G_{1;2,1}）
+fn entry_symbol(block: &str, row: usize, col: usize) -> String {
+    let index = format!("{row},{col}");
+    match block.split_once('_') {
+        None => format!("{block}_{{{index}}}"),
+        Some((base, sub)) => {
+            let inner = sub.strip_prefix('{').and_then(|s| s.strip_suffix('}')).unwrap_or(sub);
+            if inner.contains(['{', '}', '_', '(', '^']) { format!("{{{block}}}_{{{index}}}") } else { format!("{base}_{{{inner};{index}}}") }
+        }
+    }
+}
+
+/// 図の多入力多出力のブロックの、すべての入力と出力の組
+pub fn entries(diagram: &Diagram) -> Vec<Entry> {
+    let mut out: Vec<Entry> = Vec::new();
+    for node in &diagram.nodes {
+        let Node::Block { symbol: block, ports: Some(ports), .. } = node else { continue };
+        for (j, output) in ports.outputs.iter().enumerate() {
+            for (i, input) in ports.inputs.iter().enumerate() {
+                if out.iter().any(|e| e.block == *block && e.input == input.id && e.output == output.id) {
+                    continue;
+                }
+                let mut symbol = entry_symbol(block, j + 1, i + 1);
+                // ほかのブロックの記号と重なったら、別の記号にする
+                while out.iter().any(|e| e.symbol == symbol) || diagram.nodes.iter().any(|n| matches!(n, Node::Block { symbol: s, .. } if *s == symbol)) {
+                    symbol.push('\'');
+                }
+                out.push(Entry { symbol, block: block.clone(), input: input.id.clone(), output: output.id.clone() });
+            }
+        }
+    }
+    out
+}
+
+// ノードの出力のポートが出す信号の名前
+fn signal_of(node: &Node, port: &str) -> String {
+    match node {
+        Node::Block { id, ports: Some(_), .. } => format!("{id}\u{0}{port}"),
+        _ => node.id().to_string(),
+    }
+}
+
 struct Sfg<'a> {
     diagram: &'a Diagram,
     signals: Vec<String>,
@@ -81,7 +137,7 @@ impl<'a> Sfg<'a> {
             let Some(from) = self.diagram.node(&wire.from.node_id) else { return Trace { signal: None, elements, cycle: false } };
             elements.wires.push(wire.id.clone());
             if !matches!(from, Node::Branch { .. }) {
-                return Trace { signal: Some(from.id().to_string()), elements, cycle: false };
+                return Trace { signal: Some(signal_of(from, &wire.from.port)), elements, cycle: false };
             }
             if !visited.insert(from.id().to_string()) {
                 return Trace { signal: None, elements, cycle: true };
@@ -101,6 +157,8 @@ impl<'a> Sfg<'a> {
                 Node::Block { symbol, .. } => (pick("ブロック", "Block").into(), Some(symbol.clone())),
                 Node::Sum { .. } => (pick("加え合わせ点", "Summing point").into(), None),
                 Node::Branch { .. } => (pick("引き出し点", "Branch point").into(), None),
+                Node::FromWorkspace { variable, label, .. } => ("From Workspace".into(), Some(label.as_ref().unwrap_or(variable).clone())),
+                Node::ToWorkspace { variable, label, .. } => ("To Workspace".into(), Some(label.as_ref().unwrap_or(variable).clone())),
             }
         };
         let mut branch_cycle = false;
@@ -115,26 +173,39 @@ impl<'a> Sfg<'a> {
                 }
                 if !sfg.wire_into.contains_key(&port) {
                     let (subject, label) = describe(node);
+                    let message = match node {
+                        Node::Block { ports: Some(ports), .. } => {
+                            let name = ports.inputs.iter().find(|t| port.port == format!("in_{}", t.id)).map(|t| t.label.as_str()).unwrap_or_default();
+                            tr!("の入力 {name} が未接続です", "has an unconnected input {name}")
+                        }
+                        _ => pick("の入力が未接続です", "has an unconnected input").into(),
+                    };
                     let elements = Elements { nodes: vec![node.id().to_string()], wires: Vec::new() };
-                    issues.push(Issue { subject, label, message: pick("の入力が未接続です", "has an unconnected input").into(), elements });
+                    issues.push(Issue { subject, label, message, elements });
                 }
             }
         }
+        let entries = entries(diagram);
         let mut edges = Vec::new();
         for node in &diagram.nodes {
-            let mut add = |port: String, gain: Poly| {
+            let mut add = |port: String, to: String, gain: Poly| {
                 let t = sfg.trace(&PortRef { node_id: node.id().to_string(), port });
                 if let Some(signal) = t.signal {
                     let mut nodes = t.elements.nodes;
                     nodes.push(node.id().to_string());
-                    edges.push(Edge { from: signal, to: node.id().to_string(), gain, elements: Elements { nodes, wires: t.elements.wires } });
+                    edges.push(Edge { from: signal, to, gain, elements: Elements { nodes, wires: t.elements.wires } });
                 }
             };
             match node {
-                Node::Block { symbol, .. } => add("in".into(), Poly::symbol(symbol)),
+                Node::Block { symbol, ports: Some(_), .. } => {
+                    for e in entries.iter().filter(|e| e.block == *symbol) {
+                        add(format!("in_{}", e.input), signal_of(node, &format!("out_{}", e.output)), Poly::symbol(&e.symbol));
+                    }
+                }
+                Node::Block { symbol, .. } => add("in".into(), node.id().to_string(), Poly::symbol(symbol)),
                 Node::Sum { inputs, .. } => {
                     for (i, input) in inputs.iter().enumerate() {
-                        add(format!("in{i}"), Poly::constant(if input.sign == Sign::Plus { 1 } else { -1 }));
+                        add(format!("in{i}"), node.id().to_string(), Poly::constant(if input.sign == Sign::Plus { 1 } else { -1 }));
                     }
                 }
                 _ => {}
@@ -143,8 +214,11 @@ impl<'a> Sfg<'a> {
         sfg.signals = diagram
             .nodes
             .iter()
-            .filter(|n| matches!(n, Node::Input { .. } | Node::Block { .. } | Node::Sum { .. }))
-            .map(|n| n.id().to_string())
+            .flat_map(|n| match n {
+                Node::Block { ports: Some(ports), .. } => ports.outputs.iter().map(|t| signal_of(n, &format!("out_{}", t.id))).collect(),
+                Node::Input { .. } | Node::FromWorkspace { .. } | Node::Block { .. } | Node::Sum { .. } => vec![n.id().to_string()],
+                Node::Output { .. } | Node::ToWorkspace { .. } | Node::Branch { .. } => Vec::new(),
+            })
             .collect();
         sfg.edges = edges;
         sfg.issues = issues;
@@ -268,7 +342,7 @@ fn graph_determinant(loops: &[Chain], candidates: &[usize]) -> (Poly, Vec<Vec<us
     (Poly::add(&d.terms), d.combos)
 }
 
-/// 出力として選べる信号: 出力端子か、信号線
+/// 出力として選べる信号: 出力端子（To Workspace も）か、信号線
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "lowercase")]
 pub enum SignalRef {
@@ -334,7 +408,7 @@ fn resolve_target(sfg: &Sfg, target: &SignalRef) -> (Option<String>, Elements) {
                     let t = sfg.trace(&PortRef { node_id: id.clone(), port: "in".into() });
                     (t.signal, merge(&[&t.elements, &Elements { nodes: vec![id.clone()], wires: vec![wire.id.clone()] }]))
                 }
-                from => (from.map(|n| n.id().to_string()), Elements { nodes: Vec::new(), wires: vec![wire.id.clone()] }),
+                from => (from.map(|n| signal_of(n, &wire.from.port)), Elements { nodes: Vec::new(), wires: vec![wire.id.clone()] }),
             }
         }
     }
@@ -344,7 +418,7 @@ fn resolve_target(sfg: &Sfg, target: &SignalRef) -> (Option<String>, Elements) {
 pub fn derive(diagram: &Diagram, input_id: &str, target: &SignalRef) -> Derivation {
     let sfg = Sfg::build(diagram);
     let issues = sfg.issues.clone();
-    if !matches!(diagram.node(input_id), Some(Node::Input { .. })) {
+    if !matches!(diagram.node(input_id), Some(Node::Input { .. } | Node::FromWorkspace { .. })) {
         return Derivation { issues, error: Some(pick("入力端子が見つかりません", "No input terminal found").into()), result: None };
     }
     let (signal, target_elements) = resolve_target(&sfg, target);

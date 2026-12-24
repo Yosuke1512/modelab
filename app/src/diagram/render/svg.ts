@@ -10,6 +10,13 @@ export const MATH_FONT = '"Times New Roman", "Noto Serif", serif';
 // 数式の文字サイズ（px）
 export const MATH_SIZE = { terminal: 18, block: 20, label: 16 } as const;
 
+// 多入力多出力のブロックの、ポートの名前の文字サイズと、枠からの距離（.lc-block--ports の padding と合わせる）
+export const PORT_LABEL_SIZE = 12;
+export const PORT_LABEL_INSET = 8;
+
+// From Workspace・To Workspace の変数の名前（.lc-workspace-text と合わせる）
+export const WORKSPACE_TEXT_SIZE = 13;
+
 export const BRANCH_DOT_RADIUS = 4;
 
 // 図上の強調表示の色（path: 前向き経路・ループ、error: 図の問題箇所）

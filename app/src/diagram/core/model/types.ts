@@ -19,6 +19,9 @@ export const DEFAULT_PARAMETER_VALUE = 1;
 // position はノードの中心座標。
 export type InputNode = { id: string; kind: "input"; label: string; position: Point };
 export type OutputNode = { id: string; kind: "output"; label: string; position: Point };
+// ブロックのポート。id と label は、中身の図の端子のもの
+export type Terminal = { id: string; label: string };
+export type BlockPorts = { inputs: Terminal[]; outputs: Terminal[] };
 export type BlockNode = {
   id: string;
   kind: "block";
@@ -26,20 +29,28 @@ export type BlockNode = {
   expr?: string;
   // 中身を設計した子の図のファイル名（この図と同じフォルダ）。あれば expr は子の図の伝達関数から作る
   ref?: string;
+  // 中身の図の端子が 1 入力 1 出力でないときの、ポートの並び（blockPorts.ts が中身の図に合わせる）
+  ports?: BlockPorts;
   // true のとき、入力が右・出力が左になる（フィードバック経路用）
   flipped: boolean;
   position: Point;
 };
 export type SumNode = { id: string; kind: "sum"; inputs: SumInput[]; outputSide: Side; position: Point };
 export type BranchNode = { id: string; kind: "branch"; position: Point };
+// ワークスペースの [時刻 値] の行列を、信号として出す。variable は変数の名前か式（例: [t' u']）。
+// label は図での信号の名前（R(s) など）で、なければ変数の名前で呼ぶ
+export type FromWorkspaceNode = { id: string; kind: "fromWorkspace"; variable: string; label?: string; position: Point };
+// 信号を、ワークスペースの変数（[時刻 値] の行列）に入れる
+export type ToWorkspaceNode = { id: string; kind: "toWorkspace"; variable: string; label?: string; position: Point };
 
-export type DiagramNode = InputNode | OutputNode | BlockNode | SumNode | BranchNode;
+export type DiagramNode = InputNode | OutputNode | BlockNode | SumNode | BranchNode | FromWorkspaceNode | ToWorkspaceNode;
 export type NodeKind = DiagramNode["kind"];
 export type NodeOfKind<K extends NodeKind> = Extract<DiagramNode, { kind: K }>;
 
 export type SumInput = { side: Side; sign: "+" | "-" };
 
-// ポート名: input は "out"、output は "in"、block と branch は "in" / "out"、
+// ポート名: input と fromWorkspace は "out"、output と toWorkspace は "in"、block と branch は "in" / "out"
+// （ports を持つ block は "in_<端子の id>" / "out_<端子の id>"）、
 // sum は入力ごとに "in0", "in1", ... と出力の "out"。
 export type PortRef = { nodeId: string; port: string };
 

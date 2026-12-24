@@ -9,7 +9,7 @@ mod settings;
 use std::path::Path;
 use std::sync::{Arc, Mutex};
 
-use engine::{Engine, EvalReply, FigureChange, FigureStore, FigureView, NumericView, VariableSlice};
+use engine::{Engine, EvalReply, FigureChange, FigureStore, FigureView, NumericView, SimulationView, VariableSlice};
 use modelab_lang::diagram::{Derivation, Place, SignalRef};
 use modelab_lang::lang::{self, Lang};
 use modelab_lang::{Output, Tf, VarInfo, analysis, tr};
@@ -65,11 +65,20 @@ fn derive_diagram(diagram: String, input: String, target: SignalRef) -> Result<D
 /// dir は中身の図を探すフォルダ（file がなければ使う）
 #[tauri::command]
 async fn diagram_numeric(diagram: String, input: String, target: SignalRef, file: Option<String>, dir: String, engine: State<'_, Engine>) -> Result<NumericView, String> {
-    let place = match file {
-        Some(file) => Place::of_file(std::path::Path::new(&file)),
-        None => Place::in_dir(std::path::Path::new(&dir)),
-    };
-    engine.diagram_numeric(diagram, input, target, place).await
+    engine.diagram_numeric(diagram, input, target, place_of(file, &dir)).await
+}
+
+fn place_of(file: Option<String>, dir: &str) -> Place {
+    match file {
+        Some(file) => Place::of_file(Path::new(&file)),
+        None => Place::in_dir(Path::new(dir)),
+    }
+}
+
+/// 図をシミュレーションする（From Workspace の信号 → To Workspace の変数）。file と dir は diagram_numeric と同じ
+#[tauri::command]
+async fn simulate_diagram(diagram: String, file: Option<String>, dir: String, engine: State<'_, Engine>) -> Result<SimulationView, String> {
+    engine.simulate(diagram, place_of(file, &dir)).await
 }
 
 /// 応答パネルに渡す伝達関数（数値の形の係数）
@@ -274,6 +283,7 @@ pub fn run() {
             write_binary_file,
             derive_diagram,
             diagram_numeric,
+            simulate_diagram,
             tf_bode,
             tf_nyquist,
             tf_time,

@@ -220,6 +220,29 @@ export const IconBlock = () => (
   </Icon>
 );
 
+// ワークスペースの表から信号へ、信号からワークスペースの表へ
+export const IconFromWorkspace = () => (
+  <Icon>
+    <rect x="2" y="6" width="10" height="12" rx="1.5" />
+    <path d="M2 10h10M7 10v8" />
+    <path d="M12 14h9M18 11l3 3-3 3" />
+  </Icon>
+);
+
+export const IconToWorkspace = () => (
+  <Icon>
+    <rect x="12" y="6" width="10" height="12" rx="1.5" />
+    <path d="M12 10h10M17 10v8" />
+    <path d="M2 14h9M8 11l3 3-3 3" />
+  </Icon>
+);
+
+export const IconRun = () => (
+  <Icon>
+    <path d="M7 5v14l12-7z" fill="currentColor" />
+  </Icon>
+);
+
 export const IconSum = () => (
   <Icon>
     <circle cx="12" cy="12" r="7" />

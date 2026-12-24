@@ -39,6 +39,8 @@ type Props = {
   // ワークスペースが変わるたびに増える数と、黙って実行する文（伝達関数のパネルで使う）
   workspaceVersion: number;
   onEval: (code: string) => Promise<string | undefined>;
+  // 図をシミュレーションする。書き出した変数の名前を返す
+  onSimulate: (diagram: string, file: string | null, dir: string) => Promise<string[]>;
   // 図を保存した（ほかの図の中身の図かもしれないので、数値の形を求め直す合図にする）
   onSaved: () => void;
   // 図のファイルを文書のタブで開く（ブロックの中身の図）
@@ -48,7 +50,7 @@ type Props = {
   recovered?: string;
 };
 
-export function DiagramDocument({ source, cwd, active, visible, onDirtyChange, onFileChange, onParameters, workspaceVersion, onEval, onSaved, onOpenDiagram, recoveryKey, recovered }: Props) {
+export function DiagramDocument({ source, cwd, active, visible, onDirtyChange, onFileChange, onParameters, workspaceVersion, onEval, onSimulate, onSaved, onOpenDiagram, recoveryKey, recovered }: Props) {
   const [loaded, setLoaded] = useState<Loaded | undefined>(() => (source ? undefined : withRecovered(EMPTY_DIAGRAM, { name: DEFAULT_FILE_NAME, dir: cwd }, recovered)));
 
   useEffect(() => {
@@ -85,6 +87,7 @@ export function DiagramDocument({ source, cwd, active, visible, onDirtyChange, o
           onFileChange={onFileChange}
           workspaceVersion={workspaceVersion}
           onEval={onEval}
+          onSimulate={onSimulate}
           onSaved={onSaved}
           onOpenDiagram={onOpenDiagram}
         />

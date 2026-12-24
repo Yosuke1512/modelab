@@ -198,3 +198,13 @@
 - `plot` の図は、図のあるペイン、空のペイン、使っているペインの順に選んで出す
 - 分け方は、アプリを閉じると残らない（開いている文書と同じ）
 - テスト: `panes.test.ts`、`paneFocus.test.ts`、`tabDrag.test.ts`
+
+## From / To Workspace と、多入出力のサブシステム（v0.1.3 のあと）
+
+- 図の要素に From Workspace と To Workspace を足し、ツールバーの「シミュレーション」と `sim` で実行できるようにした（仕様書 11.7）。計算は `crates/modelab-lang/src/diagram/simulate.rs`。中身の図は 1 つの図に開いてから計算する
+- From Workspace と To Workspace は、伝達関数のパネルと `diagtf` の入力・出力にも選べる
+- 中身の図の端子を増やすと、外のブロックのポートも増える。ポートはブロックの `ports` に持ち、中身の図を保存したときと、外の図を開いたときに合わせる（`core/model/blockPorts.ts`）。元に戻すの対象にはしない。1 入力 1 出力のブロックは `ports` を持たず、前のファイルと同じ形のまま
+- メイソンの公式では、多入出力のブロックの出力のポートごとに信号を分ける（`derive.rs` の `entries`）
+- 前の版の modelab では、新しい要素や `ports` のある図は開けない
+- サンプル: `lesson10_simulation.m`、`tank_control.mld`、`tanks.mld`
+- テスト: `tests/diagram.rs`（`mimo_subsystems`、`simulation` ほか）、`blockPorts.test.ts`

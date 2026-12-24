@@ -1,8 +1,10 @@
 // 図の JSON 形式での保存・読込。
 
 import { portDirection } from "./ports";
-import { SIDES, type Diagram, type DiagramNode, type Wire } from "./types";
+import { SIDES, type Diagram, type DiagramNode, type Terminal, type Wire } from "./types";
 import { tr } from "../../../i18n";
+
+const terminalJson = (t: Terminal) => ({ id: t.id, label: t.label });
 
 // キーの順を固定して書く（git で差分を読めるように。仕様書 12 章）。省いてよい値（式のないブロックの expr など）は書かない
 function nodeJson(node: DiagramNode): Record<string, unknown> {
@@ -18,6 +20,7 @@ function nodeJson(node: DiagramNode): Record<string, unknown> {
         symbol: node.symbol,
         ...(node.expr !== undefined ? { expr: node.expr } : {}),
         ...(node.ref !== undefined ? { ref: node.ref } : {}),
+        ...(node.ports ? { ports: { inputs: node.ports.inputs.map(terminalJson), outputs: node.ports.outputs.map(terminalJson) } } : {}),
         flipped: node.flipped,
         position,
       };
@@ -25,6 +28,9 @@ function nodeJson(node: DiagramNode): Record<string, unknown> {
       return { id: node.id, kind: node.kind, inputs: node.inputs.map((i) => ({ side: i.side, sign: i.sign })), outputSide: node.outputSide, position };
     case "branch":
       return { id: node.id, kind: node.kind, position };
+    case "fromWorkspace":
+    case "toWorkspace":
+      return { id: node.id, kind: node.kind, variable: node.variable, ...(node.label ? { label: node.label } : {}), position };
   }
 }
 
@@ -56,6 +62,7 @@ const isObj = (v: unknown): v is Obj => typeof v === "object" && v !== null && !
 const isPoint = (v: unknown) => isObj(v) && typeof v.x === "number" && typeof v.y === "number";
 const isSide = (v: unknown) => SIDES.includes(v as never);
 const isOptionalString = (v: unknown) => v === undefined || typeof v === "string";
+const isTerminals = (v: unknown) => Array.isArray(v) && v.every((t) => isObj(t) && typeof t.id === "string" && typeof t.label === "string");
 const isPortRef = (v: unknown) => isObj(v) && typeof v.nodeId === "string" && typeof v.port === "string";
 
 function fail(where: string): never {
@@ -74,7 +81,8 @@ function checkNode(v: unknown, where: string): DiagramNode {
         typeof v.symbol !== "string" ||
         typeof v.flipped !== "boolean" ||
         !isOptionalString(v.expr) ||
-        !isOptionalString(v.ref)
+        !isOptionalString(v.ref) ||
+        !(v.ports === undefined || (isObj(v.ports) && isTerminals(v.ports.inputs) && isTerminals(v.ports.outputs)))
       )
         fail(where);
       break;
@@ -87,6 +95,10 @@ function checkNode(v: unknown, where: string): DiagramNode {
         fail(where);
       break;
     case "branch":
+      break;
+    case "fromWorkspace":
+    case "toWorkspace":
+      if (typeof v.variable !== "string" || !isOptionalString(v.label)) fail(where);
       break;
     default:
       fail(where);

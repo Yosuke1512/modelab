@@ -2,8 +2,9 @@
 
 import type { Diagram, Point, Side } from "../core/model/types";
 import { labelPosition, type Sizes } from "../core/routing/layout";
+import { portLabel, portOffset, portSide, portsOf } from "../core/model/ports";
 import { labelToTex } from "../core/tex/label";
-import { renderTex, type MathSvg } from "../render/math";
+import { escapeXml, renderTex, type MathSvg } from "../render/math";
 import {
   ARROW_MARKER,
   ARROW_MARKER_ID,
@@ -12,6 +13,9 @@ import {
   MATH_FONT,
   MATH_SIZE,
   PAPER,
+  PORT_LABEL_INSET,
+  PORT_LABEL_SIZE,
+  WORKSPACE_TEXT_SIZE,
   STROKE_WIDTH,
   pathData,
   round,
@@ -103,7 +107,36 @@ export function diagramToSvg(
             `fill="${PAPER}" stroke="${INK}" stroke-width="${STROKE_WIDTH}"/>`,
         );
         const math = renderTex(labelToTex(node.symbol), MATH_SIZE.block);
-        parts.push(placeMath(math, x - math.width / 2, y - math.height / 2));
+        // 記号は、画面と同じく左右のポートの名前の間の中央に置く
+        const width = { left: 0, right: 0 };
+        for (const port of node.ports ? portsOf(node) : []) {
+          const terminal = [...node.ports!.inputs, ...node.ports!.outputs].find((t) => port.id === `${port.direction}_${t.id}`)!;
+          const label = renderTex(labelToTex(portLabel(terminal.label)), PORT_LABEL_SIZE);
+          const side = portSide(node, port.id) === "left" ? "left" : "right";
+          width[side] = Math.max(width[side], label.width);
+          const labelX = side === "left" ? x - w / 2 + PORT_LABEL_INSET : x + w / 2 - PORT_LABEL_INSET - label.width;
+          parts.push(placeMath(label, labelX, y + portOffset(node, port.id) - label.height / 2));
+        }
+        parts.push(placeMath(math, x + (width.left - width.right) / 2 - math.width / 2, y - math.height / 2));
+        break;
+      }
+      case "fromWorkspace":
+      case "toWorkspace": {
+        const inset = STROKE_WIDTH / 2;
+        parts.push(
+          `<rect x="${round(x - w / 2 + inset)}" y="${round(y - h / 2 + inset)}" ` +
+            `width="${round(w - STROKE_WIDTH)}" height="${round(h - STROKE_WIDTH)}" rx="${round((h - STROKE_WIDTH) / 2)}" ` +
+            `fill="${PAPER}" stroke="${INK}" stroke-width="${STROKE_WIDTH}"/>`,
+        );
+        if (node.label) {
+          const math = renderTex(labelToTex(node.label), MATH_SIZE.label);
+          parts.push(placeMath(math, x - math.width / 2, y - math.height / 2));
+        } else {
+          parts.push(
+            `<text x="${round(x)}" y="${round(y + WORKSPACE_TEXT_SIZE * 0.35)}" font-size="${WORKSPACE_TEXT_SIZE}" font-family="monospace" ` +
+              `text-anchor="middle" fill="${INK}">${escapeXml(node.variable)}</text>`,
+          );
+        }
         break;
       }
       case "sum":

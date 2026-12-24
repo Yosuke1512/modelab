@@ -1487,7 +1487,15 @@ CSV に書く
   T = diagtf('図.mld', 'R', 'Y')                 ブロックの式をワークスペースの変数で評価した数値の形
   s = diagtf('図.mld', 'R', 'Y', 'symbolic')     ブロックの記号のままの形（メイソンの公式）
   入力と出力は端子のラベル（'R(s)' でも 'R' でも）。出力はラベル付きの信号線でもよい
-関連: open, tf
+関連: open, tf, sim
+
+## sim
+ブロック線図（.mld）のシミュレーション
+  sim('図.mld')    From Workspace の信号を入れたときの応答を、To Workspace の変数に入れる
+  From Workspace の変数は [時刻 値] の 2 列の行列（例: t = 0:0.01:10; r = [t' sin(t)']）
+  To Workspace の変数も [時刻 値] の行列になる（例: plot(y(:,1), y(:,2))）
+  はじめは静止しているとし、入力端子の信号は 0 とする
+関連: diagtf, lsim
 
 # ヘルプ
 

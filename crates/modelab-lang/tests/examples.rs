@@ -127,7 +127,7 @@ fn lesson_samples() {
         names.sort();
         names
     };
-    assert_eq!(lessons.len(), 9);
+    assert_eq!(lessons.len(), 10);
     let mut outputs = std::collections::HashMap::new();
     for name in &lessons {
         let mut interp = Interp::new();
@@ -149,4 +149,5 @@ fn lesson_samples() {
     has("lesson08_pid", "定常値: P 0.500、PI 1.000、PID 1.000");
     has("lesson08_pid", "外乱の定常の影響: P 0.500、PID 0.000");
     has("lesson09_discrete", "Ts = 2.0 s: 閉ループは不安定");
+    has("lesson10_simulation", "20 秒後の水位: 1.001 と 0.500");
 }

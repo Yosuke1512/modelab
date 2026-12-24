@@ -3,7 +3,7 @@
 
 import { useEffect, useState, type ComponentType } from "react";
 import type { NodeKind } from "../../core/model/types";
-import { IconBlock, IconBranch, IconImage, IconInput, IconOutput, IconRedo, IconSave, IconSaveAs, IconSum, IconUndo } from "../icons";
+import { IconBlock, IconBranch, IconFromWorkspace, IconImage, IconInput, IconOutput, IconRedo, IconRun, IconToWorkspace, IconSave, IconSaveAs, IconSum, IconUndo } from "../icons";
 import { Menu } from "./Menu";
 import { tr, useLang } from "../../../i18n";
 
@@ -14,6 +14,8 @@ const palette = (): { kind: NodeKind; add: string; icon: ComponentType }[] => [
   { kind: "block", add: tr("ブロックを追加", "Add block"), icon: IconBlock },
   { kind: "sum", add: tr("加え合わせ点を追加", "Add summing point"), icon: IconSum },
   { kind: "branch", add: tr("引き出し点を追加", "Add branch point"), icon: IconBranch },
+  { kind: "fromWorkspace", add: tr("From Workspace を追加（変数を信号にする）", "Add From Workspace (a variable as a signal)"), icon: IconFromWorkspace },
+  { kind: "toWorkspace", add: tr("To Workspace を追加（信号を変数に入れる）", "Add To Workspace (a signal into a variable)"), icon: IconToWorkspace },
 ];
 
 type Props = {
@@ -26,6 +28,9 @@ type Props = {
   onAdd: (kind: NodeKind) => void;
   onSave: () => void;
   onSaveAs: () => void;
+  // シミュレーションを実行する（できないときは undefined）。simulated は、最後に書き出した変数の名前
+  onSimulate?: () => void;
+  simulated?: string[];
   onExport: (format: "svg" | "png") => void;
   // 図のサンプル時間（なければ連続時間の図）と、その変更
   ts?: number;
@@ -86,7 +91,7 @@ function TimeDomain({ ts, onChange }: { ts?: number; onChange: (ts: number | und
   );
 }
 
-export function Toolbar({ canUndo, canRedo, linked = false, onUndo, onRedo, onAdd, onSave, onSaveAs, onExport, ts, onChangeTs }: Props) {
+export function Toolbar({ canUndo, canRedo, linked = false, onUndo, onRedo, onAdd, onSave, onSaveAs, onSimulate, simulated, onExport, ts, onChangeTs }: Props) {
   useLang();
   const linkedHint = tr("中身の図のタブでは使えません", "Not available in the tab of an inner diagram");
   return (
@@ -121,6 +126,24 @@ export function Toolbar({ canUndo, canRedo, linked = false, onUndo, onRedo, onAd
       </div>
 
       {onChangeTs && <TimeDomain ts={ts} onChange={onChangeTs} />}
+
+      {onSimulate && (
+        <div className="lc-toolbar-group" role="group" aria-label={tr("シミュレーション", "Simulation")}>
+          <button
+            type="button"
+            onClick={onSimulate}
+            title={tr("From Workspace の信号を入れたときの応答を計算し、To Workspace の変数に入れる", "Compute the response to the From Workspace signals and put it into the To Workspace variables")}
+          >
+            <IconRun />
+            {tr("シミュレーション", "Simulate")}
+          </button>
+          {simulated && (
+            <span className="lc-toolbar-label" role="status">
+              {tr(`→ ${simulated.join("、")}`, `→ ${simulated.join(", ")}`)}
+            </span>
+          )}
+        </div>
+      )}
 
       <div className="lc-toolbar-group lc-toolbar-end" role="group" aria-label={tr("画像の書き出し", "Export image")}>
         <Menu

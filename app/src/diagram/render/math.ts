@@ -53,7 +53,7 @@ function convert(tex: string, fontSize: number): MathSvg {
   }
 }
 
-const escapeXml = (text: string) =>
+export const escapeXml = (text: string) =>
   text.replace(/[<>&"]/g, (c) => ({ "<": "&lt;", ">": "&gt;", "&": "&amp;", '"': "&quot;" })[c]!);
 
 // MathJax で変換できなかったときは、文字列をそのまま表示する

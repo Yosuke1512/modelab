@@ -12,6 +12,7 @@ import {
   updateSumInput,
   updateWire,
 } from "../../core/model/edit";
+import { syncBlockPorts } from "../../core/model/blockPorts";
 import {
   SIDES,
   type BlockNode,
@@ -36,6 +37,8 @@ const kindName = (kind: NodeKind): string =>
     block: tr("伝達関数ブロック", "Transfer function block"),
     sum: tr("加え合わせ点", "Summing point"),
     branch: tr("引き出し点", "Branch point"),
+    fromWorkspace: "From Workspace",
+    toWorkspace: "To Workspace",
   })[kind];
 
 const sideName = (side: Side): string => ({ left: tr("左", "Left"), right: tr("右", "Right"), top: tr("上", "Top"), bottom: tr("下", "Bottom") })[side];
@@ -253,15 +256,15 @@ function SubsystemField({
             "中身の図のファイルは消しません。ブロックは式（あれば）か、記号と同じ名前の変数を使うようになります",
             "The inner diagram file is kept. The block will use its expression (if any) or the variable named after its symbol",
           )}
-          onClick={() => actions.apply((d) => updateNode(d, node.id, "block", { ref: undefined }))}
+          onClick={() => actions.apply((d) => syncBlockPorts(updateNode(d, node.id, "block", { ref: undefined }), node.id))}
         >
           {tr("結び付けを外す", "Unlink")}
         </button>
       </div>
       <p className="lc-hint">
         {tr(
-          `${node.ref} の入力から出力への伝達関数を、このブロックの値にします（中身の図を保存すると反映します）`,
-          `The transfer function from the input to the output of ${node.ref} is the value of this block (updated when the inner diagram is saved)`,
+          `${node.ref} の入力から出力への伝達関数を、このブロックの値にします。中身の図に入力端子・出力端子を足すと、ブロックのポートも増えます（上から順に並びます。中身の図を保存すると反映します）`,
+          `The transfer functions from the inputs to the outputs of ${node.ref} are the values of this block. Adding input or output terminals to the inner diagram adds ports to the block, in order from the top (updated when the inner diagram is saved)`,
         )}
       </p>
     </div>
@@ -314,6 +317,47 @@ function NodeEditor({
       );
     case "sum":
       return <SumEditor node={node} actions={actions} />;
+    case "fromWorkspace":
+      return (
+        <>
+          <TextField
+            label={tr("変数（か式）", "Variable (or expression)")}
+            value={node.variable}
+            placeholder={tr("例: r、[t' u']", "e.g. r, [t' u']")}
+            onCommit={(variable) => variable && actions.apply((d) => updateNode(d, node.id, node.kind, { variable }))}
+          />
+          <TextField
+            label={tr("ラベル（省略できる）", "Label (optional)")}
+            value={node.label ?? ""}
+            placeholder={tr("例: R(s)", "e.g. R(s)")}
+            onCommit={(label) => actions.apply((d) => updateNode(d, node.id, node.kind, { label: label || undefined }))}
+          />
+          <p className="lc-hint">
+            {tr(
+              "1 列目が時刻、2 列目が値の行列を、信号として出します（例: t = 0:0.01:10; r = [t' sin(t)']）。サンプルの間は直線でつなぎます",
+              "Outputs a matrix with times in column 1 and values in column 2 as a signal (e.g. t = 0:0.01:10; r = [t' sin(t)']). Samples are joined by straight lines",
+            )}
+          </p>
+        </>
+      );
+    case "toWorkspace":
+      return (
+        <>
+          <TextField label={tr("変数", "Variable")} value={node.variable} placeholder={tr("例: y", "e.g. y")} onCommit={(variable) => variable && actions.apply((d) => updateNode(d, node.id, node.kind, { variable }))} />
+          <TextField
+            label={tr("ラベル（省略できる）", "Label (optional)")}
+            value={node.label ?? ""}
+            placeholder={tr("例: Y(s)", "e.g. Y(s)")}
+            onCommit={(label) => actions.apply((d) => updateNode(d, node.id, node.kind, { label: label || undefined }))}
+          />
+          <p className="lc-hint">
+            {tr(
+              "ツールバーの「シミュレーション」を押すと、この信号を [時刻 値] の行列としてワークスペースに入れます（例: plot(y(:,1), y(:,2))）",
+              "Press Simulate in the toolbar to put this signal into the workspace as a [time value] matrix (e.g. plot(y(:,1), y(:,2)))",
+            )}
+          </p>
+        </>
+      );
     case "branch":
       return <p className="lc-hint">{tr("設定項目はありません", "No properties")}</p>;
   }

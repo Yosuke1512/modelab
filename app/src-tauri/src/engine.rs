@@ -115,7 +115,15 @@ enum Job {
     SetCwd { path: String, reply: oneshot::Sender<Result<String, String>> },
     Cwd { reply: oneshot::Sender<String> },
     CloseFigure { id: u32 },
+    Simulate { diagram: String, place: Place, reply: oneshot::Sender<Result<SimulationView, String>> },
     DiagramNumeric { diagram: String, input: String, target: SignalRef, place: Place, reply: oneshot::Sender<NumericView> },
+}
+
+/// 図のシミュレーションの結果: To Workspace で入れた変数の名前と、新しいワークスペース
+#[derive(Debug, Clone, Serialize)]
+pub struct SimulationView {
+    pub written: Vec<String>,
+    pub variables: Vec<VarInfo>,
 }
 
 /// 図の伝達関数の数値の形（伝達関数のパネルに出す）。求められなければ、ブロックごとの理由か、ほかの理由
@@ -198,6 +206,11 @@ impl Engine {
         self.request(|reply| Job::DiagramNumeric { diagram, input, target, place, reply }).await
     }
 
+    /// 図（JSON）をシミュレーションして、To Workspace の変数をワークスペースに入れる
+    pub async fn simulate(&self, diagram: String, place: Place) -> Result<SimulationView, String> {
+        self.request(|reply| Job::Simulate { diagram, place, reply }).await?
+    }
+
     pub fn figure_store(&self) -> Arc<FigureStore> {
         self.figures.clone()
     }
@@ -252,6 +265,13 @@ fn run_job(interp: &mut Interp, job: Job) {
         }
         Job::Variables { reply } => {
             let _ = reply.send(interp.variables());
+        }
+        Job::Simulate { diagram, place, reply } => {
+            let result = diagram::parse(&diagram)
+                .and_then(|parsed| diagram::simulate(interp, &parsed, &place))
+                .map(|written| SimulationView { written, variables: interp.variables() })
+                .map_err(|e| e.message.clone());
+            let _ = reply.send(result);
         }
         Job::DiagramNumeric { diagram, input, target, place, reply } => {
             let _ = reply.send(diagram_numeric(interp, &diagram, &input, &target, &place));

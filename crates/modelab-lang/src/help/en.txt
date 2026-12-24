@@ -1488,7 +1488,15 @@ Transfer function of a block diagram (.mld)
   T = diagtf('diagram.mld', 'R', 'Y')                 numeric form, with block expressions evaluated using workspace variables
   s = diagtf('diagram.mld', 'R', 'Y', 'symbolic')     symbolic form in the block symbols (Mason's gain formula)
   The input and output are terminal labels ('R(s)' or 'R'). The output may also be a labeled signal
-See also: open, tf
+See also: open, tf, sim
+
+## sim
+Simulate a block diagram (.mld)
+  sim('diagram.mld')    puts the response to the From Workspace signals into the To Workspace variables
+  A From Workspace variable is a two-column matrix [time value] (e.g. t = 0:0.01:10; r = [t' sin(t)'])
+  A To Workspace variable is also a [time value] matrix (e.g. plot(y(:,1), y(:,2)))
+  The system starts at rest, and signals of input terminals are taken as 0
+See also: diagtf, lsim
 
 # Help
 

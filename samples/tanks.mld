@@ -1,0 +1,31 @@
+{
+  "version": 2,
+  "nodes": [
+    { "id": "u1", "kind": "input", "label": "Q_1(s)", "position": { "x": 0, "y": 0 } },
+    { "id": "u2", "kind": "input", "label": "Q_2(s)", "position": { "x": 0, "y": 200 } },
+    { "id": "s1", "kind": "sum", "inputs": [{ "side": "left", "sign": "+" }, { "side": "bottom", "sign": "+" }], "outputSide": "right", "position": { "x": 100, "y": 0 } },
+    { "id": "s2", "kind": "sum", "inputs": [{ "side": "left", "sign": "+" }, { "side": "top", "sign": "+" }], "outputSide": "right", "position": { "x": 100, "y": 200 } },
+    { "id": "g1", "kind": "block", "symbol": "T_1", "expr": "1/(A1*s + 1 + c)", "flipped": false, "position": { "x": 220, "y": 0 } },
+    { "id": "g2", "kind": "block", "symbol": "T_2", "expr": "1/(A2*s + 1 + c)", "flipped": false, "position": { "x": 220, "y": 200 } },
+    { "id": "b1", "kind": "branch", "position": { "x": 340, "y": 0 } },
+    { "id": "b2", "kind": "branch", "position": { "x": 340, "y": 200 } },
+    { "id": "c1", "kind": "block", "symbol": "K_1", "expr": "c", "flipped": true, "position": { "x": 220, "y": 70 } },
+    { "id": "c2", "kind": "block", "symbol": "K_2", "expr": "c", "flipped": true, "position": { "x": 220, "y": 130 } },
+    { "id": "h1", "kind": "output", "label": "H_1(s)", "position": { "x": 440, "y": 0 } },
+    { "id": "h2", "kind": "output", "label": "H_2(s)", "position": { "x": 440, "y": 200 } }
+  ],
+  "wires": [
+    { "id": "w1", "from": { "nodeId": "u1", "port": "out" }, "to": { "nodeId": "s1", "port": "in0" } },
+    { "id": "w2", "from": { "nodeId": "u2", "port": "out" }, "to": { "nodeId": "s2", "port": "in0" } },
+    { "id": "w3", "from": { "nodeId": "s1", "port": "out" }, "to": { "nodeId": "g1", "port": "in" } },
+    { "id": "w4", "from": { "nodeId": "s2", "port": "out" }, "to": { "nodeId": "g2", "port": "in" } },
+    { "id": "w5", "from": { "nodeId": "g1", "port": "out" }, "to": { "nodeId": "b1", "port": "in" } },
+    { "id": "w6", "from": { "nodeId": "g2", "port": "out" }, "to": { "nodeId": "b2", "port": "in" } },
+    { "id": "w7", "from": { "nodeId": "b1", "port": "out" }, "to": { "nodeId": "h1", "port": "in" } },
+    { "id": "w8", "from": { "nodeId": "b2", "port": "out" }, "to": { "nodeId": "h2", "port": "in" } },
+    { "id": "w9", "from": { "nodeId": "b1", "port": "out" }, "to": { "nodeId": "c2", "port": "in" } },
+    { "id": "w10", "from": { "nodeId": "b2", "port": "out" }, "to": { "nodeId": "c1", "port": "in" } },
+    { "id": "w11", "from": { "nodeId": "c1", "port": "out" }, "to": { "nodeId": "s1", "port": "in1" } },
+    { "id": "w12", "from": { "nodeId": "c2", "port": "out" }, "to": { "nodeId": "s2", "port": "in1" } }
+  ]
+}

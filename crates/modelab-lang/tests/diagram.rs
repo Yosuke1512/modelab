@@ -3,7 +3,7 @@
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use modelab_lang::diagram::{self, Diagram, Node, Point, PortRef, Side, Sign, SignalRef, SumInput, Wire};
+use modelab_lang::diagram::{self, BlockPorts, Diagram, Node, Point, PortRef, Side, Sign, SignalRef, SumInput, Terminal, Wire};
 use modelab_lang::{Interp, Output};
 
 // ==== 図を短く書くための部品（位置は使わないので原点に置く） ====
@@ -19,7 +19,7 @@ fn output(id: &str, label: &str) -> Node {
 }
 
 fn block(id: &str, symbol: &str) -> Node {
-    Node::Block { id: id.into(), symbol: symbol.into(), expr: None, reference: None, flipped: false, position: AT }
+    Node::Block { id: id.into(), symbol: symbol.into(), expr: None, reference: None, ports: None, flipped: false, position: AT }
 }
 
 fn branch(id: &str) -> Node {
@@ -207,7 +207,7 @@ fn reads_files() {
     assert!(diagram::parse("not json").unwrap_err().message.contains("読み込めません"));
     // 書き出して読み戻せる（ブロックの ref はキー "ref"）
     let mut d = sample();
-    d.nodes.push(Node::Block { id: "k".into(), symbol: "K".into(), expr: Some("2".into()), reference: Some("child.mld".into()), flipped: true, position: AT });
+    d.nodes.push(Node::Block { id: "k".into(), symbol: "K".into(), expr: Some("2".into()), reference: Some("child.mld".into()), ports: None, flipped: true, position: AT });
     let text = serde_json::to_string(&d).unwrap();
     assert!(text.contains(r#""ref":"child.mld""#) && text.contains(r#""outputSide":"right""#) && !text.contains("\"ts\""));
     assert_eq!(diagram::parse(&text).unwrap(), d);
@@ -398,7 +398,7 @@ fn subsystems() {
     run(&mut interp, "clear K");
     assert!(error(&mut interp, "diagtf('loop.mld', 'R', 'Y')").contains("ブロック「G」: 中身の図 plant.mld のブロック「P」: 変数または関数「K」が定義されていません"));
     std::fs::write(dir.join("plant.mld"), serde_json::to_string(&diagram_of(vec![input("u", "U"), input("v", "V"), output("y", "Y")], &[])).unwrap()).unwrap();
-    assert!(error(&mut interp, "diagtf('loop.mld', 'R', 'Y')").contains("入力端子と出力端子を 1 つずつ"));
+    assert!(error(&mut interp, "diagtf('loop.mld', 'R', 'Y')").contains("ブロックのポートが合いません"));
     std::fs::remove_file(dir.join("plant.mld")).unwrap();
     assert!(error(&mut interp, "diagtf('loop.mld', 'R', 'Y')").contains("中身の図 plant.mld を読めません"));
     // 連続・離散が違う中身の図
@@ -416,6 +416,147 @@ fn subsystems() {
     cyclic.nodes[1] = with_ref(block("p", "P"), "loop.mld");
     std::fs::write(dir.join("inner.mld"), serde_json::to_string(&cyclic).unwrap()).unwrap();
     assert!(error(&mut interp, "diagtf('loop.mld', 'R', 'Y')").contains("循環"));
+}
+
+fn mimo(id: &str, symbol: &str, file: &str, inputs: &[&str], outputs: &[&str]) -> Node {
+    let terminals = |names: &[&str]| names.iter().map(|n| Terminal { id: n.to_string(), label: n.to_uppercase() }).collect();
+    let mut node = with_ref(block(id, symbol), file);
+    if let Node::Block { ports, .. } = &mut node {
+        *ports = Some(BlockPorts { inputs: terminals(inputs), outputs: terminals(outputs) });
+    }
+    node
+}
+
+fn from_ws(id: &str, variable: &str) -> Node {
+    Node::FromWorkspace { id: id.into(), variable: variable.into(), label: None, position: AT }
+}
+
+fn to_ws(id: &str, variable: &str) -> Node {
+    Node::ToWorkspace { id: id.into(), variable: variable.into(), label: None, position: AT }
+}
+
+// 2 入力 2 出力の中身の図: y1 = A u1 + B u2、y2 = C u1
+fn plant22() -> Diagram {
+    diagram_of(
+        vec![
+            input("u1", "U_1(s)"),
+            input("u2", "U_2(s)"),
+            branch("b"),
+            with_expr(block("a", "A"), "1/(s+1)"),
+            with_expr(block("bb", "B"), "2/(s+2)"),
+            with_expr(block("c", "C"), "3/(s+3)"),
+            sum("s", "++"),
+            output("y1", "Y_1(s)"),
+            output("y2", "Y_2(s)"),
+        ],
+        &["u1>b", "b>a", "b>c", "u2>bb", "a>s.in0", "bb>s.in1", "s>y1", "c>y2"],
+    )
+}
+
+#[test]
+fn mimo_subsystems() {
+    // y1 を u2 に K を通して戻す: T1 = A/(1 - B K)、T2 = C
+    let parent = diagram_of(
+        vec![input("r", "R"), mimo("g", "G", "plant.mld", &["u1", "u2"], &["y1", "y2"]), branch("b"), with_expr(block("k", "K"), "-1"), output("z1", "Z1"), output("z2", "Z2")],
+        &["r>g.in_u1", "g.out_y1>b", "b>z1", "b>k", "k>g.in_u2", "g.out_y2>z2"],
+    );
+    let mut interp = with_diagram("loop.mld", &parent);
+    let dir = interp_dir(&interp);
+    std::fs::write(dir.join("plant.mld"), serde_json::to_string(&plant22()).unwrap()).unwrap();
+    holds(&mut interp, "strcmp(diagtf('loop.mld', 'R', 'Z1', 'symbolic'), 'G_{1,1}/(1 - G_{1,2}*K)')");
+    holds(&mut interp, "s = tf('s'); T = diagtf('loop.mld', 'R', 'Z1'); E = minreal(feedback(1, 2/(s+2)) / (s+1)); max(abs(T.num - E.num)) < 1e-9 && max(abs(T.den - E.den)) < 1e-9");
+    // 中身の図で u2 から y2 への経路はない（0）
+    holds(&mut interp, "T = diagtf('loop.mld', 'R', 'Z2'); max(abs(T.num - 3)) < 1e-9 && max(abs(T.den - [1 3])) < 1e-9");
+    // 端子が変わった中身の図
+    std::fs::write(dir.join("plant.mld"), serde_json::to_string(&subsystem_diagram("1")).unwrap()).unwrap();
+    let message = error(&mut interp, "diagtf('loop.mld', 'R', 'Z1')");
+    assert!(message.contains("ブロック「G」: 中身の図 plant.mld の端子と"), "{message}");
+    // 添字のある記号と、つながっていないポート
+    let d = diagram_of(vec![input("r", "R"), mimo("g", "G_1", "plant.mld", &["u1", "u2"], &["y1"]), output("y", "Y")], &["r>g.in_u1", "g.out_y1>y"]);
+    let derivation = diagram::derive(&d, "r", &to_output("y"));
+    assert_eq!(diagram::fraction_text(&derivation.result.as_ref().unwrap().numerator, &derivation.result.as_ref().unwrap().denominator), "G_{1;1,1}");
+    assert_eq!(derivation.issues.iter().map(|i| i.message.as_str()).collect::<Vec<_>>(), ["の入力 U2 が未接続です"]);
+    // JSON の読み書きで変わらない
+    assert_eq!(diagram::parse(&serde_json::to_string(&parent).unwrap()).unwrap(), parent);
+}
+
+#[test]
+fn simulation() {
+    // r → 誤差 → 1/(s+1) → y（負帰還）と、外乱 d を出力に足す
+    let nodes = vec![from_ws("r", "r"), from_ws("d", "[t' 0.5*t']"), sum("e", "+-"), with_expr(block("g", "G"), "K/(s+1)"), sum("a", "++"), branch("b"), to_ws("y", "y"), branch("eb"), to_ws("ev", "err")];
+    let wires = ["r>e.in0", "e>eb", "eb>g", "eb>ev", "g>a.in0", "d>a.in1", "a>b", "b>y", "b>e.in1"];
+    let mut interp = with_diagram("loop.mld", &diagram_of(nodes, &wires));
+    run(&mut interp, "K = 2; t = 0:0.01:5; r = [t' ones(size(t))'];");
+    run(&mut interp, "sim('loop.mld')");
+    holds(&mut interp, "s = tf('s'); G = 2/(s+1); e1 = lsim(feedback(G,1), ones(size(t)), t) + lsim(feedback(1,G), 0.5*t, t); isequal(size(y), [501 2]) && max(abs(y(:,1) - t')) < 1e-12 && max(abs(y(:,2) - e1)) < 1e-9");
+    holds(&mut interp, "max(abs(err(:,2) - (1 - y(:,2)))) < 1e-9");
+    // 時刻の違う信号は、合わせた時刻で計算し、短い方は最後の値のまま
+    run(&mut interp, "r = [0 1; 2 1]; sim('loop')");
+    holds(&mut interp, "abs(y(end,1) - 5) < 1e-12 && max(abs(y(:,2) - e1)) < 1e-9");
+    // 図の中の伝達関数も、From・To の変数の名前で求められる
+    holds(&mut interp, "T = diagtf('loop.mld', 'r', 'y'); max(abs(T.den - [1 3])) < 1e-9");
+    // エラーのときは、変数を変えない
+    run(&mut interp, "y = 7;");
+    run(&mut interp, "r = 1:5;");
+    assert!(error(&mut interp, "sim('loop.mld')").contains("From Workspace「r」は、1 列目が時刻"));
+    run(&mut interp, "clear r");
+    assert!(error(&mut interp, "sim('loop.mld')").contains("From Workspace「r」"));
+    run(&mut interp, "r = [0 1; 1 1]; clear K");
+    assert!(error(&mut interp, "sim('loop.mld')").contains("ブロック「G」"));
+    holds(&mut interp, "isequal(y, 7)");
+    let mut interp = with_diagram("none.mld", &subsystem_diagram("1"));
+    assert!(error(&mut interp, "sim('none.mld')").contains("From Workspace と To Workspace"));
+    let mut interp = with_diagram("twice.mld", &diagram_of(vec![from_ws("r", "r"), branch("b"), to_ws("p", "y"), to_ws("q", "y")], &["r>b", "b>p", "b>q"]));
+    assert!(error(&mut interp, "r = [0 1; 1 1]; sim('twice.mld')").contains("2 つあります"));
+}
+
+#[test]
+fn workspace_labels() {
+    // ラベルでも変数の名前でも探せる。シミュレーションは変数を使う
+    let (mut from, mut to) = (from_ws("a", "ref_data"), to_ws("b", "out_data"));
+    for node in [&mut from, &mut to] {
+        match node {
+            Node::FromWorkspace { label, .. } => *label = Some("R(s)".into()),
+            Node::ToWorkspace { label, .. } => *label = Some("Y(s)".into()),
+            _ => unreachable!(),
+        }
+    }
+    let d = diagram_of(vec![from, with_expr(block("g", "G"), "2"), to], &["a>g", "g>b"]);
+    assert_eq!(diagram::parse(&serde_json::to_string(&d).unwrap()).unwrap(), d);
+    let mut interp = with_diagram("d.mld", &d);
+    holds(&mut interp, "strcmp(diagtf('d.mld', 'R', 'Y', 'symbolic'), 'G') && strcmp(diagtf('d.mld', 'ref_data', 'out_data', 'symbolic'), 'G')");
+    holds(&mut interp, "ref_data = [0 1; 1 3]; sim('d.mld'); isequal(out_data, [0 2; 1 6])");
+    assert!(error(&mut interp, "diagtf('d.mld', 'Q', 'Y')").contains("（R）"));
+}
+
+#[test]
+fn simulation_with_subsystems() {
+    // 中身の図の中の From Workspace と To Workspace も働く。同じ中身を 2 回使ってもよい
+    let mut child = plant22();
+    child.nodes.push(to_ws("w", "inner"));
+    child.nodes.push(branch("wb"));
+    child.wires.retain(|w| w.id != "w8");
+    child.wires.extend(diagram_of(vec![], &["c>wb", "wb>y2", "wb>w"]).wires.into_iter().enumerate().map(|(i, mut w)| {
+        w.id = format!("x{i}");
+        w
+    }));
+    let parent = diagram_of(vec![from_ws("r", "r"), branch("b"), mimo("g", "G", "plant.mld", &["u1", "u2"], &["y1", "y2"]), to_ws("p", "p"), to_ws("q", "q")], &["r>b", "b>g.in_u1", "b>g.in_u2", "g.out_y1>p", "g.out_y2>q"]);
+    let mut interp = with_diagram("loop.mld", &parent);
+    let dir = interp_dir(&interp);
+    std::fs::write(dir.join("plant.mld"), serde_json::to_string(&child).unwrap()).unwrap();
+    run(&mut interp, "t = 0:0.05:4; r = [t' sin(t)']; sim('loop.mld'); s = tf('s');");
+    holds(&mut interp, "max(abs(p(:,2) - lsim(1/(s+1) + 2/(s+2), sin(t), t))) < 1e-9");
+    holds(&mut interp, "max(abs(q(:,2) - lsim(3/(s+3), sin(t), t))) < 1e-9 && isequal(inner, q)");
+}
+
+#[test]
+fn discrete_simulation() {
+    let mut d = diagram_of(vec![from_ws("r", "r"), with_expr(block("g", "G"), "0.5/(z-0.5)"), to_ws("y", "y")], &["r>g", "g>y"]);
+    d.ts = Some(0.1);
+    let mut interp = with_diagram("d.mld", &d);
+    run(&mut interp, "t = 0:0.1:1; r = [t' ones(size(t))']; sim('d.mld')");
+    holds(&mut interp, "max(abs(y(:,2)' - (1 - 0.5.^(0:10)))) < 1e-12");
+    assert!(error(&mut interp, "r = [0 1; 1 1]; sim('d.mld')").contains("0.1 おき"));
 }
 
 #[test]

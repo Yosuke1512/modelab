@@ -1,18 +1,21 @@
 // ブロック線図（仕様書 11 章）。図のファイルを読み、メイソンの公式で伝達関数を記号の形で導き（derive）、
 // ブロックの式を基本のワークスペースで評価して数値の形にする（numeric）。
 // 中身を別の図で設計したブロック（サブシステム。ref に同じフォルダの図のファイル名を持つ）は、その図の入力から出力への
-// 伝達関数を、そのつど同じワークスペースで評価して値にする（ブロックの式は使わない）。
+// 伝達関数を、そのつど同じワークスペースで評価して値にする（ブロックの式は使わない）。中身の図の端子がいくつもあれば、
+// 入力と出力の組ごとの伝達関数（G_{2,1} など）を求める。
 
 mod derive;
 mod model;
 mod poly;
+mod simulate;
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 pub use derive::{Derivation, Derived, DerivedPath, DerivedTerm, Elements, Issue, NonTouching, SignalRef, derive};
-pub use model::{Diagram, Node, Point, PortRef, Side, Sign, SumInput, Wire, label_key, parse, variable_name};
+pub use model::{BlockPorts, Diagram, Node, Point, PortRef, Side, Sign, SumInput, Terminal, Wire, label_key, parse, variable_name};
 pub use poly::{Poly, Term, fraction_text};
+pub use simulate::simulate;
 
 use serde::Serialize;
 
@@ -127,43 +130,71 @@ impl NumericError {
     }
 }
 
-// 中身の図の、入力端子から出力端子への伝達関数（数値の形）。visiting はたどってきた図（循環を見つける）
-fn subsystem(interp: &mut Interp, file: &str, ts: Option<f64>, place: &Place, visiting: &mut Vec<PathBuf>) -> std::result::Result<Tf, String> {
+// 読んだ中身の図
+struct Child {
+    diagram: Diagram,
+    path: PathBuf,
+    // 循環を見つけるための鍵
+    key: PathBuf,
+}
+
+fn load_child(file: &str, ts: Option<f64>, place: &Place, visiting: &[PathBuf]) -> std::result::Result<Child, String> {
     let path = place.dir.join(file);
     let key = key_of(&path);
     if visiting.contains(&key) {
         return Err(tr!("中身の図 {file} が、それを含む図を中身に持っています（循環）", "The inner diagram {file} contains a diagram that contains it (a cycle)"));
     }
     let text = std::fs::read_to_string(&path).map_err(|e| tr!("中身の図 {file} を読めません（{e}）", "Cannot read the inner diagram {file} ({e})"))?;
-    let child = parse(&text).map_err(|e| tr!("中身の図 {file}: {}", "Inner diagram {file}: {}", e.message.trim_end_matches(['。', '.'])))?;
-    if child.ts != ts {
+    let diagram = parse(&text).map_err(|e| tr!("中身の図 {file}: {}", "Inner diagram {file}: {}", e.message.trim_end_matches(['。', '.'])))?;
+    if diagram.ts != ts {
         return Err(tr!("中身の図 {file} の連続時間・離散時間（サンプル時間）が、この図と違います", "The inner diagram {file} differs from this diagram in continuous or discrete time (sample time)"));
     }
-    let ids = |input: bool| -> Vec<String> {
-        child
-            .nodes
-            .iter()
-            .filter(|n| if input { matches!(n, Node::Input { .. }) } else { matches!(n, Node::Output { .. }) })
-            .map(|n| n.id().to_string())
-            .collect()
-    };
-    let (inputs, outputs) = (ids(true), ids(false));
-    if inputs.len() != 1 || outputs.len() != 1 {
-        return Err(tr!("中身の図 {file} には、入力端子と出力端子を 1 つずつ置いてください", "The inner diagram {file} needs exactly one input terminal and one output terminal"));
+    Ok(Child { diagram, path, key })
+}
+
+impl Child {
+    fn terminals(&self, input: bool) -> Vec<&str> {
+        let wanted = |n: &&Node| if input { matches!(n, Node::Input { .. }) } else { matches!(n, Node::Output { .. }) };
+        self.diagram.nodes.iter().filter(wanted).map(Node::id).collect()
     }
-    let derivation = derive(&child, &inputs[0], &SignalRef::Output { node_id: outputs[0].clone() });
-    let Some(derived) = derivation.result else {
-        return Err(tr!("中身の図 {file}: {}", "Inner diagram {file}: {}", derivation.error.unwrap_or_default()));
-    };
-    visiting.push(key);
-    let result = numeric_inner(interp, &child, &derived, &Place::of_file(&path), visiting);
-    visiting.pop();
-    result.map_err(|e| match e {
+
+    // ブロックのポート（in・in_<ID>・out・out_<ID>）に当たる、中身の図の端子の ID
+    fn terminal(&self, file: &str, port: &str) -> std::result::Result<String, String> {
+        let input = port.starts_with("in");
+        let terminals = self.terminals(input);
+        match port.split_once('_') {
+            Some((_, id)) if terminals.contains(&id) => Ok(id.to_string()),
+            None if terminals.len() == 1 => Ok(terminals[0].to_string()),
+            _ => Err(tr!(
+                "中身の図 {file} の端子と、ブロックのポートが合いません（この図を開いて保存し直すと合います）",
+                "The terminals of the inner diagram {file} do not match the ports of the block (open and save this diagram to update them)"
+            )),
+        }
+    }
+}
+
+// 中身の図での問題を、それを含むブロックの問題の文にする
+fn inner_message(file: &str, error: NumericError) -> String {
+    match error {
         NumericError::Blocks(problems) => {
             problems.iter().map(|p| tr!("中身の図 {file} のブロック「{}」: {}", "Inner diagram {file}, block '{}': {}", p.symbol, p.message)).collect::<Vec<_>>().join(pick("、", "; "))
         }
         NumericError::Failed(message) => tr!("中身の図 {file}: {}", "Inner diagram {file}: {}", message.trim_end_matches(['。', '.'])),
-    })
+    }
+}
+
+// 中身の図の、入力端子から出力端子への伝達関数（数値の形）。ports はブロックの入力と出力のポート。visiting はたどってきた図（循環を見つける）
+fn subsystem(interp: &mut Interp, file: &str, ports: (&str, &str), ts: Option<f64>, place: &Place, visiting: &mut Vec<PathBuf>) -> std::result::Result<Tf, String> {
+    let child = load_child(file, ts, place, visiting)?;
+    let (input, output) = (child.terminal(file, ports.0)?, child.terminal(file, ports.1)?);
+    let derivation = derive(&child.diagram, &input, &SignalRef::Output { node_id: output });
+    let Some(derived) = derivation.result else {
+        return Err(tr!("中身の図 {file}: {}", "Inner diagram {file}: {}", derivation.error.unwrap_or_default()));
+    };
+    visiting.push(child.key);
+    let result = numeric_inner(interp, &child.diagram, &derived, &Place::of_file(&child.path), visiting);
+    visiting.pop();
+    result.map_err(|e| inner_message(file, e))
 }
 
 /// 記号ごとのブロックの値。求められないブロックがあれば、そのすべて
@@ -186,22 +217,32 @@ fn block_values_inner(
     let variable = if ts.is_some() { "z" } else { "s" };
     let laplace = Value::from(Tf::new(vec![1.0, 0.0], vec![1.0], ts).map_err(|e| NumericError::Failed(e.message.clone()))?);
     let mut values = HashMap::new();
-    let mut problems = Vec::new();
+    let mut problems: Vec<BlockProblem> = Vec::new();
+    let entries = derive::entries(diagram);
     for symbol in symbols {
-        let value = match source_of(diagram, symbol) {
+        // 多入力多出力のブロックの G_{2,1} なら、ブロック G の中身の図の、その入力から出力まで
+        let entry = entries.iter().find(|e| e.symbol == *symbol);
+        let block = entry.map_or(symbol, |e| &e.block);
+        let ports = entry.map_or(("in".to_string(), "out".to_string()), |e| (format!("in_{}", e.input), format!("out_{}", e.output)));
+        let value = match source_of(diagram, block) {
             Err(reason) => Err(reason),
             Ok(Source::Expr(expr)) => interp.eval_in_base(expr, &[(variable, laplace.clone())]).map_err(|e| e.message.trim_end_matches('。').to_string()),
             Ok(Source::Variable(name)) => match interp.variable(&name) {
                 Some(v) => Ok(v.clone()),
                 None => Err(tr!("{name} が定義されていません", "{name} is undefined")),
             },
-            Ok(Source::Subsystem(file)) => subsystem(interp, file, ts, place, visiting).map(Value::from),
+            Ok(Source::Subsystem(file)) => subsystem(interp, file, (&ports.0, &ports.1), ts, place, visiting).map(Value::from),
         };
         match value.and_then(|v| as_tf(v, ts)) {
             Ok(g) => {
                 values.insert(symbol.clone(), g);
             }
-            Err(message) => problems.push(BlockProblem { symbol: symbol.clone(), message }),
+            Err(message) => {
+                let problem = BlockProblem { symbol: block.clone(), message };
+                if !problems.contains(&problem) {
+                    problems.push(problem);
+                }
+            }
         }
     }
     if !problems.is_empty() {
@@ -245,7 +286,12 @@ pub fn numeric_checked(interp: &mut Interp, diagram: &Diagram, derived: &Derived
 }
 
 fn numeric_inner(interp: &mut Interp, diagram: &Diagram, derived: &Derived, place: &Place, visiting: &mut Vec<PathBuf>) -> std::result::Result<Tf, NumericError> {
-    // 記号ごとの、分子と分母に出てくる最大の指数
+    let values = block_values_inner(interp, diagram, &symbols_of(derived), place, visiting)?;
+    assemble(derived, &values, diagram.ts)
+}
+
+// 記号ごとの、分子と分母に出てくる最大の指数
+fn highest_exponents(derived: &Derived) -> Vec<(String, u32)> {
     let mut highest: Vec<(String, u32)> = Vec::new();
     for (s, e) in derived.numerator.0.iter().chain(&derived.denominator.0).flat_map(|t| &t.factors) {
         match highest.iter_mut().find(|(name, _)| name == s) {
@@ -253,56 +299,78 @@ fn numeric_inner(interp: &mut Interp, diagram: &Diagram, derived: &Derived, plac
             None => highest.push((s.clone(), *e)),
         }
     }
-    let symbols: Vec<String> = highest.iter().map(|(s, _)| s.clone()).collect();
-    let values = block_values_inner(interp, diagram, &symbols, place, visiting)?;
-    let num = expand(&derived.numerator, &values, &highest);
-    let den = expand(&derived.denominator, &values, &highest);
+    highest
+}
+
+fn symbols_of(derived: &Derived) -> Vec<String> {
+    highest_exponents(derived).into_iter().map(|(s, _)| s).collect()
+}
+
+// 記号の形にブロックの値を代入して、約分した伝達関数にする
+fn assemble(derived: &Derived, values: &HashMap<String, Tf>, ts: Option<f64>) -> std::result::Result<Tf, NumericError> {
+    let highest = highest_exponents(derived);
+    let num = expand(&derived.numerator, values, &highest);
+    let den = expand(&derived.denominator, values, &highest);
     if polynomial::is_zero(&den) {
         return Err(NumericError::Failed(pick("ブロックの値を代入すると分母（Δ）が 0 になるので、伝達関数が定まりません。", "With the block values substituted, the denominator (Δ) is 0, so the transfer function is undefined.").into()));
     }
     let failed = |e: crate::error::Error| NumericError::Failed(e.message.clone());
-    Tf::new(num, den, diagram.ts).map_err(failed)?.minreal(None).map_err(failed)
+    Tf::new(num, den, ts).map_err(failed)?.minreal(None).map_err(failed)
 }
 
-/// 端子を名前で探す（ID、ラベルそのもの、"(s)" などを除いたラベル）。出力は信号線のラベルでもよい
-pub fn find_input(diagram: &Diagram, name: &str) -> Result<String> {
-    let inputs: Vec<(&str, &str)> = diagram
-        .nodes
-        .iter()
-        .filter_map(|n| match n {
-            Node::Input { id, label, .. } => Some((id.as_str(), label.as_str())),
-            _ => None,
-        })
-        .collect();
-    match inputs.iter().find(|(id, label)| *label == name || label_key(label) == label_key(name) || *id == name) {
-        Some((id, _)) => Ok(id.to_string()),
-        None => {
-            let names: Vec<String> = inputs.iter().map(|(_, l)| label_key(l)).collect();
-            bail!("図に入力端子「{name}」がありません（{}）。", "The diagram has no input terminal '{name}' ({}).", if names.is_empty() { pick("入力端子がありません", "there are no input terminals").into() } else { names.join(pick("、", ", ")) })
+// 端子の ID と名前。From Workspace と To Workspace はラベル（なければ変数の名前）
+fn terminals(diagram: &Diagram, input: bool) -> Vec<(&str, &str)> {
+    let mut out = Vec::new();
+    for n in &diagram.nodes {
+        match n {
+            Node::Input { id, label, .. } if input => out.push((id.as_str(), label.as_str())),
+            Node::Output { id, label, .. } if !input => out.push((id.as_str(), label.as_str())),
+            Node::FromWorkspace { id, variable, label, .. } if input => out.push((id.as_str(), label.as_ref().unwrap_or(variable).as_str())),
+            Node::ToWorkspace { id, variable, label, .. } if !input => out.push((id.as_str(), label.as_ref().unwrap_or(variable).as_str())),
+            _ => {}
         }
     }
+    out
+}
+
+fn same_name(label: &str, name: &str) -> bool {
+    label == name || label_key(label) == label_key(name)
+}
+
+// ラベルのある From Workspace・To Workspace は、変数の名前でも探せる
+fn find_variable<'a>(diagram: &'a Diagram, name: &str, input: bool) -> Option<&'a str> {
+    diagram.nodes.iter().find_map(|n| match n {
+        Node::FromWorkspace { id, variable, .. } if input && variable == name => Some(id.as_str()),
+        Node::ToWorkspace { id, variable, .. } if !input && variable == name => Some(id.as_str()),
+        _ => None,
+    })
+}
+
+/// 端子を名前で探す（ID、ラベルそのもの、"(s)" などを除いたラベル、ワークスペースの変数の名前）。出力は信号線のラベルでもよい
+pub fn find_input(diagram: &Diagram, name: &str) -> Result<String> {
+    let inputs = terminals(diagram, true);
+    if let Some((id, _)) = inputs.iter().find(|(id, label)| same_name(label, name) || *id == name) {
+        return Ok(id.to_string());
+    }
+    if let Some(id) = find_variable(diagram, name, true) {
+        return Ok(id.to_string());
+    }
+    let names: Vec<String> = inputs.iter().map(|(_, l)| label_key(l)).collect();
+    bail!("図に入力端子「{name}」がありません（{}）。", "The diagram has no input terminal '{name}' ({}).", if names.is_empty() { pick("入力端子がありません", "there are no input terminals").into() } else { names.join(pick("、", ", ")) })
 }
 
 pub fn find_output(diagram: &Diagram, name: &str) -> Result<SignalRef> {
-    let matches = |label: &str| label == name || label_key(label) == label_key(name);
-    for n in &diagram.nodes {
-        if let Node::Output { id, label, .. } = n
-            && (matches(label) || id == name)
-        {
-            return Ok(SignalRef::Output { node_id: id.clone() });
-        }
+    let outputs = terminals(diagram, false);
+    if let Some((id, _)) = outputs.iter().find(|(id, label)| same_name(label, name) || *id == name) {
+        return Ok(SignalRef::Output { node_id: id.to_string() });
     }
-    if let Some(w) = diagram.wires.iter().find(|w| w.label.as_deref().is_some_and(matches)) {
+    if let Some(w) = diagram.wires.iter().find(|w| w.label.as_deref().is_some_and(|l| same_name(l, name))) {
         return Ok(SignalRef::Wire { wire_id: w.id.clone() });
     }
-    let mut names: Vec<String> = diagram
-        .nodes
-        .iter()
-        .filter_map(|n| match n {
-            Node::Output { label, .. } => Some(label_key(label)),
-            _ => None,
-        })
-        .collect();
+    if let Some(id) = find_variable(diagram, name, false) {
+        return Ok(SignalRef::Output { node_id: id.to_string() });
+    }
+    let mut names: Vec<String> = outputs.iter().map(|(_, l)| label_key(l)).collect();
     names.extend(diagram.wires.iter().filter_map(|w| w.label.as_deref().map(label_key)));
     bail!("図に出力端子かラベル付きの信号線「{name}」がありません（{}）。", "The diagram has no output terminal or labeled signal '{name}' ({}).", if names.is_empty() { pick("出力がありません", "there are no outputs").into() } else { names.join(pick("、", ", ")) })
 }

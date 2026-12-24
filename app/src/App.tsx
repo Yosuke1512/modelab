@@ -14,6 +14,7 @@ import {
   listRecovery,
   openSamples as copySamples,
   setCwd as changeDir,
+  simulateDiagram,
   takeStartupFiles,
   writeTextFile,
   type EvalReply,
@@ -107,6 +108,14 @@ export function App() {
     },
     [onReply],
   );
+
+  // 図のシミュレーション。To Workspace の変数が増えるので、ワークスペースと開いている表・図を読み直す
+  const simulate = useCallback(async (diagram: string, file: string | null, dir: string) => {
+    const { written, variables: next } = await simulateDiagram(diagram, file, dir);
+    setVariables(next);
+    setVersion((v) => v + 1);
+    return written;
+  }, []);
 
   const setDocDirty = useCallback((id: string, isDirty: boolean) => {
     setDirty((prev) => {
@@ -372,6 +381,7 @@ export function App() {
             onParameters={offerParameters}
             workspaceVersion={version}
             onEval={runSilently}
+            onSimulate={simulate}
             onSaved={() => setVersion((v) => v + 1)}
             onOpenDiagram={(path) => {
               setVersion((v) => v + 1);

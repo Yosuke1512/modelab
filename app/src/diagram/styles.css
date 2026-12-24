@@ -1372,6 +1372,48 @@ body {
   color: var(--lc-ink);
 }
 
+/* 多入力多出力のブロック。左右にポートの名前を並べる（高さは nodes.tsx、余白は svg.ts の PORT_LABEL_INSET と合わせる） */
+.lc-block--ports {
+  grid-template-columns: auto 1fr auto;
+  gap: 10px;
+  min-width: 80px;
+  padding: 0 8px;
+}
+
+.lc-port-names {
+  display: flex;
+  flex-direction: column;
+}
+
+.lc-port-names > span {
+  display: flex;
+  align-items: center;
+}
+
+.lc-port-names:nth-of-type(n + 2) > span {
+  justify-content: flex-end;
+}
+
+/* From Workspace・To Workspace。端の丸い枠に、ラベルか変数の名前を書く */
+.lc-workspace {
+  display: grid;
+  place-items: center;
+  min-width: 56px;
+  height: 30px;
+  padding: 0 14px;
+  box-sizing: border-box;
+  border: 1.5px solid var(--lc-ink);
+  border-radius: 15px;
+  background: var(--lc-node-fill);
+  color: var(--lc-ink);
+}
+
+.lc-workspace-text {
+  font-family: var(--ml-mono);
+  font-size: 13px;
+  white-space: nowrap;
+}
+
 /* 中身を別の図で設計したブロック（サブシステム）は、内側にもう 1 本線を引いた二重枠にする */
 .lc-block--linked {
   box-shadow:
@@ -1456,7 +1498,7 @@ body {
   opacity: 0 !important;
 }
 
-.react-flow__node.selected :is(.lc-block, .lc-sum, .lc-terminal) {
+.react-flow__node.selected :is(.lc-block, .lc-sum, .lc-terminal, .lc-workspace) {
   outline: 2px solid var(--lc-accent);
   outline-offset: 3px;
 }
@@ -1474,7 +1516,7 @@ body {
   --lc-tone: #dc2626;
 }
 
-.react-flow__node:is(.lc-tone-path, .lc-tone-error) :is(.lc-block, .lc-sum) {
+.react-flow__node:is(.lc-tone-path, .lc-tone-error) :is(.lc-block, .lc-sum, .lc-workspace) {
   border-color: var(--lc-tone);
   box-shadow: 0 0 0 1.5px var(--lc-tone);
 }
@@ -1486,7 +1528,7 @@ body {
     inset 0 0 0 3.5px var(--lc-tone);
 }
 
-.react-flow__node:is(.lc-tone-path, .lc-tone-error) :is(.lc-block, .lc-sum, .lc-terminal) {
+.react-flow__node:is(.lc-tone-path, .lc-tone-error) :is(.lc-block, .lc-sum, .lc-terminal, .lc-workspace) {
   color: var(--lc-tone);
 }
 

@@ -13,11 +13,14 @@ modelab の授業のサンプル
   lesson07_block_diagrams.m       ブロック線図（feedback.mld、servo.mld と motor.mld）
   lesson08_pid.m                  PID 制御と外乱（pid_control.mld、disturbance.mld）
   lesson09_discrete.m             離散時間の系（c2d、サンプル時間の影響）
+  lesson10_simulation.m           図のシミュレーションと、多入出力のブロック（tank_control.mld と tanks.mld）
 
   feedback.mld       センサー H のあるフィードバック
   servo.mld          モーターの角度の制御。M ブロックの中身は motor.mld
   motor.mld          モーター（電圧 → 角速度 → 角度）
   pid_control.mld    PID 制御のループ
   disturbance.mld    制御対象の入力に外乱 D が加わるループ
+  tank_control.mld   つながった 2 つの水槽の水位の制御。P ブロックの中身は tanks.mld
+  tanks.mld          つながった 2 つの水槽（2 入力 2 出力）
 
 手順を追う説明は、チュートリアル（https://github.com/Yosuke1512/modelab/blob/main/docs/tutorial.md）にある。

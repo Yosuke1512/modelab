@@ -128,6 +128,10 @@ export const deriveDiagram = (diagram: string, input: string, target: SignalRef)
 export const diagramNumeric = (diagram: string, input: string, target: SignalRef, file: string | null, dir: string) =>
   invoke<NumericView>("diagram_numeric", { diagram, input, target, file, dir });
 
+/** 図をシミュレーションして、To Workspace の変数をワークスペースに入れる。written は入れた変数の名前 */
+export const simulateDiagram = (diagram: string, file: string | null, dir: string) =>
+  invoke<{ written: string[]; variables: VarInfo[] }>("simulate_diagram", { diagram, file, dir });
+
 // 応答パネルの計算（Rust の modelab_lang::analysis）。求められない点は null
 export type BodeData = { w: number[]; magnitudeDb: (number | null)[]; phaseDeg: (number | null)[] };
 export type NyquistData = { w: number[]; re: (number | null)[]; im: (number | null)[]; extent: [number, number, number, number] };

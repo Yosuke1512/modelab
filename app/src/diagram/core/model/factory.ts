@@ -38,5 +38,12 @@ export function createNode(diagram: Diagram, kind: NodeKind, position: Point): D
       };
     case "branch":
       return { id, kind, position };
+    case "fromWorkspace":
+    case "toWorkspace": {
+      // 名前の初めは Simulink と同じ（simin、simout）
+      const name = kind === "fromWorkspace" ? "simin" : "simout";
+      const used = diagram.nodes.flatMap((node) => (node.kind === kind ? [node.variable] : []));
+      return { id, kind, variable: used.includes(name) ? nextId(used, name) : name, position };
+    }
   }
 }

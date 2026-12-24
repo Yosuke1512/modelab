@@ -36,6 +36,20 @@ pub struct SumInput {
     pub sign: Sign,
 }
 
+/// ブロックのポート。id と label は、中身の図の端子のもの
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Terminal {
+    pub id: String,
+    pub label: String,
+}
+
+/// 中身の図の端子が 1 入力 1 出力でないブロックの、ポートの並び（上から）。ポートの名前は in_<端子の ID>・out_<端子の ID>
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct BlockPorts {
+    pub inputs: Vec<Terminal>,
+    pub outputs: Vec<Terminal>,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "lowercase")]
 pub enum Node {
@@ -57,6 +71,9 @@ pub enum Node {
         // 中身を設計した子の図のファイル名（同じフォルダ）
         #[serde(rename = "ref", default, skip_serializing_if = "Option::is_none")]
         reference: Option<String>,
+        // なければ 1 入力 1 出力（ポートは in と out）
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        ports: Option<BlockPorts>,
         flipped: bool,
         position: Point,
     },
@@ -71,20 +88,47 @@ pub enum Node {
         id: String,
         position: Point,
     },
+    // ワークスペースの [時刻 値] の行列を、信号として出す。variable は変数の名前か式
+    #[serde(rename = "fromWorkspace")]
+    FromWorkspace {
+        id: String,
+        variable: String,
+        // 図での信号の名前（R(s) など）。なければ変数の名前で呼ぶ
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        label: Option<String>,
+        position: Point,
+    },
+    // 信号を、ワークスペースの変数（[時刻 値] の行列）に入れる
+    #[serde(rename = "toWorkspace")]
+    ToWorkspace {
+        id: String,
+        variable: String,
+        // 図での信号の名前（R(s) など）。なければ変数の名前で呼ぶ
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        label: Option<String>,
+        position: Point,
+    },
 }
 
 impl Node {
     pub fn id(&self) -> &str {
         match self {
-            Node::Input { id, .. } | Node::Output { id, .. } | Node::Block { id, .. } | Node::Sum { id, .. } | Node::Branch { id, .. } => id,
+            Node::Input { id, .. }
+            | Node::Output { id, .. }
+            | Node::Block { id, .. }
+            | Node::Sum { id, .. }
+            | Node::Branch { id, .. }
+            | Node::FromWorkspace { id, .. }
+            | Node::ToWorkspace { id, .. } => id,
         }
     }
 
-    /// 入力のポートの名前（入力端子にはない。加え合わせ点は in0, in1, …）
+    /// 入力のポートの名前（入力端子と From Workspace にはない。加え合わせ点は in0, in1, …）
     pub fn input_ports(&self) -> Vec<String> {
         match self {
-            Node::Input { .. } => Vec::new(),
-            Node::Output { .. } | Node::Block { .. } | Node::Branch { .. } => vec!["in".into()],
+            Node::Input { .. } | Node::FromWorkspace { .. } => Vec::new(),
+            Node::Block { ports: Some(ports), .. } => ports.inputs.iter().map(|t| format!("in_{}", t.id)).collect(),
+            Node::Output { .. } | Node::ToWorkspace { .. } | Node::Block { .. } | Node::Branch { .. } => vec!["in".into()],
             Node::Sum { inputs, .. } => (0..inputs.len()).map(|i| format!("in{i}")).collect(),
         }
     }

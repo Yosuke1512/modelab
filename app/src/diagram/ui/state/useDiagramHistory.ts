@@ -10,6 +10,7 @@ export type DiagramEdit = (diagram: Diagram) => Diagram;
 type Action =
   | { type: "apply"; edit: DiagramEdit }
   | { type: "syncParameters"; values: Record<string, number> }
+  | { type: "rewrite"; edit: DiagramEdit }
   | { type: "begin" }
   | { type: "end" }
   | { type: "undo" }
@@ -21,6 +22,8 @@ function reducer(history: History<Diagram>, action: Action): History<Diagram> {
       return apply(history, action.edit(history.present));
     case "syncParameters":
       return rewrite(history, (d) => setParameters(d, action.values), isSameDiagram);
+    case "rewrite":
+      return rewrite(history, action.edit, isSameDiagram);
     case "begin":
       return begin(history);
     case "end":
@@ -36,6 +39,8 @@ export type DiagramActions = {
   apply: (edit: DiagramEdit) => void;
   // 結び付いた別の図で変わった値を入れる（この図の履歴には積まない）
   syncParameters: (values: Record<string, number>) => void;
+  // 外で変わった中身の図に合わせる（元に戻すの対象にせず、履歴のどの状態も同じように直す）
+  rewrite: (edit: DiagramEdit) => void;
   begin: () => void;
   end: () => void;
   undo: () => void;
@@ -48,6 +53,7 @@ export function useDiagramHistory(initial: Diagram) {
     () => ({
       apply: (edit) => dispatch({ type: "apply", edit }),
       syncParameters: (values) => dispatch({ type: "syncParameters", values }),
+      rewrite: (edit) => dispatch({ type: "rewrite", edit }),
       begin: () => dispatch({ type: "begin" }),
       end: () => dispatch({ type: "end" }),
       undo: () => dispatch({ type: "undo" }),

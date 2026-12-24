@@ -1,0 +1,30 @@
+{
+  "version": 2,
+  "nodes": [
+    { "id": "r1", "kind": "fromWorkspace", "variable": "r1", "label": "R_1(s)", "position": { "x": 0, "y": 0 } },
+    { "id": "r2", "kind": "fromWorkspace", "variable": "r2", "label": "R_2(s)", "position": { "x": 0, "y": 120 } },
+    { "id": "e1", "kind": "sum", "inputs": [{ "side": "left", "sign": "+" }, { "side": "top", "sign": "-" }], "outputSide": "right", "position": { "x": 100, "y": 0 } },
+    { "id": "e2", "kind": "sum", "inputs": [{ "side": "left", "sign": "+" }, { "side": "bottom", "sign": "-" }], "outputSide": "right", "position": { "x": 100, "y": 120 } },
+    { "id": "c1", "kind": "block", "symbol": "C_1", "expr": "Kp + Ki/s", "flipped": false, "position": { "x": 210, "y": 0 } },
+    { "id": "c2", "kind": "block", "symbol": "C_2", "expr": "Kp + Ki/s", "flipped": false, "position": { "x": 210, "y": 120 } },
+    { "id": "p", "kind": "block", "symbol": "P", "ref": "tanks.mld", "ports": { "inputs": [{ "id": "u1", "label": "Q_1(s)" }, { "id": "u2", "label": "Q_2(s)" }], "outputs": [{ "id": "h1", "label": "H_1(s)" }, { "id": "h2", "label": "H_2(s)" }] }, "flipped": false, "position": { "x": 380, "y": 60 } },
+    { "id": "b1", "kind": "branch", "position": { "x": 500, "y": 0 } },
+    { "id": "b2", "kind": "branch", "position": { "x": 500, "y": 120 } },
+    { "id": "h1", "kind": "toWorkspace", "variable": "h1", "label": "H_1(s)", "position": { "x": 620, "y": 0 } },
+    { "id": "h2", "kind": "toWorkspace", "variable": "h2", "label": "H_2(s)", "position": { "x": 620, "y": 120 } }
+  ],
+  "wires": [
+    { "id": "w1", "from": { "nodeId": "r1", "port": "out" }, "to": { "nodeId": "e1", "port": "in0" } },
+    { "id": "w2", "from": { "nodeId": "r2", "port": "out" }, "to": { "nodeId": "e2", "port": "in0" } },
+    { "id": "w3", "from": { "nodeId": "e1", "port": "out" }, "to": { "nodeId": "c1", "port": "in" } },
+    { "id": "w4", "from": { "nodeId": "e2", "port": "out" }, "to": { "nodeId": "c2", "port": "in" } },
+    { "id": "w5", "from": { "nodeId": "c1", "port": "out" }, "to": { "nodeId": "p", "port": "in_u1" } },
+    { "id": "w6", "from": { "nodeId": "c2", "port": "out" }, "to": { "nodeId": "p", "port": "in_u2" } },
+    { "id": "w7", "from": { "nodeId": "p", "port": "out_h1" }, "to": { "nodeId": "b1", "port": "in" } },
+    { "id": "w8", "from": { "nodeId": "p", "port": "out_h2" }, "to": { "nodeId": "b2", "port": "in" } },
+    { "id": "w9", "from": { "nodeId": "b1", "port": "out" }, "to": { "nodeId": "h1", "port": "in" } },
+    { "id": "w10", "from": { "nodeId": "b2", "port": "out" }, "to": { "nodeId": "h2", "port": "in" } },
+    { "id": "w11", "from": { "nodeId": "b1", "port": "out" }, "to": { "nodeId": "e1", "port": "in1" } },
+    { "id": "w12", "from": { "nodeId": "b2", "port": "out" }, "to": { "nodeId": "e2", "port": "in1" } }
+  ]
+}

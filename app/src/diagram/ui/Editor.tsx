@@ -15,7 +15,8 @@ import {
 } from "@xyflow/react";
 import { useEffect, useId, useImperativeHandle, useMemo, useRef, useState, type Ref } from "react";
 import { copyFragment, pasteFragment, pasteOffset } from "../core/model/clipboard";
-import { createFile, dirName, fileModified, joinPath, writeTextFile } from "../../backend";
+import { createFile, dirName, fileModified, joinPath, readTextFile, writeTextFile } from "../../backend";
+import { syncAllPorts, terminalsOf, type Terminals } from "../core/model/blockPorts";
 import { addNode, isSameDiagram, removeElements, updateNode, updateWire } from "../core/model/edit";
 import { diagramFileNameInFolder, subsystemFileName, subsystemTemplate } from "../core/model/subsystem";
 import { createNode } from "../core/model/factory";
@@ -85,6 +86,8 @@ type Props = {
   workspaceVersion?: number;
   // 言語の文を黙って実行する（数値の形をワークスペースに書き出す）。エラーがあればその文を返す
   onEval?: (code: string) => Promise<string | undefined>;
+  // 図をシミュレーションする（From Workspace → To Workspace）。書き出した変数の名前を返す
+  onSimulate?: (diagram: string, file: string | null, dir: string) => Promise<string[]>;
   // 保存していない図を書く、復旧用のファイルの鍵（文書の ID。なければ書かない）
   recoveryKey?: string;
 };
@@ -123,6 +126,7 @@ export function Editor({
   onDirtyChange,
   workspaceVersion,
   onEval,
+  onSimulate,
   recoveryKey,
 }: Props) {
   useLang();
@@ -145,6 +149,43 @@ export function Editor({
   // 中身の図を探す場所（保存していない図は、現在のフォルダ）
   const place = { file: file.path, dir: file.path ? dirName(file.path) : (file.dir ?? folder ?? "") };
   const derivationState = useDerivation(diagram, workspaceVersion, place);
+
+  // 中身の図の端子が変わったら（保存されたとき、この図を開いたとき）、ブロックのポートを合わせる
+  const refs = JSON.stringify(diagram.nodes.flatMap((n) => (n.kind === "block" && n.ref ? [[n.id, n.ref]] : [])));
+  useEffect(() => {
+    const names = [...new Set((JSON.parse(refs) as [string, string][]).map(([, name]) => name))];
+    if (!file.path || names.length === 0) return;
+    const dir = dirName(file.path);
+    let cancelled = false;
+    void Promise.all(
+      names.map(async (name): Promise<[string, Terminals][]> => {
+        try {
+          return [[name, terminalsOf(parseDiagram((await readTextFile(joinPath(dir, name))).text))]];
+        } catch {
+          // 読めない中身の図は、伝達関数のパネルで知らせる。ポートはそのまま
+          return [];
+        }
+      }),
+    ).then((children) => {
+      if (!cancelled) actions.rewrite((d) => syncAllPorts(d, new Map(children.flat())));
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [refs, file.path, workspaceVersion, actions]);
+
+  // シミュレーションで書き出した変数（図を変えたら消す）
+  const [simulated, setSimulated] = useState<{ diagram: Diagram; names: string[] }>();
+  const simulate = async () => {
+    if (!onSimulate) return;
+    try {
+      setSimulated({ diagram, names: await onSimulate(serializeDiagram(diagram), place.file ?? null, place.dir) });
+    } catch (error) {
+      setSimulated(undefined);
+      showError(error);
+    }
+  };
+
   // 最後に開いた・保存した時点の図。編集は新しい図を作るので、要素が同じものかどうかで未保存の変更があるかがわかる
   // （元に戻すで保存した時点に戻れば、変更なしに戻る）
   const [savedDiagram, setSavedDiagram] = useState<Diagram>(initialSaved ?? diagram);
@@ -347,6 +388,8 @@ export function Editor({
         linked={linked}
         onSave={save}
         onSaveAs={saveAs}
+        onSimulate={onSimulate && (() => void simulate())}
+        simulated={simulated?.diagram === diagram ? simulated.names : undefined}
         onExport={(format) => void exportImage(format)}
         ts={diagram.ts}
         onChangeTs={
