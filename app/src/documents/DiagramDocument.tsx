@@ -11,7 +11,18 @@ import { tr } from "../i18n";
 
 export const EMPTY_DIAGRAM: Diagram = { version: 2, nodes: [], wires: [] };
 
-type Loaded = { diagram: Diagram; file: DiagramFile } | { error: string };
+// saved: ファイルに保存してある図（復旧した図のときだけ。diagram との違いが、保存していない変更になる）
+type Loaded = { diagram: Diagram; saved?: Diagram; file: DiagramFile } | { error: string };
+
+// 異常終了から復旧した図があれば、それを出し、ファイルの図を「保存してある図」にする（読めなければファイルの図のまま）
+function withRecovered(diagram: Diagram, file: DiagramFile, recovered?: string): Loaded {
+  if (recovered === undefined) return { diagram, file };
+  try {
+    return { diagram: parseDiagram(recovered), saved: diagram, file };
+  } catch {
+    return { diagram, file };
+  }
+}
 
 type Props = {
   // 開いたファイル（なければ新しい図）
@@ -30,12 +41,13 @@ type Props = {
   onSaved: () => void;
   // 図のファイルを文書のタブで開く（ブロックの中身の図）
   onOpenDiagram: (path: string) => void;
+  // 復旧用のファイルの鍵（文書の ID）と、異常終了から復旧した図（あれば、ファイルの図の代わりに出し、保存していない変更にする）
+  recoveryKey: string;
+  recovered?: string;
 };
 
-export function DiagramDocument({ source, cwd, active, onDirtyChange, onFileChange, onParameters, workspaceVersion, onEval, onSaved, onOpenDiagram }: Props) {
-  const [loaded, setLoaded] = useState<Loaded | undefined>(() =>
-    source ? undefined : { diagram: EMPTY_DIAGRAM, file: { name: DEFAULT_FILE_NAME, dir: cwd } },
-  );
+export function DiagramDocument({ source, cwd, active, onDirtyChange, onFileChange, onParameters, workspaceVersion, onEval, onSaved, onOpenDiagram, recoveryKey, recovered }: Props) {
+  const [loaded, setLoaded] = useState<Loaded | undefined>(() => (source ? undefined : withRecovered(EMPTY_DIAGRAM, { name: DEFAULT_FILE_NAME, dir: cwd }, recovered)));
 
   useEffect(() => {
     if (!source) return;
@@ -44,7 +56,7 @@ export function DiagramDocument({ source, cwd, active, onDirtyChange, onFileChan
       .then(({ text, file }) => {
         if (cancelled) return;
         const diagram = parseDiagram(text);
-        setLoaded({ diagram, file });
+        setLoaded(withRecovered(diagram, file, recovered));
         if (/\.json$/i.test(source) && diagram.parameters && Object.keys(diagram.parameters).length > 0) onParameters(diagram.parameters);
       })
       .catch((error: unknown) => !cancelled && setLoaded({ error: error instanceof Error ? error.message : String(error) }));
@@ -61,7 +73,9 @@ export function DiagramDocument({ source, cwd, active, onDirtyChange, onFileChan
       <ReactFlowProvider>
         <Editor
           initialDiagram={loaded.diagram}
+          initialSaved={loaded.saved}
           initialFile={loaded.file}
+          recoveryKey={recoveryKey}
           folder={cwd}
           active={active}
           onDirtyChange={onDirtyChange}

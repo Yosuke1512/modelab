@@ -13,6 +13,8 @@ import { baseName, checkSyntax, fileModified, readTextFile, samePath, writeTextF
 import { editorExtensions } from "./setup";
 import { runCommand, sectionAt } from "./text";
 import { tr, useLang } from "../i18n";
+import { recoveryWriter } from "../recovery";
+import { alertDialog, confirmDialog } from "../common/dialogs";
 
 export type ScriptEditorHandle = {
   save: () => Promise<boolean>;
@@ -30,6 +32,9 @@ type Props = {
   // code を実行する（echo はコンソールに書く入力）
   onRun: (code: string, echo: string) => Promise<unknown>;
   onSaved: () => void;
+  // 復旧用のファイルの鍵（文書の ID）と、異常終了から復旧した中身（あれば、ファイルの中身の代わりに出し、保存していない変更にする）
+  recoveryKey: string;
+  recovered?: string;
 };
 
 function diagnosticsOf(view: EditorView, error: EvalError | null): Diagnostic[] {
@@ -40,7 +45,7 @@ function diagnosticsOf(view: EditorView, error: EvalError | null): Diagnostic[] 
   return [{ from, to: Math.min(from + 1, line.to), severity: "error", message: error.message }];
 }
 
-export function ScriptEditor({ ref, path, active, cwd, onDirtyChange, onRun, onSaved }: Props) {
+export function ScriptEditor({ ref, path, active, cwd, onDirtyChange, onRun, onSaved, recoveryKey, recovered }: Props) {
   useLang();
   const host = useRef<HTMLDivElement>(null);
   const view = useRef<EditorView | null>(null);
@@ -55,20 +60,29 @@ export function ScriptEditor({ ref, path, active, cwd, onDirtyChange, onRun, onS
 
   const isDirty = () => view.current !== null && view.current.state.doc.toString() !== saved.current;
 
+  // 保存していない中身を、復旧用のファイルに書く（保存したら消す）
+  const recovery = useRef(recoveryWriter(recoveryKey));
+  const updateRecovery = () => {
+    const v = view.current;
+    if (v && isDirty()) recovery.current.schedule(() => ({ kind: "script", path, title: baseName(path), text: v.state.doc.toString() }));
+    else recovery.current.discard();
+  };
+
   const save = async (): Promise<boolean> => {
     const v = view.current;
     if (!v) return false;
-    if (shiftJis.current && !window.confirm(tr(`${baseName(path)} は Shift_JIS で書かれています。UTF-8 で保存しますか？`, `${baseName(path)} is written in Shift_JIS. Save it as UTF-8?`))) return false;
+    if (shiftJis.current && !(await confirmDialog(tr(`${baseName(path)} は Shift_JIS で書かれています。UTF-8 で保存しますか？`, `${baseName(path)} is written in Shift_JIS. Save it as UTF-8?`)))) return false;
     const text = v.state.doc.toString();
     try {
       modified.current = await writeTextFile(path, text);
     } catch (error) {
-      window.alert(String(error));
+      await alertDialog(String(error));
       return false;
     }
     saved.current = text;
     shiftJis.current = false;
     latest.current.onDirtyChange(isDirty());
+    updateRecovery();
     latest.current.onSaved();
     const error = await checkSyntax(text);
     v.dispatch(setDiagnostics(v.state, diagnosticsOf(v, error)));
@@ -134,23 +148,32 @@ export function ScriptEditor({ ref, path, active, cwd, onDirtyChange, onRun, onS
         view.current = new EditorView({
           parent: host.current,
           state: EditorState.create({
-            doc: file.text,
+            doc: recovered ?? file.text,
             extensions: [
               keys,
               basicSetup,
               ...editorExtensions(),
               EditorView.updateListener.of((update) => {
-                if (update.docChanged) latest.current.onDirtyChange(isDirty());
+                if (!update.docChanged) return;
+                latest.current.onDirtyChange(isDirty());
+                updateRecovery();
               }),
             ],
           }),
         });
+        // 復旧した中身は、保存していない変更として始める
+        if (recovered !== undefined && recovered !== file.text) {
+          latest.current.onDirtyChange(true);
+          updateRecovery();
+        }
       })
       .catch((error) => setLoadError(String(error)));
     return () => {
       disposed = true;
       view.current?.destroy();
       view.current = null;
+      // 閉じた（保存していない変更は、閉じる前に確かめている）
+      recovery.current.discard();
     };
     // path が変わったら作り直す（コールバックは latest で最新を使う）
   }, [path]);
@@ -167,7 +190,7 @@ export function ScriptEditor({ ref, path, active, cwd, onDirtyChange, onRun, onS
       const question = isDirty()
         ? tr(`${baseName(path)} がほかのアプリで変更されました。読み込み直しますか？（エディタの変更は失われます）`, `${baseName(path)} was changed by another app. Reload it? (Changes in the editor will be lost)`)
         : tr(`${baseName(path)} がほかのアプリで変更されました。読み込み直しますか？`, `${baseName(path)} was changed by another app. Reload it?`);
-      if (!window.confirm(question)) return;
+      if (!(await confirmDialog(question))) return;
       const file = await readTextFile(path);
       saved.current = file.text;
       modified.current = file.modified;

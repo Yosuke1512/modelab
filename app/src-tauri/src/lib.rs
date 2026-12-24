@@ -3,6 +3,7 @@
 
 mod engine;
 mod files;
+mod recovery;
 
 use std::path::Path;
 use std::sync::{Arc, Mutex};
@@ -266,6 +267,12 @@ pub fn run() {
             {
                 window.state::<Engine>().close_figure(id);
             }
+            // メインウィンドウを閉じた（普通に終わった）ら、復旧用のファイルは要らない（保存していない変更は、閉じる前に確かめている）
+            if let WindowEvent::Destroyed = event
+                && window.label() == "main"
+            {
+                recovery::clear_on_exit(window.app_handle());
+            }
         })
         .invoke_handler(tauri::generate_handler![
             eval,
@@ -280,6 +287,10 @@ pub fn run() {
             get_language,
             take_startup_files,
             open_samples,
+            recovery::recovery_write,
+            recovery::recovery_remove,
+            recovery::recovery_list,
+            recovery::recovery_clear,
             write_binary_file,
             derive_diagram,
             diagram_numeric,

@@ -96,6 +96,13 @@ export const getLanguage = () => invoke<"ja" | "en">("get_language");
 export const takeStartupFiles = () => invoke<string[]>("take_startup_files");
 /** 授業のサンプルをドキュメントの modelab/samples に写して（もうあるファイルは上書きしない）、その場所を返す */
 export const openSamples = () => invoke<string>("open_samples");
+
+/** 異常終了からの復旧のための、保存していない文書の中身（app/src-tauri/src/recovery.rs） */
+export type RecoveryEntry = { key: string; kind: "script" | "diagram"; path: string | null; title: string; text: string; savedAt: number };
+export const writeRecovery = (entry: RecoveryEntry) => invoke<void>("recovery_write", { entry });
+export const removeRecovery = (key: string) => invoke<void>("recovery_remove", { key });
+export const listRecovery = () => invoke<RecoveryEntry[]>("recovery_list");
+export const clearRecovery = () => invoke<void>("recovery_clear");
 export const writeBinaryFile = (path: string, bytes: Uint8Array) => invoke<void>("write_binary_file", { path, bytes: Array.from(bytes) });
 
 export const listDir = (path: string) => invoke<DirEntry[]>("list_dir", { path });

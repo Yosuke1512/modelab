@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "メインウィンドウと図のウィンドウに許す操作",
+  "description": "メインウィンドウと図のウィンドウに許す操作（保存のダイアログ、確認と知らせの窓、確かめてから閉じるメインウィンドウ）",
   "windows": ["main", "figure-*"],
-  "permissions": ["core:default", "dialog:allow-save"]
+  "permissions": ["core:default", "core:window:allow-destroy", "dialog:allow-save", "dialog:allow-ask", "dialog:allow-message"]
 }

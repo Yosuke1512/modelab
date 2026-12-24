@@ -2,8 +2,25 @@
 // 中央の下にコンソール、右に変数ブラウザを並べる（MATLAB のデスクトップと同じ並び）。ペインの境はドラッグで動かせる。
 
 import { emit, listen } from "@tauri-apps/api/event";
+import { getCurrentWindow } from "@tauri-apps/api/window";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { baseName, createFile, dirName, evaluate, getCwd, openSamples as copySamples, setCwd as changeDir, setLanguage, takeStartupFiles, writeTextFile, type EvalReply, type VarInfo } from "./backend";
+import {
+  baseName,
+  clearRecovery,
+  createFile,
+  dirName,
+  evaluate,
+  getCwd,
+  listRecovery,
+  openSamples as copySamples,
+  setCwd as changeDir,
+  setLanguage,
+  takeStartupFiles,
+  writeTextFile,
+  type EvalReply,
+  type RecoveryEntry,
+  type VarInfo,
+} from "./backend";
 import { Console, type ConsoleHandle } from "./console/Console";
 import { serializeDiagram } from "./diagram/core/model/serialize";
 import { DEFAULT_FILE_NAME, isDiagramPath } from "./diagram/io/file";
@@ -16,6 +33,10 @@ import { isLang, setLang, tr, useLang, type Lang } from "./i18n";
 import { Splitter, usePaneSizes } from "./layout/Splitter";
 import { MatrixEditor } from "./workspace/MatrixEditor";
 import { VariableBrowser } from "./workspace/VariableBrowser";
+import { alertDialog, confirmDialog } from "./common/dialogs";
+
+// 異常終了から復旧するか、もう聞いたか（起動したときに 1 回だけ聞く。開発中の StrictMode は effect を 2 回動かすので）
+let recoveryAsked = false;
 
 // 変数の名前として使える文字の並び（loop-canvas の文字パラメータをワークスペースに入れるとき）
 const IDENTIFIER = /^[A-Za-z][A-Za-z0-9_]*$/;
@@ -33,6 +54,9 @@ export function App() {
   const docsRef = useRef(docs);
   docsRef.current = docs;
   const [dirty, setDirty] = useState<ReadonlySet<string>>(new Set());
+  // 保存していない変更のある文書（確認の窓を待つ間も、今のものを見るため）
+  const dirtyRef = useRef(dirty);
+  dirtyRef.current = dirty;
   const consoleRef = useRef<ConsoleHandle>(null);
   const editors = useRef(new Map<string, ScriptEditorHandle>());
   // 開いたばかりのエディタで、読み終わってから移る行
@@ -108,6 +132,42 @@ export function App() {
     setActiveId(id);
   }, []);
 
+  // 異常終了から復旧した文書を開く（保存していない変更として。元のファイルは、保存するまで変えない）
+  const restoreDocs = useCallback((entries: RecoveryEntry[]) => {
+    const restored: Doc[] = entries.flatMap((entry): Doc[] => {
+      if (entry.kind === "script" && entry.path) return [{ id: `script:${entry.path}`, kind: "script", path: entry.path, title: baseName(entry.path), recovered: entry.text }];
+      if (entry.kind !== "diagram") return [];
+      const id = `diagram:${nextDiagram.current++}`;
+      return [entry.path ? { id, kind: "diagram", source: entry.path, path: entry.path, title: entry.title, recovered: entry.text } : { id, kind: "diagram", title: entry.title, recovered: entry.text }];
+    });
+    if (restored.length === 0) return;
+    // 同じファイルがもう開いていれば（起動したときに渡されたファイルなど）、そちらはそのまま
+    setDocs((prev) => [...prev, ...restored.filter((doc) => !prev.some((d) => d.id === doc.id || (doc.kind === "diagram" && d.kind === "diagram" && doc.path !== undefined && d.path === doc.path)))]);
+    setActiveId(restored[restored.length - 1].id);
+  }, []);
+
+  // 前回、保存していない変更が残ったまま終わっていたら（アプリが落ちた・電源が切れた）、復旧するか聞く
+  useEffect(() => {
+    if (recoveryAsked) return;
+    recoveryAsked = true;
+    void listRecovery()
+      .then(async (entries) => {
+        if (entries.length === 0) return;
+        const names = entries.map((entry) => `・${entry.title}`).join("\n");
+        const restore = await confirmDialog(
+          tr(
+            `前回、保存していない変更が残ったまま modelab が終わりました。復旧しますか？\n\n${names}\n\n復旧した文書は、保存するまで元のファイルを変えません。「消す」を押すと、この変更は消えます。`,
+            `modelab ended last time with unsaved changes. Recover them?\n\n${names}\n\nRecovered documents do not change the original files until you save them. Press Discard to delete these changes.`,
+          ),
+          { ok: tr("復旧する", "Recover"), cancel: tr("消す", "Discard") },
+        );
+        // 復旧した文書は、新しい鍵で書き直す
+        await clearRecovery();
+        if (restore) restoreDocs(entries);
+      })
+      .catch(() => {});
+  }, [restoreDocs]);
+
   // ファイルを種類に合わせて開く（図は図のエディタ、ほかはスクリプトのエディタ）
   const openFile = useCallback((path: string, line?: number) => (isDiagramPath(path) ? openDiagram(path) : openScript(path, line)), [openDiagram, openScript]);
   openFileRef.current = openFile;
@@ -151,7 +211,7 @@ export function App() {
 
   // loop-canvas の図の文字パラメータの値を、ワークスペースの変数にするか聞く
   const offerParameters = useCallback(
-    (values: Record<string, number>) => {
+    async (values: Record<string, number>) => {
       const entries = Object.entries(values).filter(([name]) => IDENTIFIER.test(name));
       if (entries.length === 0) return;
       const list = entries.map(([name, value]) => `${name} = ${value}`).join(tr("、", ", "));
@@ -159,7 +219,7 @@ export function App() {
         `この図（loop-canvas の図）には、文字パラメータの値があります（${list}）。ワークスペースの変数にしますか？`,
         `This diagram (a loop-canvas diagram) has values for its parameters (${list}). Make them workspace variables?`,
       );
-      if (!window.confirm(question)) return;
+      if (!(await confirmDialog(question))) return;
       void runSilently(entries.map(([name, value]) => `${name} = ${value};`).join(" "));
     },
     [runSilently],
@@ -171,23 +231,25 @@ export function App() {
     setActiveId(id);
   }, []);
 
-  const closeDoc = (id: string) => {
-    const doc = docs.find((d) => d.id === id);
+  const closeDoc = async (id: string) => {
+    const doc = docsRef.current.find((d) => d.id === id);
     if (!doc) return;
-    if (dirty.has(id) && !window.confirm(tr(`${doc.title} に保存していない変更があります。保存せずに閉じますか？`, `${doc.title} has unsaved changes. Close without saving?`))) return;
-    const index = docs.findIndex((d) => d.id === id);
-    const next = docs.filter((d) => d.id !== id);
+    if (dirtyRef.current.has(id) && !(await confirmDialog(tr(`${doc.title} に保存していない変更があります。保存せずに閉じますか？`, `${doc.title} has unsaved changes. Close without saving?`)))) return;
+    // 確認の窓を待つ間に変わっているかもしれないので、今の一覧から消す
+    const current = docsRef.current;
+    const index = current.findIndex((d) => d.id === id);
+    const next = current.filter((d) => d.id !== id);
     setDocs(next);
     setDocDirty(id, false);
     editors.current.delete(id);
-    if (activeId === id) setActiveId(next[Math.max(0, index - 1)]?.id ?? "");
+    setActiveId((active) => (active === id ? (next[Math.max(0, index - 1)]?.id ?? "") : active));
   };
 
   const onChangeDir = async (path: string) => {
     try {
       setCwd(await changeDir(path));
     } catch (error) {
-      window.alert(String(error));
+      void alertDialog(String(error));
     }
   };
 
@@ -196,18 +258,24 @@ export function App() {
     try {
       setCwd(await changeDir(await copySamples()));
     } catch (error) {
-      window.alert(String(error));
+      void alertDialog(String(error));
     }
   };
 
-  // 保存していない変更があれば、ウィンドウを閉じる前に確かめる
+  // 保存していない変更があれば、メインウィンドウを閉じる前に確かめる（Tauri のウィンドウは beforeunload では止められない）。
+  // 閉じたら、Rust の側で復旧用のファイルを消す
   useEffect(() => {
-    const warn = (event: BeforeUnloadEvent) => {
-      if (dirty.size > 0) event.preventDefault();
-    };
-    window.addEventListener("beforeunload", warn);
-    return () => window.removeEventListener("beforeunload", warn);
-  }, [dirty]);
+    const unlisten = getCurrentWindow().onCloseRequested(async (event) => {
+      const titles = docsRef.current.filter((d) => dirtyRef.current.has(d.id)).map((d) => `・${d.title}`);
+      if (titles.length === 0) return;
+      const quit = await confirmDialog(
+        tr(`保存していない変更があります。保存せずに終了しますか？\n\n${titles.join("\n")}`, `There are unsaved changes. Quit without saving?\n\n${titles.join("\n")}`),
+        { ok: tr("保存せずに終了", "Quit without saving"), cancel: tr("キャンセル", "Cancel") },
+      );
+      if (!quit) event.preventDefault();
+    });
+    return () => void unlisten.then((off) => off());
+  }, []);
 
   const renderDoc = (doc: Doc, active: boolean) => {
     switch (doc.kind) {
@@ -227,6 +295,8 @@ export function App() {
               setVersion((v) => v + 1);
               openDiagram(path);
             }}
+            recoveryKey={doc.id}
+            recovered={doc.recovered}
           />
         );
       case "script":
@@ -248,6 +318,8 @@ export function App() {
             onDirtyChange={(isDirty) => setDocDirty(doc.id, isDirty)}
             onRun={run}
             onSaved={() => setVersion((v) => v + 1)}
+            recoveryKey={doc.id}
+            recovered={doc.recovered}
           />
         );
       case "matrix":
@@ -284,7 +356,7 @@ export function App() {
         <Splitter axis="x" label={tr("現在のフォルダの幅", "Current folder width")} onStart={() => (dragStart.current = sizes)} onDrag={(d) => resize("folder", dragStart.current.folder + d)} />
         <main className="ml-center">
           <section className="ml-documents" aria-label={tr("文書", "Documents")}>
-            <DocumentArea docs={docs} activeId={activeId} dirty={dirty} onSelect={setActiveId} onClose={closeDoc} render={renderDoc} onOpenSamples={() => void openSamples()} />
+            <DocumentArea docs={docs} activeId={activeId} dirty={dirty} onSelect={setActiveId} onClose={(id) => void closeDoc(id)} render={renderDoc} onOpenSamples={() => void openSamples()} />
           </section>
           <Splitter axis="y" label={tr("コンソールの高さ", "Console height")} onStart={() => (dragStart.current = sizes)} onDrag={(d) => resize("console", dragStart.current.console - d)} />
           <section className="ml-console-area" style={{ height: sizes.console }} aria-label={tr("コンソール", "Console")}>

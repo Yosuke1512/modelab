@@ -6,8 +6,9 @@ import { tr, useLang } from "../i18n";
 
 // 図の source は開いたファイル（新しい図ならなし）、path は今の保存先（.json から開いた図は、保存するまでなし）
 export type Doc =
-  | { id: string; kind: "diagram"; title: string; source?: string; path?: string }
-  | { id: string; kind: "script"; path: string; title: string }
+  // recovered: 異常終了から復旧した中身（あれば、ファイルの中身の代わりに出す）
+  | { id: string; kind: "diagram"; title: string; source?: string; path?: string; recovered?: string }
+  | { id: string; kind: "script"; path: string; title: string; recovered?: string }
   | { id: string; kind: "matrix"; name: string; title: string };
 
 type Props = {

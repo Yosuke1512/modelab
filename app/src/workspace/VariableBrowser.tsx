@@ -6,6 +6,7 @@ import { useState, type MouseEvent } from "react";
 import type { VarInfo } from "../backend";
 import { ContextMenu, type MenuState } from "../common/ContextMenu";
 import { tr, useLang } from "../i18n";
+import { alertDialog } from "../common/dialogs";
 
 type Props = {
   variables: VarInfo[];
@@ -24,7 +25,7 @@ export function VariableBrowser({ variables, onOpen, onRun }: Props) {
     const name = window.prompt(title, initial)?.trim();
     if (!name) return undefined;
     if (!IDENTIFIER.test(name)) {
-      window.alert(tr(`「${name}」は変数の名前に使えません（英字で始まる英数字と _）。`, `"${name}" cannot be a variable name (use letters, digits and _, starting with a letter).`));
+      void alertDialog(tr(`「${name}」は変数の名前に使えません（英字で始まる英数字と _）。`, `"${name}" cannot be a variable name (use letters, digits and _, starting with a letter).`));
       return undefined;
     }
     return name;

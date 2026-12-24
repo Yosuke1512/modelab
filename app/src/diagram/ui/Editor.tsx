@@ -45,6 +45,8 @@ import { useSaveShortcuts } from "./state/useSaveShortcuts";
 import { useUndoRedoShortcuts } from "./state/useUndoRedoShortcuts";
 import { useUnsavedChangesWarning } from "./state/useUnsavedChangesWarning";
 import { tr, useLang } from "../../i18n";
+import { recoveryWriter } from "../../recovery";
+import { alertDialog, confirmDialog } from "../../common/dialogs";
 
 // 外から、このペインを操作するための窓口。
 // apply: 図を編集する（子の図を保存したときに、親の図のブロックの式を更新する）。open: ファイルを開いて、今の図と置き換える
@@ -81,6 +83,8 @@ type Props = {
   workspaceVersion?: number;
   // 言語の文を黙って実行する（数値の形をワークスペースに書き出す）。エラーがあればその文を返す
   onEval?: (code: string) => Promise<string | undefined>;
+  // 保存していない図を書く、復旧用のファイルの鍵（文書の ID。なければ書かない）
+  recoveryKey?: string;
 };
 
 // 端子のラベルを、変数の名前に使う形にする（"R(s)" → "R"、"\theta_{ref}" → "theta_ref"）
@@ -89,7 +93,7 @@ function labelKey(label: string): string {
   return plain.replace(/(\(s\)|\(z\)|\(t\)|\[k\])$/, "");
 }
 
-const showError = (error: unknown) => alert(error instanceof Error ? error.message : String(error));
+const showError = (error: unknown) => void alertDialog(error instanceof Error ? error.message : String(error));
 
 // 図全体を表示するときの余白（パネルはキャンバスの外のサイドバーに出すので、四方とも同じ）
 const FIT_VIEW_OPTIONS = { padding: "40px" } as const;
@@ -116,6 +120,7 @@ export function Editor({
   onDirtyChange,
   workspaceVersion,
   onEval,
+  recoveryKey,
 }: Props) {
   useLang();
   const { diagram, canUndo, canRedo, actions } = useDiagramHistory(initialDiagram);
@@ -143,6 +148,15 @@ export function Editor({
   const dirty = !isSameDiagram(diagram, savedDiagram);
   useUnsavedChangesWarning(dirty);
   useEffect(() => onDirtyChange?.(dirty), [dirty, onDirtyChange]);
+
+  // 保存していない図を、復旧用のファイルに書く（保存したら消す。閉じたら消す）
+  const recovery = useMemo(() => (recoveryKey ? recoveryWriter(recoveryKey) : undefined), [recoveryKey]);
+  useEffect(() => {
+    if (!recovery) return;
+    if (dirty) recovery.schedule(() => ({ kind: "diagram", path: file.path ?? null, title: file.name, text: serializeDiagram(diagram) }));
+    else recovery.discard();
+  }, [recovery, dirty, diagram, file]);
+  useEffect(() => () => recovery?.discard(), [recovery]);
   const canvasRef = useRef<HTMLDivElement>(null);
   // 図ごとに別の id にする（同じだと、背景の点の模様を別の図のもので描いてしまう）
   const flowId = `lc-flow${useId()}`;
@@ -198,7 +212,7 @@ export function Editor({
 
   const open = async (path: string) => {
     if (linked || (confirmReplace && !confirmReplace())) return;
-    if (dirty && !window.confirm(tr(`${file.name} に保存していない変更があります。保存せずに別の図を開きますか？`, `${file.name} has unsaved changes. Open another diagram without saving?`))) return;
+    if (dirty && !(await confirmDialog(tr(`${file.name} に保存していない変更があります。保存せずに別の図を開きますか？`, `${file.name} has unsaved changes. Open another diagram without saving?`)))) return;
     try {
       const opened = await readFile(path);
       const loaded = parseDiagram(opened.text);
@@ -269,7 +283,7 @@ export function Editor({
     const path = joinPath(dir, name);
     try {
       if ((await fileModified(path)) !== null) {
-        if (!window.confirm(tr(`${name} はもうあります。この図をブロック ${block.symbol} の中身にしますか？`, `${name} already exists. Use that diagram as the inside of block ${block.symbol}?`))) return;
+        if (!(await confirmDialog(tr(`${name} はもうあります。この図をブロック ${block.symbol} の中身にしますか？`, `${name} already exists. Use that diagram as the inside of block ${block.symbol}?`)))) return;
       } else {
         await createFile(path);
         await writeTextFile(path, serializeDiagram(subsystemTemplate(block, diagram.ts)));

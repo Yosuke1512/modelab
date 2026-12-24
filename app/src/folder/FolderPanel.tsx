@@ -6,6 +6,7 @@ import { useCallback, useEffect, useState, type MouseEvent } from "react";
 import { createDir, createFile, dirName, joinPath, listDir, renamePath, samePath, trashPath, type DirEntry } from "../backend";
 import { ContextMenu, type MenuItem, type MenuState } from "../common/ContextMenu";
 import { tr, useLang } from "../i18n";
+import { alertDialog, confirmDialog } from "../common/dialogs";
 
 type Props = {
   cwd: string;
@@ -75,7 +76,7 @@ export function FolderPanel({ cwd, refreshToken, onChangeDir, onOpenFile, onCrea
     return () => window.removeEventListener("focus", reload);
   }, [reload]);
 
-  const report = (e: unknown) => window.alert(String(e));
+  const report = (e: unknown) => void alertDialog(String(e));
 
   const newFile = async () => {
     const name = window.prompt(tr("新しいスクリプトの名前", "Name of the new script"), "untitled.m");
@@ -125,7 +126,7 @@ export function FolderPanel({ cwd, refreshToken, onChangeDir, onOpenFile, onCrea
   };
 
   const remove = async (entry: DirEntry) => {
-    if (!window.confirm(tr(`「${entry.name}」をごみ箱に入れますか？`, `Move "${entry.name}" to the trash?`))) return;
+    if (!(await confirmDialog(tr(`「${entry.name}」をごみ箱に入れますか？`, `Move "${entry.name}" to the trash?`)))) return;
     try {
       await trashPath(entry.path);
       reload();
