@@ -2,6 +2,7 @@
 # v で始まるタグを push したときと、Actions の画面から手で動かしたときに動く（Windows のマシンの時間を使いすぎないように）。
 # できたもの（実行ファイルと、NSIS のインストーラー）は、実行のページの Artifacts からダウンロードする。
 # タグのときは、インストーラーを付けたリリースの下書きも作る（中身を確かめてから、GitHub の画面で公開する）。
+# リリースの説明は docs/releases/<タグ>.md。テストが通らなければ、ビルドとリリースの下書きはしない。
 name: windows
 
 on:
@@ -18,8 +19,8 @@ jobs:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
-      - name: 言語のテスト
-        run: cargo test -p modelab-lang
+      - name: 言語とアプリのテスト
+        run: cargo test -p modelab-lang -p modelab-app
       - uses: pnpm/action-setup@v4
         with:
           package_json_file: app/package.json
@@ -36,6 +37,7 @@ jobs:
           pnpm vitest run
 
   build:
+    needs: test
     runs-on: windows-latest
     permissions:
       # リリースの下書きを作る
@@ -70,4 +72,6 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           draft: true
+          name: modelab ${{ github.ref_name }}
+          body_path: docs/releases/${{ github.ref_name }}.md
           files: target/release/bundle/nsis/*-setup.exe
