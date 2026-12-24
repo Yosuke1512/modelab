@@ -136,7 +136,8 @@ export function FolderPanel({ cwd, refreshToken, onChangeDir, onOpenFile, onCrea
   };
 
   const load = (entry: DirEntry) => onRun(`load(${fileArgument(entry, cwd)})`);
-  const readTable = (entry: DirEntry) => onRun(`${variableNameOf(entry.name)} = readmatrix(${fileArgument(entry, cwd)})`);
+  // 行の多いファイルで、コンソールの表示に時間がかからないように、; を付ける（値はワークスペースで見られる）
+  const readTable = (entry: DirEntry) => onRun(`${variableNameOf(entry.name)} = readmatrix(${fileArgument(entry, cwd)});`);
 
   const open = (entry: DirEntry) => {
     if (entry.isDir) onChangeDir(entry.path);
