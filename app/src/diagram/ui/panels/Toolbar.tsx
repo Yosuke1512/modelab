@@ -1,21 +1,22 @@
-// 図の文書の上に 1 段で並べる操作（保存、元に戻す・やり直す、連続時間・離散時間、要素の追加、画像の書き出し）。
-// 要素の追加はアイコンだけのボタン（名前はマウスを乗せると出る）、画像の書き出しはメニューにまとめる。
+// 図の文書の上の操作。ふだんは「ファイル」「要素」のタブ、「実行」、伝達関数と応答のパネルの切り替えの 4 つだけを 1 段に並べる。
+// タブを押すと、その中身をすぐ下の段に出し、もう一度押すと閉じる。
 
-import { useEffect, useState, type ComponentType } from "react";
+import { useEffect, useId, useState, type ComponentType } from "react";
 import type { NodeKind } from "../../core/model/types";
 import { IconBlock, IconBranch, IconFromWorkspace, IconImage, IconInput, IconOutput, IconRedo, IconRun, IconSidePanel, IconToWorkspace, IconSave, IconSaveAs, IconSum, IconUndo } from "../icons";
 import { Menu } from "./Menu";
+import type { ToolbarTab } from "../state/toolbarTab";
 import { tr, useLang } from "../../../i18n";
 
-// label は「〜を追加」の形にして出す
-const palette = (): { kind: NodeKind; add: string; icon: ComponentType }[] => [
-  { kind: "input", add: tr("入力端子を追加", "Add input terminal"), icon: IconInput },
-  { kind: "output", add: tr("出力端子を追加", "Add output terminal"), icon: IconOutput },
-  { kind: "block", add: tr("ブロックを追加", "Add block"), icon: IconBlock },
-  { kind: "sum", add: tr("加え合わせ点を追加", "Add summing point"), icon: IconSum },
-  { kind: "branch", add: tr("引き出し点を追加", "Add branch point"), icon: IconBranch },
-  { kind: "fromWorkspace", add: tr("From Workspace を追加（変数を信号にする）", "Add From Workspace (a variable as a signal)"), icon: IconFromWorkspace },
-  { kind: "toWorkspace", add: tr("To Workspace を追加（信号を変数に入れる）", "Add To Workspace (a signal into a variable)"), icon: IconToWorkspace },
+// name はボタンに書く短い名前、add は説明
+const palette = (): { kind: NodeKind; name: string; add: string; icon: ComponentType }[] => [
+  { kind: "input", name: tr("入力端子", "Input"), add: tr("入力端子を追加", "Add input terminal"), icon: IconInput },
+  { kind: "output", name: tr("出力端子", "Output"), add: tr("出力端子を追加", "Add output terminal"), icon: IconOutput },
+  { kind: "block", name: tr("ブロック", "Block"), add: tr("ブロックを追加", "Add block"), icon: IconBlock },
+  { kind: "sum", name: tr("加え合わせ点", "Sum"), add: tr("加え合わせ点を追加", "Add summing point"), icon: IconSum },
+  { kind: "branch", name: tr("引き出し点", "Branch"), add: tr("引き出し点を追加", "Add branch point"), icon: IconBranch },
+  { kind: "fromWorkspace", name: "From Workspace", add: tr("From Workspace を追加（変数を信号にする）", "Add From Workspace (a variable as a signal)"), icon: IconFromWorkspace },
+  { kind: "toWorkspace", name: "To Workspace", add: tr("To Workspace を追加（信号を変数に入れる）", "Add To Workspace (a signal into a variable)"), icon: IconToWorkspace },
 ];
 
 type Props = {
@@ -33,6 +34,9 @@ type Props = {
   simulating?: boolean;
   simulated?: { names: string[]; seconds: number };
   onExport: (format: "svg" | "png") => void;
+  // 下の段に中身を出しているタブ（閉じていれば undefined）と、タブを押したときの動き
+  tab?: ToolbarTab;
+  onSelectTab: (tab: ToolbarTab) => void;
   // 伝達関数と応答のパネルを出しているかと、その切り替え
   panelOpen: boolean;
   onTogglePanel: () => void;
@@ -95,93 +99,99 @@ function TimeDomain({ ts, onChange }: { ts?: number; onChange: (ts: number | und
   );
 }
 
-export function Toolbar({ canUndo, canRedo, linked = false, onUndo, onRedo, onAdd, onSave, onSaveAs, onSimulate, simulating, simulated, onExport, panelOpen, onTogglePanel, ts, onChangeTs }: Props) {
+export function Toolbar({ canUndo, canRedo, linked = false, onUndo, onRedo, onAdd, onSave, onSaveAs, onSimulate, simulating, simulated, onExport, tab, onSelectTab, panelOpen, onTogglePanel, ts, onChangeTs }: Props) {
   useLang();
+  const panelId = useId();
   const linkedHint = tr("中身の図のタブでは使えません", "Not available in the tab of an inner diagram");
+  const tabButton = (name: ToolbarTab, label: string) => (
+    <button type="button" role="tab" className="lc-toolbar-tab" aria-selected={tab === name} aria-controls={tab === name ? panelId : undefined} onClick={() => onSelectTab(name)}>
+      {label}
+    </button>
+  );
+  const toggleLabel = panelOpen ? tr("伝達関数と応答のパネルを隠す", "Hide the transfer function and response panel") : tr("伝達関数と応答のパネルを出す", "Show the transfer function and response panel");
   return (
-    <div className="lc-toolbar" role="toolbar" aria-label={tr("図の操作", "Diagram")}>
-      <div className="lc-toolbar-group" role="group" aria-label={tr("ファイル", "File")}>
-        <button type="button" onClick={onSave} title={tr("上書き保存 (Ctrl+S)", "Save (Ctrl+S)")}>
-          <IconSave />
-          {tr("保存", "Save")}
-        </button>
-        <button type="button" onClick={onSaveAs} disabled={linked} title={linked ? linkedHint : tr("名前を付けて保存 (Ctrl+Shift+S)", "Save as (Ctrl+Shift+S)")}>
-          <IconSaveAs />
-          {tr("別名で保存", "Save as")}
-        </button>
-      </div>
-
-      <div className="lc-toolbar-group" role="group" aria-label={tr("編集", "Edit")}>
-        <button type="button" className="lc-icon-button" onClick={onUndo} disabled={!canUndo} aria-label={tr("元に戻す", "Undo")} title={tr("元に戻す (Ctrl+Z)", "Undo (Ctrl+Z)")}>
-          <IconUndo />
-        </button>
-        <button type="button" className="lc-icon-button" onClick={onRedo} disabled={!canRedo} aria-label={tr("やり直す", "Redo")} title={tr("やり直す (Ctrl+Shift+Z)", "Redo (Ctrl+Shift+Z)")}>
-          <IconRedo />
-        </button>
-      </div>
-
-      <div className="lc-toolbar-group" role="group" aria-label={tr("要素の追加", "Add elements")}>
-        <span className="lc-toolbar-label">{tr("追加", "Add")}</span>
-        {palette().map(({ kind, add, icon: ItemIcon }) => (
-          <button key={kind} type="button" className="lc-icon-button" onClick={() => onAdd(kind)} aria-label={add} title={add}>
-            <ItemIcon />
-          </button>
-        ))}
-      </div>
-
-      {onChangeTs && <TimeDomain ts={ts} onChange={onChangeTs} />}
-
-      {onSimulate && (
-        <div className="lc-toolbar-group" role="group" aria-label={tr("シミュレーション", "Simulation")}>
+    <div className="lc-toolbar">
+      <div className="lc-toolbar-main">
+        <div className="lc-toolbar-tabs" role="tablist" aria-label={tr("図の操作", "Diagram")}>
+          {tabButton("file", tr("ファイル", "File"))}
+          {tabButton("elements", tr("要素", "Elements"))}
+        </div>
+        {onSimulate && (
           <button
             type="button"
+            className="lc-run-button"
             onClick={onSimulate}
             disabled={simulating}
             aria-busy={simulating}
-            title={tr("From Workspace の信号を入れたときの応答を計算し、To Workspace の変数に入れる", "Compute the response to the From Workspace signals and put it into the To Workspace variables")}
+            title={tr("シミュレーションを実行する（From Workspace の信号を入れたときの応答を計算し、To Workspace の変数に入れる）", "Run the simulation (compute the response to the From Workspace signals and put it into the To Workspace variables)")}
           >
             {simulating ? <span className="lc-spinner" aria-hidden /> : <IconRun />}
-            {tr("シミュレーション", "Simulate")}
+            {tr("実行", "Run")}
           </button>
-          {simulated && (
-            <span className={simulated.names.length > 0 ? "lc-simulated" : "lc-simulated lc-simulated--stopped"} role="status">
-              {simulated.names.length > 0
-                ? tr(
-                    `✓ 完了（${simulated.seconds.toFixed(1)} 秒）→ ${simulated.names.join("、")}`,
-                    `✓ Done (${simulated.seconds.toFixed(1)} s) → ${simulated.names.join(", ")}`,
-                  )
-                : tr("停止しました（変数は変えていません）", "Stopped (no variables changed)")}
-            </span>
-          )}
-        </div>
-      )}
-
-      <div className="lc-toolbar-group lc-toolbar-end" role="group" aria-label={tr("画像の書き出し", "Export image")}>
-        <Menu
-          label={tr("書き出し", "Export")}
-          icon={IconImage}
-          showLabel
-          anchored
-          buttonClassName="lc-toolbar-menu"
-          items={[
-            { label: tr("SVG で書き出す", "Export as SVG"), icon: IconImage, onSelect: () => onExport("svg") },
-            { label: tr("PNG で書き出す", "Export as PNG"), icon: IconImage, onSelect: () => onExport("png") },
-          ]}
-        />
-      </div>
-
-      <div className="lc-toolbar-group lc-toolbar-pin">
-        <button
-          type="button"
-          className="lc-panel-toggle"
-          aria-pressed={panelOpen}
-          onClick={onTogglePanel}
-          title={panelOpen ? tr("伝達関数と応答のパネルを隠す", "Hide the transfer function and response panel") : tr("伝達関数と応答のパネルを出す", "Show the transfer function and response panel")}
-        >
+        )}
+        {simulated && (
+          <span className={simulated.names.length > 0 ? "lc-simulated" : "lc-simulated lc-simulated--stopped"} role="status" title={simulated.names.join(", ")}>
+            {simulated.names.length > 0
+              ? tr(
+                  `✓ 完了（${simulated.seconds.toFixed(1)} 秒）→ ${simulated.names.join("、")}`,
+                  `✓ Done (${simulated.seconds.toFixed(1)} s) → ${simulated.names.join(", ")}`,
+                )
+              : tr("停止しました（変数は変えていません）", "Stopped (no variables changed)")}
+          </span>
+        )}
+        <button type="button" className="lc-panel-toggle" aria-pressed={panelOpen} aria-label={toggleLabel} title={toggleLabel} onClick={onTogglePanel}>
           <IconSidePanel />
-          {tr("伝達関数・応答", "Analysis")}
         </button>
       </div>
+
+      {tab === "file" && (
+        <div id={panelId} className="lc-toolbar-row" role="tabpanel" aria-label={tr("ファイル", "File")}>
+          <div className="lc-toolbar-group" role="group" aria-label={tr("保存", "Save")}>
+            <button type="button" onClick={onSave} title={tr("上書き保存 (Ctrl+S)", "Save (Ctrl+S)")}>
+              <IconSave />
+              {tr("保存", "Save")}
+            </button>
+            <button type="button" onClick={onSaveAs} disabled={linked} title={linked ? linkedHint : tr("名前を付けて保存 (Ctrl+Shift+S)", "Save as (Ctrl+Shift+S)")}>
+              <IconSaveAs />
+              {tr("別名で保存", "Save as")}
+            </button>
+          </div>
+          <div className="lc-toolbar-group" role="group" aria-label={tr("編集", "Edit")}>
+            <button type="button" onClick={onUndo} disabled={!canUndo} title={tr("元に戻す (Ctrl+Z)", "Undo (Ctrl+Z)")}>
+              <IconUndo />
+              {tr("元に戻す", "Undo")}
+            </button>
+            <button type="button" onClick={onRedo} disabled={!canRedo} title={tr("やり直す (Ctrl+Shift+Z)", "Redo (Ctrl+Shift+Z)")}>
+              <IconRedo />
+              {tr("やり直す", "Redo")}
+            </button>
+          </div>
+          {onChangeTs && <TimeDomain ts={ts} onChange={onChangeTs} />}
+          <div className="lc-toolbar-group" role="group" aria-label={tr("画像の書き出し", "Export image")}>
+            <Menu
+              label={tr("画像の書き出し", "Export image")}
+              icon={IconImage}
+              showLabel
+              anchored
+              buttonClassName="lc-toolbar-menu"
+              items={[
+                { label: tr("SVG で書き出す", "Export as SVG"), icon: IconImage, onSelect: () => onExport("svg") },
+                { label: tr("PNG で書き出す", "Export as PNG"), icon: IconImage, onSelect: () => onExport("png") },
+              ]}
+            />
+          </div>
+        </div>
+      )}
+      {tab === "elements" && (
+        <div id={panelId} className="lc-toolbar-row" role="tabpanel" aria-label={tr("要素", "Elements")}>
+          {palette().map(({ kind, name, add, icon: ItemIcon }) => (
+            <button key={kind} type="button" onClick={() => onAdd(kind)} aria-label={add} title={add}>
+              <ItemIcon />
+              {name}
+            </button>
+          ))}
+        </div>
+      )}
     </div>
   );
 }

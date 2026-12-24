@@ -352,8 +352,8 @@ function NodeEditor({
           />
           <p className="lc-hint">
             {tr(
-              "ツールバーの「シミュレーション」を押すと、この信号を [時刻 値] の行列としてワークスペースに入れます（例: plot(y(:,1), y(:,2))）",
-              "Press Simulate in the toolbar to put this signal into the workspace as a [time value] matrix (e.g. plot(y(:,1), y(:,2)))",
+              "図の上の「実行」を押すと、この信号を [時刻 値] の行列としてワークスペースに入れます（例: plot(y(:,1), y(:,2))）",
+              "Press Run above the diagram to put this signal into the workspace as a [time value] matrix (e.g. plot(y(:,1), y(:,2)))",
             )}
           </p>
         </>

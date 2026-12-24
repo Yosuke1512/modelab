@@ -13,11 +13,12 @@ import {
   SelectionMode,
   useReactFlow,
 } from "@xyflow/react";
-import { useEffect, useId, useImperativeHandle, useMemo, useRef, useState, type Ref } from "react";
+import { useEffect, useId, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type Ref } from "react";
 import { copyFragment, pasteFragment, pasteOffset } from "../core/model/clipboard";
 import { baseName as fileNameOf, createFile, dirName, fileModified, interrupt, joinPath, readTextFile, writeTextFile } from "../../backend";
 import { syncAllPorts, terminalsOf, type Terminals } from "../core/model/blockPorts";
 import { useSidePanel } from "./state/sidePanel";
+import { useToolbarTab, type ToolbarTab } from "./state/toolbarTab";
 import { SimulationBanner } from "./SimulationBanner";
 import { addNode, isSameDiagram, removeElements, updateNode, updateWire } from "../core/model/edit";
 import { diagramFileNameInFolder, subsystemFileName, subsystemTemplate } from "../core/model/subsystem";
@@ -140,10 +141,11 @@ export function Editor({
   // サイドバーの下で見せるもの（伝達関数か応答）と、サイドバーの幅
   const [sideTab, setSideTab] = useState<SideTab>("derivation");
   const [panelOpen, togglePanel] = useSidePanel();
+  const [toolbarTab, selectToolbarTab] = useToolbarTab();
   const [sideWidth, setSideWidth] = useState(SIDEBAR_WIDTH);
   const sideWidthAtDrag = useRef(SIDEBAR_WIDTH);
   const { flowProps, selection, select, measured, routes } = useFlowBinding(diagram, actions, highlight);
-  const { screenToFlowPosition, fitView } = useReactFlow();
+  const { screenToFlowPosition, fitView, getViewport, setViewport } = useReactFlow();
   const [connecting, setConnecting] = useState(false);
   const touch = useTouch();
   const fitViewOptions = FIT_VIEW_OPTIONS;
@@ -228,6 +230,21 @@ export function Editor({
   }, [recovery, dirty, diagram, file]);
   useEffect(() => () => recovery?.discard(), [recovery]);
   const canvasRef = useRef<HTMLDivElement>(null);
+
+  // ツールバーの段を開け閉めしてキャンバスの上端が動いたら、その分だけ表示範囲をずらし、図を画面の同じ位置に保つ（描かれる前に合わせる）
+  const canvasTop = useRef<number>(undefined);
+  const pressToolbarTab = (tab: ToolbarTab) => {
+    canvasTop.current = canvasRef.current?.getBoundingClientRect().top;
+    selectToolbarTab(tab);
+  };
+  useLayoutEffect(() => {
+    const before = canvasTop.current;
+    canvasTop.current = undefined;
+    const after = canvasRef.current?.getBoundingClientRect().top;
+    if (before === undefined || after === undefined || before === after) return;
+    const { x, y, zoom } = getViewport();
+    void setViewport({ x, y: y + before - after, zoom });
+  }, [toolbarTab, getViewport, setViewport]);
   // 図ごとに別の id にする（同じだと、背景の点の模様を別の図のもので描いてしまう）
   const flowId = `lc-flow${useId()}`;
   useUndoRedoShortcuts(actions.undo, actions.redo, active);
@@ -418,6 +435,8 @@ export function Editor({
         simulating={simulating}
         simulated={simulated?.diagram === diagram ? simulated : undefined}
         onExport={(format) => void exportImage(format)}
+        tab={toolbarTab}
+        onSelectTab={pressToolbarTab}
         panelOpen={panelOpen}
         onTogglePanel={() => {
           setHighlight(null);
