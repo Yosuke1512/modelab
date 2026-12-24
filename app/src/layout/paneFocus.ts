@@ -1,4 +1,4 @@
-// ペインの間を Ctrl+H・J・K・L か Ctrl+矢印キーで移る。
+// ペインの間を Ctrl+H・J・K・L か Ctrl+矢印キーで移る。ペインの中のタブは Ctrl+Tab と Ctrl+Shift+Tab で移る。
 
 import type { Side } from "./panes";
 
@@ -12,6 +12,12 @@ export function paneKey(event: Key): { side: Side; arrow: boolean } | undefined 
   const key = event.key.toLowerCase();
   const side = Object.hasOwn(KEYS, key) ? KEYS[key] : undefined;
   return side && { side, arrow: key.startsWith("arrow") };
+}
+
+/** タブを移るキー（Ctrl+Tab で次、Ctrl+Shift+Tab で前）なら、その向き */
+export function tabKey(event: Key): 1 | -1 | undefined {
+  if (event.key !== "Tab" || !event.ctrlKey || event.metaKey || event.altKey || event.isComposing) return undefined;
+  return event.shiftKey ? -1 : 1;
 }
 
 /** ペインで前に出ている文書の、キー入力を受けるところ（エディタの本文、行列の表。ほかは文書の枠）に移る */

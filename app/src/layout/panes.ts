@@ -46,6 +46,13 @@ export function openTab(layout: Layout, tab: string, pane = layout.focus): Layou
 export const showTab = (layout: Layout, tab: string, pane: number): Layout =>
   changePane(layout, paneOf(layout, tab)?.id ?? pane, (p) => ({ ...p, tabs: p.tabs.includes(tab) ? p.tabs : [...p.tabs, tab], active: tab }));
 
+/** 使っているペインの中で、step だけ隣のタブ（端の次は反対の端）。ほかにタブがなければ undefined */
+export function nextTab(layout: Layout, step: 1 | -1): string | undefined {
+  const pane = panesOf(layout.root).find((p) => p.id === layout.focus);
+  if (!pane || pane.tabs.length < 2) return undefined;
+  return pane.tabs[(pane.tabs.indexOf(pane.active) + step + pane.tabs.length) % pane.tabs.length];
+}
+
 /** 新しい図を出すペイン。ほかの図があるペイン、空のペイン、使っているペインの順 */
 export function paneForFigure(layout: Layout, isFigure: (tab: string) => boolean): number {
   const panes = panesOf(layout.root);

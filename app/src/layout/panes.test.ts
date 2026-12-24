@@ -1,10 +1,18 @@
 import { describe, expect, it } from "vitest";
-import { CONSOLE, closeTab, dropSide, emptyLayout, focusPane, moveTab, neighbor, openTab, paneForFigure, panesOf, place, removePane, setRatio, showTab, splitPane, type Layout } from "./panes";
+import { CONSOLE, closeTab, dropSide, emptyLayout, focusPane, moveTab, neighbor, nextTab, openTab, paneForFigure, panesOf, place, removePane, setRatio, showTab, splitPane, type Layout } from "./panes";
 
 const open = (...tabs: string[]) => tabs.reduce((l, t) => openTab(l, t), emptyLayout());
 const show = (l: Layout) => panesOf(l.root).map((p) => `${p.id}${p.id === l.focus ? "!" : ""}:${p.tabs.map((t) => (t === p.active ? `${t}*` : t)).join(",")}`);
 
 describe("ペイン分割", () => {
+  it("使っているペインの中で、隣のタブに移る", () => {
+    const l = open("a", "b", "c");
+    expect([nextTab(l, 1), nextTab(l, -1), nextTab(openTab(l, "a"), -1)]).toEqual(["a", "b", "c"]);
+    expect([nextTab(open("a"), 1), nextTab(emptyLayout(), 1)]).toEqual([undefined, undefined]);
+    // 分けたペインには移らない
+    expect(nextTab(splitPane(l, 1, "right", "c"), 1)).toBeUndefined();
+  });
+
   it("タブを新しいペインに移して分ける。空のペインも作れる", () => {
     const split = splitPane(open("a", "b"), 1, "right", "b");
     expect(show(split)).toEqual(["1:a*", "2!:b*"]);

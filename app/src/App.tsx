@@ -33,8 +33,8 @@ import { useFigures } from "./figure/figures";
 import { FolderPanel } from "./folder/FolderPanel";
 import { isLang, tr, useLang } from "./i18n";
 import { changeLanguage, reloadSettings, settings, settingsState, startupCommands, useSettings } from "./settings";
-import { focusDocument, paneKey } from "./layout/paneFocus";
-import { CONSOLE, closeTab, emptyLayout, focusPane, moveTab, neighbor, openTab, paneForFigure, removePane, setRatio, showTab, splitPane } from "./layout/panes";
+import { focusDocument, paneKey, tabKey } from "./layout/paneFocus";
+import { CONSOLE, closeTab, emptyLayout, focusPane, moveTab, neighbor, nextTab, openTab, paneForFigure, removePane, setRatio, showTab, splitPane } from "./layout/panes";
 import { Splitter, usePaneSizes } from "./layout/Splitter";
 import { MatrixEditor } from "./workspace/MatrixEditor";
 import { VariableBrowser } from "./workspace/VariableBrowser";
@@ -315,11 +315,22 @@ export function App() {
   }, []);
 
   // Ctrl+H・J・K・L か Ctrl+矢印キーで、文書のペインとコンソールの間を移る。左の列からは、右で文書に移る。
-  // エディタや Vim より先に受ける
+  // Ctrl+Tab と Ctrl+Shift+Tab で、使っているペインのタブを移る（コンソールからは、移ったタブの文書に入る）。エディタや Vim より先に受ける
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
-      const key = paneKey(event);
       const at = event.target instanceof Element ? event.target : null;
+      const step = tabKey(event);
+      if (step && !at?.closest("dialog, [role=dialog]")) {
+        event.preventDefault();
+        event.stopPropagation();
+        const tab = nextTab(layoutRef.current, step);
+        if (tab) {
+          setLayout((prev) => openTab(prev, tab));
+          enterPane();
+        }
+        return;
+      }
+      const key = paneKey(event);
       if (!key || at?.closest("dialog, [role=dialog]")) return;
       const { focus } = layoutRef.current;
       const side = at?.closest(".ml-side");
