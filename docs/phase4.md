@@ -241,7 +241,7 @@
 
 - 図の目盛りの有効数字と書式、画像の保存のコマンド、図のツールバーの整理をまとめた版（リリースノートは `docs/releases/v0.2.1.md`）
 
-## 正式リリースの準備: チュートリアルをアプリに入れる・Linux 版を配る（v0.2.1 のあと）
+## 正式リリースの準備: チュートリアルをアプリに入れる・Linux 版を配る（v1.0.0）
 
 - チュートリアル: 上の「チュートリアル」か、文書がないときの案内の「チュートリアルを読む」で、タブに開く。`docs/tutorial.md` をビルドのときにアプリに入れる（`?raw`）ので、ネットなしで読め、GitHub の文書といつも同じ。HTML にするのは `marked`（`tutorialHtml.ts`）
   - 本文のサンプルの名前（`lesson03_step_response.m` など）は、押すとサンプルを写してそのファイルを開く。開ける名前は `samples.ts`（`samples/` と同じかをテストで確かめる）
@@ -253,3 +253,7 @@
   - 段階 4 では Windows だけだった `tauri-plugin-single-instance` を、Linux でも使う。2 つ起動すると、片方を閉じたときにもう片方の復旧用のファイルも消えるため
 - ライブラリのライセンスの一覧に、Linux 版だけに入るライブラリも入れる（`about.toml` の `targets`）
 - GitHub Actions: `windows.yml` を `release.yml` にして、Windows と Ubuntu 22.04 でテストとビルドをする。両方できてから、1 つのリリースの下書きにまとめる
+
+## v1.0.0 のリリース
+
+- 最初の正式版（リリースノートは `docs/releases/v1.0.0.md`）。`v0.` で始まらないタグなので、GitHub では Pre-release にならない。Windows 版と Linux 版を 1 つのリリースにまとめる
