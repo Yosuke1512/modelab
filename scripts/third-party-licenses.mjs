@@ -4,7 +4,7 @@
 //
 //   node scripts/third-party-licenses.mjs
 //
-// Rust のライブラリは cargo-about（cargo install --locked cargo-about。設定は about.toml。Windows 版の実行ファイルに入るものだけ）、
+// Rust のライブラリは cargo-about（cargo install --locked cargo-about。設定は about.toml。Windows 版と Linux 版の実行ファイルに入るものだけ）、
 // 画面のライブラリは pnpm licenses（本番用の依存だけ）から集める。
 // 依存を変えたら作り直す。Cargo.lock と app/pnpm-lock.yaml のハッシュを先頭に書き、作り直し忘れは画面のテストで分かる
 // （app/src/thirdPartyLicenses.test.ts）。

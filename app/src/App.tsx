@@ -12,6 +12,7 @@ import {
   evaluate,
   getCwd,
   listRecovery,
+  joinPath,
   openSamples as copySamples,
   setCwd as changeDir,
   simulateDiagram,
@@ -27,6 +28,7 @@ import { DEFAULT_FILE_NAME, isDiagramPath } from "./diagram/io/file";
 import { ARROW_MARKERS } from "./diagram/render/svg";
 import { DiagramDocument, EMPTY_DIAGRAM } from "./documents/DiagramDocument";
 import { DocumentArea, type Doc } from "./documents/DocumentArea";
+import { TutorialPane } from "./documents/TutorialPane";
 import { ScriptEditor, type ScriptEditorHandle } from "./editor/ScriptEditor";
 import { FigurePane } from "./figure/FigurePane";
 import { useFigures } from "./figure/figures";
@@ -227,7 +229,7 @@ export function App() {
   openFileRef.current = openFile;
 
   // エクスプローラーで .mld・.m をダブルクリックして渡されたファイルを開く。起動したときの引数と、
-  // 起動しているときにもう一度開いたもの（Windows では 2 つ目のアプリを起動せず、こちらに渡す）。
+  // 起動しているときにもう一度開いたもの（2 つ目のアプリを起動せず、こちらに渡す）。
   // 起動したときは、現在のフォルダを最初のファイルのフォルダにする（図の変数を作るスクリプトなどを、すぐに実行できるように）
   useEffect(() => {
     void takeStartupFiles().then(async (paths) => {
@@ -390,6 +392,24 @@ export function App() {
     }
   };
 
+  // チュートリアルの中のサンプルの名前を押したら、サンプルを写して、そのファイルを開く
+  const openSample = async (name: string) => {
+    try {
+      const folder = await copySamples();
+      setCwd(await changeDir(folder));
+      openFile(joinPath(folder, name));
+    } catch (error) {
+      void alertDialog(String(error));
+    }
+  };
+
+  const openTutorial = () => {
+    const id = "tutorial";
+    setDocs((prev) => (prev.some((d) => d.id === id) ? prev : [...prev, { id, kind: "tutorial", title: tr("チュートリアル", "Tutorial") }]));
+    setLayout((prev) => openTab(prev, id));
+    enterPane();
+  };
+
   // 保存していない変更があれば、メインウィンドウを閉じる前に確かめる（Tauri のウィンドウは beforeunload では止められない）。
   // 閉じたら、Rust の側で復旧用のファイルを消す
   useEffect(() => {
@@ -460,6 +480,8 @@ export function App() {
       }
       case "matrix":
         return <MatrixEditor name={doc.name} active={active} version={version} onEval={runSilently} />;
+      case "tutorial":
+        return <TutorialPane onOpenSample={(name) => void openSample(name)} />;
     }
   };
 
@@ -480,6 +502,9 @@ export function App() {
           }
         >
           {settingsError || settingsFailure ? tr("設定に誤りがあります", "Error in settings") : tr("設定", "Settings")}
+        </button>
+        <button type="button" onClick={openTutorial} title={tr("使い方の手順を、授業のサンプルに沿って読む", "Step-by-step guide with the lesson samples (in Japanese)")}>
+          {tr("チュートリアル", "Tutorial")}
         </button>
         <label className="ml-language">
           <span>{tr("表示の言語", "Language")}</span>
@@ -541,6 +566,7 @@ export function App() {
               onRatio={(split, ratio) => setLayout((prev) => setRatio(prev, split, ratio))}
               render={renderDoc}
               onOpenSamples={() => void openSamples()}
+              onOpenTutorial={openTutorial}
             />
           </section>
           <Splitter axis="y" label={tr("コンソールの高さ", "Console height")} onStart={() => (dragStart.current = sizes)} onDrag={(d) => resize("console", dragStart.current.console - d)} />

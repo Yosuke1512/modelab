@@ -27,8 +27,8 @@ export function tabKey(event: Key): 1 | -1 | undefined {
   return event.shiftKey ? -1 : 1;
 }
 
-/** ペインで前に出ている文書の、キー入力を受けるところ（エディタの本文、行列の表。ほかは文書の枠）に移る */
+/** ペインで前に出ている文書の、キー入力を受けるところ（エディタの本文、行列の表、チュートリアルの本文。ほかは文書の枠）に移る */
 export function focusDocument(pane: Element | null | undefined): void {
-  const target = pane?.querySelector<HTMLElement>(".ml-editor-host .cm-content, .ml-matrix-scroll") ?? (pane as HTMLElement | null | undefined);
+  const target = pane?.querySelector<HTMLElement>(".ml-editor-host .cm-content, .ml-matrix-scroll, .ml-tutorial-body") ?? (pane as HTMLElement | null | undefined);
   target?.focus({ preventScroll: true });
 }

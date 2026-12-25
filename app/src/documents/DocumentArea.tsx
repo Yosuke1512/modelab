@@ -19,7 +19,9 @@ export type Doc =
   | { id: string; kind: "script"; path: string; title: string; recovered?: string }
   | { id: string; kind: "matrix"; name: string; title: string }
   // plot などの図
-  | { id: string; kind: "figure"; figure: number; title: string };
+  | { id: string; kind: "figure"; figure: number; title: string }
+  // 授業のチュートリアル
+  | { id: string; kind: "tutorial"; title: string };
 
 type Props = {
   docs: Doc[];
@@ -38,13 +40,14 @@ type Props = {
   render: (doc: Doc, state: { active: boolean; visible: boolean }) => ReactNode;
   // 授業のサンプルを開く（文書がないときの案内に出す）
   onOpenSamples: () => void;
+  onOpenTutorial: () => void;
 };
 
 // タブの帯の高さ（styles.css の --ml-tabs-height と同じ）
 const TABS_HEIGHT = 33;
 
 // タブの左の種類の印（図はファイルの拡張子 .mld、スクリプトは .m）
-const kindLabel = (kind: Doc["kind"]): string => ({ diagram: tr("図", "MLD"), script: "M", matrix: tr("変数", "Var"), figure: tr("グラフ", "Fig") })[kind];
+const kindLabel = (kind: Doc["kind"]): string => ({ diagram: tr("図", "MLD"), script: "M", matrix: tr("変数", "Var"), figure: tr("グラフ", "Fig"), tutorial: tr("説明", "Doc") })[kind];
 
 const percent = (v: number) => `${v * 100}%`;
 const rectStyle = ({ x, y, w, h }: Rect): CSSProperties => ({ left: percent(x), top: percent(y), width: percent(w), height: percent(h) });
@@ -73,7 +76,7 @@ const SplitIcon = ({ axis }: { axis: "x" | "y" }) => (
   </svg>
 );
 
-export function DocumentArea({ docs, layout, dirty, onSelect, onClose, onFocusPane, onMove, onSplit, onClosePane, onRatio, render, onOpenSamples }: Props) {
+export function DocumentArea({ docs, layout, dirty, onSelect, onClose, onFocusPane, onMove, onSplit, onClosePane, onRatio, render, onOpenSamples, onOpenTutorial }: Props) {
   useLang();
   const area = useRef<HTMLDivElement>(null);
   const [hover, setHover] = useState<DropTarget>();
@@ -214,9 +217,14 @@ export function DocumentArea({ docs, layout, dirty, onSelect, onClose, onFocusPa
                     )}
               </p>
               {panes.length === 1 && (
-                <button type="button" className="ml-samples-button" onClick={onOpenSamples}>
-                  {tr("授業のサンプルを開く", "Open the lesson samples")}
-                </button>
+                <div className="ml-start-buttons">
+                  <button type="button" className="ml-samples-button" onClick={onOpenTutorial}>
+                    {tr("チュートリアルを読む", "Read the tutorial (in Japanese)")}
+                  </button>
+                  <button type="button" className="ml-samples-button" onClick={onOpenSamples}>
+                    {tr("授業のサンプルを開く", "Open the lesson samples")}
+                  </button>
+                </div>
               )}
             </div>
           </div>

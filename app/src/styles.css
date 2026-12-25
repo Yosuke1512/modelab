@@ -465,7 +465,14 @@
   margin: 0 0 16px;
 }
 
-/* 文書がないときの案内の「授業のサンプルを開く」 */
+/* 文書がないときの案内のボタン */
+.ml-start-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+}
+
 .ml-samples-button {
   padding: 6px 16px;
   border: 1px solid var(--lc-accent);
@@ -488,6 +495,129 @@
 
 .ml-doc-pane[data-active="false"] .ml-doc-message {
   visibility: hidden;
+}
+
+/* ==== チュートリアル ==== */
+
+.ml-tutorial {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  container-type: inline-size;
+  background: var(--lc-surface);
+}
+
+.ml-tutorial-chapters {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  width: 220px;
+  padding: 12px 8px;
+  box-sizing: border-box;
+  overflow-y: auto;
+  border-right: 1px solid var(--lc-border);
+}
+
+/* 狭いペインでは、本文だけにする */
+@container (max-width: 640px) {
+  .ml-tutorial-chapters {
+    display: none;
+  }
+}
+
+.ml-tutorial-chapters button {
+  padding: 4px 8px;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  color: var(--lc-muted);
+  font: inherit;
+  font-size: 12px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.ml-tutorial-chapters button:hover {
+  background: var(--lc-surface-hover);
+  color: var(--lc-text);
+}
+
+.ml-tutorial-body {
+  flex: 1;
+  min-width: 0;
+  padding: 8px 28px 40px;
+  overflow-y: auto;
+  outline: none;
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+.ml-tutorial-body article {
+  max-width: 760px;
+  font-size: 14px;
+  line-height: 1.8;
+}
+
+.ml-tutorial-body h1 {
+  font-size: 22px;
+}
+
+.ml-tutorial-body h2 {
+  margin: 36px 0 12px;
+  padding-bottom: 4px;
+  border-bottom: 1px solid var(--lc-border);
+  font-size: 18px;
+}
+
+.ml-tutorial-body h3 {
+  margin: 24px 0 8px;
+  font-size: 15px;
+}
+
+.ml-tutorial-body code,
+.ml-tutorial-body .ml-tutorial-sample {
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: var(--lc-surface-2);
+  font-family: var(--ml-mono);
+  font-size: 0.9em;
+}
+
+.ml-tutorial-body pre {
+  padding: 10px 14px;
+  border: 1px solid var(--lc-border);
+  border-radius: 6px;
+  background: var(--lc-surface-2);
+  line-height: 1.6;
+  overflow-x: auto;
+}
+
+.ml-tutorial-body article pre code {
+  padding: 0;
+  background: none;
+}
+
+.ml-tutorial-body .ml-tutorial-sample {
+  border: 0;
+  background: var(--lc-accent-soft);
+  color: var(--lc-accent);
+  cursor: pointer;
+}
+
+.ml-tutorial-body .ml-tutorial-sample:hover {
+  text-decoration: underline;
+}
+
+.ml-tutorial-body table {
+  border-collapse: collapse;
+}
+
+.ml-tutorial-body :is(th, td) {
+  padding: 6px 10px;
+  border: 1px solid var(--lc-border);
+  text-align: left;
+  vertical-align: top;
 }
 
 /* ==== スクリプトエディタ ==== */

@@ -23,4 +23,4 @@ modelab の授業のサンプル
   tank_control.mld   つながった 2 つの水槽の水位の制御。P ブロックの中身は tanks.mld
   tanks.mld          つながった 2 つの水槽（2 入力 2 出力）
 
-手順を追う説明は、チュートリアル（https://github.com/Yosuke1512/modelab/blob/main/docs/tutorial.md）にある。
+手順を追う説明は、アプリの上の「チュートリアル」にある（同じ文書: https://github.com/Yosuke1512/modelab/blob/main/docs/tutorial.md）。

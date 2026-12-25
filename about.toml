@@ -1,6 +1,6 @@
 # cargo-about の設定（scripts/third-party-licenses.mjs が使う）。配るアプリに入る Rust のライブラリのライセンスを集める
-# Windows 版の実行ファイルに入るものだけ（ビルドのときだけ使うライブラリは配らないので除く）
-targets = ["x86_64-pc-windows-msvc"]
+# Windows 版と Linux 版の実行ファイルに入るものだけ（ビルドのときだけ使うライブラリは配らないので除く）
+targets = ["x86_64-pc-windows-msvc", "x86_64-unknown-linux-gnu"]
 ignore-build-dependencies = true
 ignore-dev-dependencies = true
 # 自分のクレート（modelab-lang、modelab-app）は除く

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Windows 版の実行ファイルを、WSL でクロスビルドして作る（cargo-xwin。Windows の側には何も入れない）。
-# 中身は Linux 版と同じソース（コミットしていない変更も含む）。配るインストーラーは GitHub Actions でも作る（.github/workflows/windows.yml）。
+# 中身は Linux 版と同じソース（コミットしていない変更も含む）。配るインストーラーは GitHub Actions でも作る（.github/workflows/release.yml）。
 #
 #   scripts/build-windows.sh              実行ファイルだけ
 #   scripts/build-windows.sh --installer  NSIS のインストーラーも（makensis が要る: sudo apt install nsis）
@@ -31,6 +31,9 @@ win_home="$(cd /mnt/c && cmd.exe /c "echo %USERPROFILE%" 2>/dev/null | tr -d '\r
 dest="${MODELAB_WINDOWS_DIR:-$(wslpath "$win_home")/dev/modelab}"
 mkdir -p "$dest"
 cp "$exe" "$dest/modelab.exe"
+# 「授業のサンプルを開く」は、実行ファイルの隣の samples から写す
+mkdir -p "$dest/samples"
+cp "$root"/samples/* "$dest/samples/"
 echo
 echo "できた: $(wslpath -w "$dest/modelab.exe")"
 if $installer; then

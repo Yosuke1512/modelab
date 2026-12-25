@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- .mld の種類の定義。これがないと、ファイルマネージャーが .mld を modelab に結び付けられない -->
+<mime-info xmlns="http://www.freedesktop.org/standards/shared-mime-info">
+  <mime-type type="application/x-modelab-diagram">
+    <comment>modelab block diagram</comment>
+    <comment xml:lang="ja">modelab のブロック線図</comment>
+    <sub-class-of type="application/json"/>
+    <glob pattern="*.mld"/>
+  </mime-type>
+</mime-info>

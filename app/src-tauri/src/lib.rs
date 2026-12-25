@@ -262,7 +262,7 @@ pub fn run() {
     let startup = file_args(&args, &std::env::current_dir().unwrap_or_default());
     let builder = tauri::Builder::default();
     // 2 つ目の起動は、開くファイルを起動しているアプリに渡して、そのウィンドウを前に出す（ほかのプラグインより先に入れる）
-    #[cfg(windows)]
+    #[cfg(any(windows, target_os = "linux"))]
     let builder = builder.plugin(tauri_plugin_single_instance::init(|app, argv, cwd| {
         let files = file_args(argv.get(1..).unwrap_or_default(), Path::new(&cwd));
         if let Some(window) = app.get_webview_window("main") {

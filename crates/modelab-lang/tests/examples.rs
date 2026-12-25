@@ -151,3 +151,31 @@ fn lesson_samples() {
     has("lesson09_discrete", "Ts = 2.0 s: 閉ループは不安定");
     has("lesson10_simulation", "20 秒後の水位: 1.001 と 0.500");
 }
+
+// docs/tutorial.md のコードを上から順に実行する（手順どおりに打って、エラーが出ないか）
+#[test]
+fn tutorial_code() {
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let tutorial = std::fs::read_to_string(root.join("docs/tutorial.md")).unwrap().replace("\r\n", "\n");
+    let blocks: Vec<&str> = tutorial.split("```matlab\n").skip(1).map(|rest| rest.split("```").next().unwrap()).collect();
+    assert_eq!(blocks.len(), 9);
+    let mut interp = Interp::new();
+    interp.set_cwd(root.join("samples")).unwrap();
+    let mut outputs = Vec::new();
+    for block in blocks {
+        if block.contains("% エラー:") {
+            let error = interp.eval(block).error.expect(block);
+            assert!(error.to_string().contains("要素の添字が範囲外です: 5（要素の数は 3）。"), "{error}");
+            outputs.push(String::new());
+            continue;
+        }
+        if block.contains("diagtf('pid_control.mld'") {
+            // 前の章で実行しておくサンプル
+            run(&mut interp, "lesson08_pid");
+        }
+        // 画像の保存は、アプリの画面がないとできない（tests/graphics.rs で確かめる）
+        let code: String = block.lines().filter(|l| !l.starts_with("saveas") && !l.starts_with("exportgraphics")).map(|l| format!("{l}\n")).collect();
+        outputs.push(run(&mut interp, &code));
+    }
+    assert!(outputs[6].contains("0.5000") && outputs[6].contains("     0\n"), "{}", outputs[6]);
+}

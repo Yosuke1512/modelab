@@ -28,6 +28,6 @@ trash = "5"
 tauri-plugin-dialog = "2"
 modelab-lang = { path = "../../crates/modelab-lang" }
 
-# エクスプローラーでファイルをダブルクリックしたとき、2 つ目のアプリを起動せず、起動しているアプリにファイルを渡す
-[target.'cfg(windows)'.dependencies]
+# エクスプローラー（Linux ではファイルマネージャー）でファイルをダブルクリックしたとき、2 つ目のアプリを起動せず、起動しているアプリにファイルを渡す
+[target.'cfg(any(windows, target_os = "linux"))'.dependencies]
 tauri-plugin-single-instance = "2"

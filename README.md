@@ -1,12 +1,12 @@
 # modelab
 
-MATLAB 寄りの文法の数値計算言語と、制御系の解析の関数、ブロック線図のエディタを 1 つにまとめた Windows デスクトップアプリ。
+MATLAB 寄りの文法の数値計算言語と、制御系の解析の関数、ブロック線図のエディタを 1 つにまとめた、Windows と Linux のデスクトップアプリ。
 
 > フェーズ 4（仕上げと配布）まで終えたところ。仕様は [docs/spec.md](docs/spec.md)、各フェーズの記録は [docs/phase0.md](docs/phase0.md)〜[docs/phase4.md](docs/phase4.md)。
 
 表示の言語は日本語と英語（画面の右上で切り替える）。画面の文字、言語のエラー・警告、`help` の説明が切り替わる。
 
-使い方は [チュートリアル](docs/tutorial.md)。授業のサンプル（[samples/](samples/README.txt)）は、アプリの「授業のサンプルを開く」で開ける。
+使い方は [チュートリアル](docs/tutorial.md)（アプリの上の「チュートリアル」でも読める）。授業のサンプル（[samples/](samples/README.txt)）は、アプリの「授業のサンプルを開く」で開ける。
 
 ## インストール（Windows 10・11）
 
@@ -17,6 +17,19 @@ MATLAB 寄りの文法の数値計算言語と、制御系の解析の関数、�
 4. 消すときは、Windows の「設定」→「アプリ」→「インストールされているアプリ」の modelab から
 
 画面は Microsoft Edge WebView2 で描く。Windows 11 と、更新している Windows 10 には入っている（なければ、インストーラーがダウンロードして入れる）。
+
+## インストール（Linux、x86_64）
+
+[Releases](https://github.com/Yosuke1512/modelab/releases) からパッケージをダウンロードして、そのフォルダで入れる。
+
+```sh
+sudo apt install ./modelab_<版>_amd64.deb         # Ubuntu 22.04 以降・Debian 12 以降
+sudo dnf install ./modelab-<版>-1.x86_64.rpm      # Fedora
+```
+
+アプリの一覧の modelab か、端末の `modelab` で起動する。`.mld` のファイルは、ダブルクリックで modelab で開く。消すときは `sudo apt remove modelab`（Fedora は `sudo dnf remove modelab`）。
+
+画面は WebKitGTK で描く（一緒に入る）。グラフィックスのドライバーとの相性で窓が真っ白なままのときは、`WEBKIT_DISABLE_DMABUF_RENDERER=1 modelab` で起動すると直ることがある。
 
 ## ライセンス
 
@@ -99,13 +112,21 @@ scripts/build-windows.sh --installer   # NSIS のインストーラー（modelab
 C ランタイムは実行ファイルに入れ込む（`.cargo/config.toml`。Visual C++ の再頒布パッケージが入っていない PC でも起動する）。
 署名はしていないので、初めて実行すると SmartScreen の警告が出る（「詳細情報」→「実行」）。
 
-**GitHub Actions で作る（配るインストーラーと、Windows でのテスト）。** `.github/workflows/windows.yml`。
-`v` で始まるタグを push したときと、Actions の画面から手で動かしたときに、Windows のマシンでテストとビルドをして、
-実行ファイルと NSIS のインストーラーを Artifacts に置く。タグのときは、インストーラーを付けたリリースの下書きも作る
+**GitHub Actions で作る（配る Windows 版・Linux 版と、両方でのテスト）。** `.github/workflows/release.yml`。
+`v` で始まるタグを push したときと、Actions の画面から手で動かしたときに、Windows と Ubuntu 22.04 のマシンでテストとビルドをして、
+NSIS のインストーラーと `.deb`・`.rpm` を Artifacts に置く。タグのときは、両方の版を付けたリリースの下書きも作る
 （GitHub の画面で中身を確かめてから公開する）。
 
 インストーラーの設定は `app/src-tauri/tauri.windows.conf.json`（NSIS・ユーザー単位・英語と日本語）と、
 `tauri.conf.json` の `bundle`（`.mld` の関連付けなど）。
+
+## Linux 版を作る
+
+```sh
+cd app && pnpm tauri build    # target/release/bundle/ に .deb と .rpm
+```
+
+設定は `app/src-tauri/tauri.linux.conf.json`。作ったマシンより古い glibc の Linux では動かないので、配るものは GitHub Actions（Ubuntu 22.04）で作る。
 
 ## テスト
 

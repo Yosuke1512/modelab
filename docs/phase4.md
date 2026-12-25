@@ -240,3 +240,16 @@
 ## v0.2.1 のリリース
 
 - 図の目盛りの有効数字と書式、画像の保存のコマンド、図のツールバーの整理をまとめた版（リリースノートは `docs/releases/v0.2.1.md`）
+
+## 正式リリースの準備: チュートリアルをアプリに入れる・Linux 版を配る（v0.2.1 のあと）
+
+- チュートリアル: 上の「チュートリアル」か、文書がないときの案内の「チュートリアルを読む」で、タブに開く。`docs/tutorial.md` をビルドのときにアプリに入れる（`?raw`）ので、ネットなしで読め、GitHub の文書といつも同じ。HTML にするのは `marked`（`tutorialHtml.ts`）
+  - 本文のサンプルの名前（`lesson03_step_response.m` など）は、押すとサンプルを写してそのファイルを開く。開ける名前は `samples.ts`（`samples/` と同じかをテストで確かめる）
+  - 載せたコードは、上から順に実行してエラーが出ないことをテストする（`tests/examples.rs` の `tutorial_code`）
+  - 言語は、段階 5 と同じく日本語だけ
+- Linux 版: `.deb`（Ubuntu 22.04 以降・Debian 12 以降）と `.rpm`（Fedora）。`tauri.linux.conf.json`。コマンドの名前は `modelab`、サンプルは `/usr/lib/modelab/samples` に入り、Windows と同じく「ドキュメント」のフォルダの `modelab/samples` に写す
+  - AppImage は作らない（WebKitGTK をまるごと入れるので大きく、ライブラリの LGPL の条件も増える）
+  - `.mld` の種類の定義（`linux/modelab-mime.xml`）を入れる。Tauri は `.desktop` に種類の名前を書くだけで、拡張子との対応は作らない
+  - 段階 4 では Windows だけだった `tauri-plugin-single-instance` を、Linux でも使う。2 つ起動すると、片方を閉じたときにもう片方の復旧用のファイルも消えるため
+- ライブラリのライセンスの一覧に、Linux 版だけに入るライブラリも入れる（`about.toml` の `targets`）
+- GitHub Actions: `windows.yml` を `release.yml` にして、Windows と Ubuntu 22.04 でテストとビルドをする。両方できてから、1 つのリリースの下書きにまとめる
