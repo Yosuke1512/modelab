@@ -195,11 +195,17 @@ fn set_language(language: String) {
 /// 起動したときにコマンドラインで渡されたファイル（エクスプローラーで .mld をダブルクリックしたときなど）。画面が読み終わってから 1 回だけ渡す
 struct StartupFiles(Mutex<Vec<String>>);
 
-/// コマンドラインの引数のうち、開けるファイル（.mld と .m）の絶対パス。相対パスは cwd から
+/// コマンドラインの引数のうち、開けるファイル（.mld と .m）の絶対パス。相対パスは cwd から。
+/// Linux のファイルマネージャーは file:// の URL で渡す（modelab:// を登録すると、.desktop の Exec が %U になるため）。
+/// modelab:// の URL は、アプリを起動する（前に出す）だけで、中身は使わない（Web ページから操作されないように）
 fn file_args(args: &[String], cwd: &Path) -> Vec<String> {
     args.iter()
         .filter(|arg| !arg.starts_with('-'))
-        .map(|arg| cwd.join(arg))
+        .filter(|arg| !arg.starts_with("modelab:"))
+        .filter_map(|arg| match arg.strip_prefix("file://") {
+            Some(_) => tauri::Url::parse(arg).ok()?.to_file_path().ok(),
+            None => Some(cwd.join(arg)),
+        })
         .filter(|path| {
             let ext = path.extension().and_then(|e| e.to_str()).map(str::to_ascii_lowercase);
             path.is_file() && matches!(ext.as_deref(), Some("mld" | "m"))
@@ -358,6 +364,14 @@ mod tests {
         let files = file_args(&args, &dir);
         let expected: Vec<String> = [dir.join("a.mld"), dir.join("b.m"), dir.join("sub/D.MLD")].iter().map(|p| p.display().to_string()).collect();
         assert_eq!(files, expected);
+
+        // file:// の URL（空白や日本語は % で書かれる）はファイルとして開き、modelab:// は無視する
+        let spaced = dir.join("図 1.mld");
+        std::fs::write(&spaced, "").unwrap();
+        let url = tauri::Url::from_file_path(&spaced).unwrap().to_string();
+        assert!(url.contains('%'));
+        let args = ["modelab://".to_string(), "modelab://open/a.mld".to_string(), url, "file://%".to_string()];
+        assert_eq!(file_args(&args, &dir), [spaced.display().to_string()]);
         std::fs::remove_dir_all(&dir).unwrap();
     }
 }

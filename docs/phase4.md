@@ -257,3 +257,10 @@
 ## v1.0.0 のリリース
 
 - 最初の正式版（リリースノートは `docs/releases/v1.0.0.md`）。`v0.` で始まらないタグなので、GitHub では Pre-release にならない。Windows 版と Linux 版を 1 つのリリースにまとめる
+
+## ブラウザからの起動（v1.0.1）
+
+- `modelab://` の URL を OS に登録し、ブラウザのリンク（My Apps のタイルなど）から起動できるようにした。`tauri.conf.json` の `plugins.deep-link` を書くだけで、Tauri の CLI がインストーラーとパッケージに登録を入れる（`tauri-plugin-deep-link` は入れない）
+  - URL の中身は使わず、起動する（起動していれば前に出す）だけにする。Web ページから操作されないように
+  - Linux では `.desktop` の `Exec` が `%F` から `%U` に変わり、`.mld` のダブルクリックでも `file://` の URL が渡される。`file_args` でパスに直す
+- リリースノートは `docs/releases/v1.0.1.md`
